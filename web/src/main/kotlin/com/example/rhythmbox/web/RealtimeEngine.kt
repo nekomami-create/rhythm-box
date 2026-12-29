@@ -3,6 +3,7 @@ package com.example.rhythmbox.web
 import com.example.rhythmbox.core.Appreciation
 import com.example.rhythmbox.core.BassStyle
 import com.example.rhythmbox.core.Bassline
+import com.example.rhythmbox.core.DRUM_COUNT
 import com.example.rhythmbox.core.DrumSynth
 import com.example.rhythmbox.core.Instrument
 import com.example.rhythmbox.core.MusicKey
@@ -18,7 +19,6 @@ import com.example.rhythmbox.core.SoundSet
 import com.example.rhythmbox.core.ToneSynth
 import org.khronos.webgl.Float32Array
 import org.khronos.webgl.set
-import kotlin.math.roundToInt
 import kotlin.random.Random
 
 /**
@@ -35,6 +35,9 @@ external object Tone {
     fun now(): Double
 }
 
+/** 鳴らし終わりにぶつ切りの音割れが乗らないよう、最後にかける短いフェード。 */
+private const val FADE_SECONDS = 0.03
+
 /** Kotlin で計算した FloatArray（L/R 交互）を、ネイティブの AudioBuffer に詰める。 */
 private fun toAudioBuffer(ctx: dynamic, samples: FloatArray, sampleRate: Int): dynamic {
     val frames = samples.size / 2
@@ -50,13 +53,39 @@ private fun toAudioBuffer(ctx: dynamic, samples: FloatArray, sampleRate: Int): d
     return buffer
 }
 
+/** [buffer] を [time] から鳴らす。終わり際に [FADE_SECONDS] のフェードをかけて、ぶつ切りを防ぐ。 */
+private fun playBuffer(ctx: dynamic, buffer: dynamic, time: Double, sampleRate: Int) {
+    val source = ctx.createBufferSource()
+    source.buffer = buffer
+    val gain = ctx.createGain()
+    val duration = (buffer.length as Int).toDouble() / sampleRate
+    val fadeStart = time + (duration - FADE_SECONDS).coerceAtLeast(0.0)
+    gain.gain.setValueAtTime(1.0, time)
+    gain.gain.setValueAtTime(1.0, fadeStart)
+    gain.gain.linearRampToValueAtTime(0.0, time + duration)
+    source.connect(gain)
+    gain.connect(ctx.destination)
+    source.start(time)
+}
+
 /**
- * 打ち込み（[PlaybackPlan]）の 1 ブロックぶんを、個別の音のバッファに変換する。
+ * 打ち込み（[PlaybackPlan]）の 1 ブロックぶんを、個別の和音・ベース・リードの
+ * バッファに変換する（ドラムは [LiveAppreciation] 側で別に扱う。音源が
+ * 数種類しか無く、鳴らすたびに変換し直す意味が無いため）。
  *
  * [PlaybackEngine.fireStep]（本体の一括ミックス）と同じ「次の打点までの
  * ステップ数で鍵の長さを決める」考え方を、鑑賞モード限定
  * （[com.example.rhythmbox.core.ChordStyle.BLOCK] 固定・スイング無し・
  * メトロノーム無し）の分だけ写したもの。
+ *
+ * 鍵を押している長さ（[PlaybackEngine.holdFrames]）ぶんだけを計算し、
+ * 減衰の尾（tailFrames）は計算しない。元の [PlaybackEngine.renderSingleTone]
+ * どおりに ADSR の減衰がほぼ無音になるまで（リリース時間の 8 倍ぶん）
+ * 計算すると、和音 1 音で数十万サンプルぶんの計算・コピーが発生し、
+ * ブロックの境目でメインスレッドが 1 秒近く詰まって音が遅れる不具合に
+ * なっていた（実機ブラウザで実測して確認済み）。鍵を離したあとの滑らかな
+ * 終わりは、ネイティブの GainNode による短いフェード（[playBuffer] 参照）に
+ * 任せることで、計算量を鍵の長さだけに抑えている。
  */
 private object RealtimeNotes {
     data class Event(val absoluteStep: Int, val buffer: FloatArray)
@@ -68,18 +97,13 @@ private object RealtimeNotes {
         chip: Boolean,
         leadVoice: ToneSynth.LeadVoice,
         bassStyle: BassStyle,
-        drumSamples: List<FloatArray>,
-        chipDrumSamples: List<FloatArray>,
         sampleRate: Int,
     ): List<Event> {
         val events = mutableListOf<Event>()
-        val samples = if (chip) chipDrumSamples else drumSamples
         val soundSet = if (chip) SoundSet.CHIP else SoundSet.NORMAL
         val chordTimbre = ToneSynth.timbre(Instrument.CHORD, leadVoice, soundSet)
         val bassTimbre = ToneSynth.timbre(Instrument.BASS, leadVoice, soundSet)
         val leadTimbre = ToneSynth.timbre(Instrument.LEAD, if (chip) leadVoice else ToneSynth.LeadVoice.SQUARE)
-
-        fun tailFrames(releaseSeconds: Double): Int = (releaseSeconds * sampleRate * 8).roundToInt() + 1
 
         for (localBar in 0 until Appreciation.BLOCK) {
             val bar = blockStartBar + localBar
@@ -89,21 +113,14 @@ private object RealtimeNotes {
             for (step in 0 until STEPS_PER_BAR) {
                 val absoluteStep = bar * STEPS_PER_BAR + step
 
-                for (voice in samples.indices) {
-                    if (pattern.isOn(voice, step)) {
-                        events += Event(absoluteStep, samples[voice])
-                    }
-                }
-
                 if (pattern.isOn(ROW_CHORD, step)) {
                     val chord = plan.chordAt(bar, step)
                     val nextHit = pattern.nextHit(ROW_CHORD, step)
                     val gate = PlaybackEngine.holdFrames(nextHit - step, chordTimbre.maxGateSteps, bpm, sampleRate)
-                    val tail = tailFrames(chordTimbre.release)
                     for (midi in chord.voicing()) {
                         events += Event(
                             absoluteStep,
-                            PlaybackEngine.renderSingleTone(Instrument.CHORD, midi, gate, tail, sampleRate, chordTimbre),
+                            PlaybackEngine.renderSingleTone(Instrument.CHORD, midi, gate, 0, sampleRate, chordTimbre),
                         )
                     }
                 }
@@ -119,25 +136,39 @@ private object RealtimeNotes {
                         style = bassStyle,
                     )
                     val gate = PlaybackEngine.holdFrames(nextHit - step, bassTimbre.maxGateSteps, bpm, sampleRate)
-                    val tail = tailFrames(bassTimbre.release)
                     events += Event(
                         absoluteStep,
-                        PlaybackEngine.renderSingleTone(Instrument.BASS, midi, gate, tail, sampleRate, bassTimbre),
+                        PlaybackEngine.renderSingleTone(Instrument.BASS, midi, gate, 0, sampleRate, bassTimbre),
                     )
                 }
 
                 val leadMidi = pattern.leadAt(patternBar, step)
                 if (Pattern.isNote(leadMidi)) {
                     val gate = leadHoldFrames(plan, bar, step, leadTimbre, bpm, sampleRate)
-                    val tail = tailFrames(leadTimbre.release)
                     events += Event(
                         absoluteStep,
-                        PlaybackEngine.renderSingleTone(Instrument.LEAD, leadMidi, gate, tail, sampleRate, leadTimbre),
+                        PlaybackEngine.renderSingleTone(Instrument.LEAD, leadMidi, gate, 0, sampleRate, leadTimbre),
                     )
                 }
             }
         }
         return events
+    }
+
+    /** [bar] から [Appreciation.BLOCK] 小節ぶんの、ドラムの打点だけを拾う。 */
+    fun extractDrumHits(plan: PlaybackPlan, blockStartBar: Int): List<Pair<Int, Int>> {
+        val hits = mutableListOf<Pair<Int, Int>>() // absoluteStep to voice
+        for (localBar in 0 until Appreciation.BLOCK) {
+            val bar = blockStartBar + localBar
+            val pattern = plan.patternAt(bar)
+            for (step in 0 until STEPS_PER_BAR) {
+                val absoluteStep = bar * STEPS_PER_BAR + step
+                for (voice in 0 until DRUM_COUNT) {
+                    if (pattern.isOn(voice, step)) hits += absoluteStep to voice
+                }
+            }
+        }
+        return hits
     }
 
     /**
@@ -199,6 +230,13 @@ class LiveAppreciation(
     private val blockSection = mutableListOf<SongBuilder.Section>()
     private var preparedBlocks = 0
 
+    // ドラムは音源そのものは声部ごとに固定（キック・スネア…）なので、
+    // ネイティブ AudioBuffer への変換は声部ごとに 1 回だけ行い、使い回す
+    // （打点のたびに毎回変換し直すと、ブロックの境目で無駄な計算が
+    // 積み重なってメインスレッドが詰まる。実機で実測して確認済み）。
+    private var normalDrumBuffers: List<dynamic>? = null
+    private var chipDrumBuffers: List<dynamic>? = null
+
     // ネイティブの AudioBuffer に変換済みのイベント。鳴らし終えたステップは
     // 即座に捨てる（鑑賞モードは終わりが無いので、貯め続けると際限なく増える）。
     private val scheduledByStep = HashMap<Int, MutableList<dynamic>>()
@@ -216,29 +254,49 @@ class LiveAppreciation(
     fun plan(): PlaybackPlan = stream.plan()
     fun sectionAt(bar: Int): SongBuilder.Section? = blockSection.getOrNull(bar / Appreciation.BLOCK)
 
+    private fun drumBuffersFor(chip: Boolean): List<dynamic> {
+        if (chip) {
+            val cached = chipDrumBuffers
+            if (cached != null) return cached
+            val converted = chipDrumSamples.map { toAudioBuffer(ctx, it, sampleRate) }
+            chipDrumBuffers = converted
+            return converted
+        }
+        val cached = normalDrumBuffers
+        if (cached != null) return cached
+        val converted = drumSamples.map { toAudioBuffer(ctx, it, sampleRate) }
+        normalDrumBuffers = converted
+        return converted
+    }
+
     private fun prepareBlock(blockIndex: Int) {
         if (blockIndex > 0) stream.grow() // ブロック 0 は Stream の init { grow() } で既にできている
         val status = stream.status
         blockBpm += status.bpm
         blockSection += status.section
+        val plan = stream.plan()
+        val blockStartBar = blockIndex * Appreciation.BLOCK
+
         val events = RealtimeNotes.extractBlock(
-            stream.plan(),
-            blockIndex * Appreciation.BLOCK,
+            plan,
+            blockStartBar,
             status.bpm,
             status.recipe.chip,
             status.recipe.leadVoice,
             status.recipe.bassStyle,
-            drumSamples,
-            chipDrumSamples,
             sampleRate,
         )
-        // この時点で ctx は必ず用意済み（prepareBlock は start() の中、
-        // AudioContext ができたあとにしか呼ばれない）。
         val localCtx = ctx
         for (ev in events) {
             val native = toAudioBuffer(localCtx, ev.buffer, sampleRate)
             scheduledByStep.getOrPut(ev.absoluteStep) { mutableListOf() }.add(native)
         }
+
+        val drumBuffers = drumBuffersFor(status.recipe.chip)
+        for ((absoluteStep, voice) in RealtimeNotes.extractDrumHits(plan, blockStartBar)) {
+            scheduledByStep.getOrPut(absoluteStep) { mutableListOf() }.add(drumBuffers[voice])
+        }
+
         preparedBlocks = blockIndex + 1
     }
 
@@ -270,10 +328,7 @@ class LiveAppreciation(
                 ensurePrepared(block + 1)
 
                 scheduledByStep.remove(absoluteStep)?.forEach { buffer ->
-                    val source = ctx.createBufferSource()
-                    source.buffer = buffer
-                    source.connect(ctx.destination)
-                    source.start(time)
+                    playBuffer(ctx, buffer, time, sampleRate)
                 }
 
                 currentBar = absoluteStep / STEPS_PER_BAR
