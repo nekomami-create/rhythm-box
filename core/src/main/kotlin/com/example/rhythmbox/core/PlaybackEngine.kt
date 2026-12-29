@@ -973,5 +973,37 @@ class PlaybackEngine(
             val compressed = KNEE + (1f - KNEE) * (over / (1f + over))
             return if (x < 0) -compressed else compressed
         }
+
+        /**
+         * 1 音だけを切り出して鳴らす。
+         *
+         * 通常は [PlaybackEngine] 本体がステップ送り・ミックスを一括でやるが、
+         * Web 版のリアルタイム再生のように「音符ごとに短いバッファを
+         * 前もって計算しておいて、あとから正確な時刻に鳴らす」形がしたいときに使う。
+         * [ToneVoice] 単体で発音から ADSR の減衰まで完結できるので、
+         * [PlaybackEngine] 本体（ドラムの波形やミキサー設定一式）を
+         * 用意しなくても 1 音だけなら鳴らせる。
+         *
+         * [gateFrames] は鍵を押している長さ（フレーム数）。過ぎると自動で
+         * 離鍵して減衰が始まる（[ToneVoice] 側の仕組みそのまま）。
+         * [tailFrames] は離鍵後、音量がほぼ 0 になるまで見込む余白。
+         * 足りないと減衰の途中でバッファが切れてしまう。
+         */
+        fun renderSingleTone(
+            instrument: Instrument,
+            midi: Int,
+            gateFrames: Long,
+            tailFrames: Int,
+            sampleRate: Int,
+            timbre: ToneSynth.Timbre,
+            velocity: Float = 1f,
+        ): FloatArray {
+            val voice = ToneVoice()
+            voice.start(instrument, midi, gateFrames, sampleRate, timbre, velocity)
+            val total = gateFrames.toInt() + tailFrames
+            val out = FloatArray(total * CHANNELS)
+            voice.render(out, 0, total, 1f, 1f)
+            return out
+        }
     }
 }
