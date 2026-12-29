@@ -29,6 +29,12 @@ kotlin {
         val jsMain by getting {
             kotlin.srcDir("src/main/kotlin")
             resources.srcDir("src/main/resources")
+            dependencies {
+                // 鑑賞モードのリアルタイム再生のスケジューラとして使う
+                // （音の合成は引き続き core/Kotlin 側。Tone.js には正確な
+                // タイミングで鳴らす役目だけを任せる）。MIT ライセンス。
+                implementation(npm("tone", "15.0.4"))
+            }
         }
     }
 }

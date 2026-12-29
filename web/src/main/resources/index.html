@@ -36,20 +36,17 @@
 
   <section id="screen-appreciate" class="screen">
     <h2>鑑賞モード</h2>
-    <p class="hint">ジャンル・調・長さを選ぶと、起承転結を繰り返しながら曲を作り続けます（終わりなく生成する元の仕組みを、指定した長さぶんまとめて作って再生する形にしています）。</p>
+    <p class="hint">ジャンル・調を選んで「開始」を押すと、起承転結を繰り返しながら終わりなく曲を作り続けます。止めるまで鳴り続けます（元のアプリと同じ、ラジオのような鑑賞モードです）。</p>
     <div class="form-row">
       <label>ジャンル<select id="appr-genre"></select></label>
       <label>調（ルート）<select id="appr-key-root"></select></label>
       <label>調（種類）<select id="appr-key-scale"></select></label>
-      <label>長さ<select id="appr-minutes"></select></label>
     </div>
-    <button id="appr-generate" class="primary" type="button">生成</button>
+    <button id="appr-generate" class="primary" type="button">開始</button>
     <p id="appr-status" class="status"></p>
     <div id="appr-result" class="result hidden">
       <canvas id="appr-canvas" width="640" height="180"></canvas>
       <div id="appr-info" class="appr-info"></div>
-      <audio id="appr-audio" controls></audio>
-      <a id="appr-download" class="download-link" download="breakbox-appreciation.mp3">MP3 をダウンロード</a>
     </div>
   </section>
 
