@@ -1005,5 +1005,19 @@ class PlaybackEngine(
             voice.render(out, 0, total, 1f, 1f)
             return out
         }
+
+        /**
+         * [steps] ステップぶん鍵を押しているとみなしたときのフレーム数。
+         *
+         * [fireStep] が和音・ベース・リードの長さを決めるのと同じ比率
+         * （[GATE_RATIO]）で切る。打ち込みから「次の打点までのステップ数」を
+         * 自分で数えて、この関数で鍵の長さに変換すれば、[PlaybackEngine] 本体を
+         * 動かさなくても [fireStep] と同じ長さの音が作れる
+         * （Web 版のリアルタイム再生がこの形で使う）。
+         */
+        fun holdFrames(steps: Int, maxSteps: Int, bpm: Int, sampleRate: Int): Long {
+            val limited = steps.coerceIn(1, maxSteps)
+            return (limited * sampleRate * secondsPerStep(bpm) * GATE_RATIO).toLong()
+        }
     }
 }
