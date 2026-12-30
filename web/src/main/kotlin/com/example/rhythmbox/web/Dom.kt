@@ -26,7 +26,7 @@ fun HTMLSelectElement.setOptions(options: List<Pair<String, String>>, selectedVa
 }
 
 fun showScreen(name: String) {
-    val screens = listOf("song", "appreciate", "help")
+    val screens = listOf("song", "appreciate", "pattern", "help")
     for (screen in screens) {
         byId<HTMLElement>("screen-$screen").classList.toggle("active", screen == name)
     }

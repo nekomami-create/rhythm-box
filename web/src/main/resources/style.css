@@ -96,13 +96,18 @@ h2 {
   color: var(--muted);
 }
 
-select {
+select,
+input[type="number"] {
   background: var(--panel);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 8px 10px;
   font-size: 14px;
+}
+
+input[type="number"] {
+  width: 70px;
 }
 
 button.primary {
@@ -178,6 +183,56 @@ audio {
   border-radius: 999px;
   padding: 4px 12px;
   font-size: 13px;
+}
+
+.seq-grid {
+  margin-top: 16px;
+  overflow-x: auto;
+}
+
+.seq-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.seq-label {
+  width: 56px;
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: right;
+  padding-right: 8px;
+  user-select: none;
+}
+
+.seq-cell {
+  width: 26px;
+  height: 26px;
+  margin-right: 4px;
+  border-radius: 6px;
+  background: var(--panel);
+  border: 2px solid transparent;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.seq-cell.beat {
+  background: var(--border);
+}
+
+.seq-cell.on {
+  background: var(--accent-dim);
+}
+
+.seq-cell.playing {
+  border-color: var(--accent);
+}
+
+/* セルは行の 2 番目の子（1 番目はラベル）から始まるので、4 拍ごとの
+   区切り（元の打ち込みグリッドの見た目に合わせた間隔）はここでずれる。 */
+.seq-cell:nth-child(4n+1) {
+  margin-right: 10px;
 }
 
 #help-content h3 {
