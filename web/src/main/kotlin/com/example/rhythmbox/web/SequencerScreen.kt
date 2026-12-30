@@ -25,8 +25,6 @@ import com.example.rhythmbox.core.chordSlotOf
 import com.example.rhythmbox.core.chordStepOf
 import kotlinx.browser.document
 import kotlinx.browser.window
-import org.khronos.webgl.Float32Array
-import org.khronos.webgl.set
 import org.w3c.dom.HTMLButtonElement
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLInputElement
@@ -386,20 +384,6 @@ object SequencerScreen {
         return classes.toString()
     }
 
-    private fun toAudioBuffer(ctx: dynamic, samples: FloatArray, sampleRate: Int): dynamic {
-        val frames = samples.size / 2
-        val buffer = ctx.createBuffer(2, frames, sampleRate)
-        val left = Float32Array(frames)
-        val right = Float32Array(frames)
-        for (i in 0 until frames) {
-            left[i] = samples[i * 2]
-            right[i] = samples[i * 2 + 1]
-        }
-        buffer.copyToChannel(left, 0)
-        buffer.copyToChannel(right, 1)
-        return buffer
-    }
-
     /** 終わり際に短いフェードをかけて再生する（ぶつ切りのクリック音を防ぐ）。 */
     private fun playTone(buffer: dynamic, time: Double) {
         val localCtx = ctx
@@ -480,7 +464,7 @@ object SequencerScreen {
     private fun tone(instrument: Instrument, timbre: ToneSynth.Timbre, midi: Int, steps: Int, velocity: Float): dynamic {
         val gate = PlaybackEngine.holdFrames(steps, timbre.maxGateSteps, bpm, sampleRate)
         return toneCache.getOrPut("$instrument/$midi/$gate/$velocity") {
-            toAudioBuffer(ctx, PlaybackEngine.renderSingleTone(instrument, midi, gate, 0, sampleRate, timbre, velocity), sampleRate)
+            toAudioBuffer(ctx, PlaybackEngine.renderSingleTone(instrument, midi, gate, 0, sampleRate, timbre, velocity), sampleRate, channels = 2)
         }
     }
 
@@ -498,7 +482,7 @@ object SequencerScreen {
             val t = Tone.getTransport()
             transport = t
             val cached = nativeDrumBuffers
-            val natives = cached ?: drumClips.map { toAudioBuffer(ctx, it, sampleRate) }.also { nativeDrumBuffers = it }
+            val natives = cached ?: drumClips.map { toAudioBuffer(ctx, it, sampleRate, channels = 1) }.also { nativeDrumBuffers = it }
             recomputeAllTonalBuffers()
             t.bpm.value = bpm
             absoluteStep = 0

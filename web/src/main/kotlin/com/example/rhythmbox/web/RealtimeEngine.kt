@@ -18,8 +18,6 @@ import com.example.rhythmbox.core.SongBuilder
 import com.example.rhythmbox.core.SoundSet
 import com.example.rhythmbox.core.ToneSynth
 import kotlinx.browser.window
-import org.khronos.webgl.Float32Array
-import org.khronos.webgl.set
 import kotlin.random.Random
 
 /**
@@ -38,21 +36,6 @@ external object Tone {
 
 /** 鳴らし終わりにぶつ切りの音割れが乗らないよう、最後にかける短いフェード。 */
 private const val FADE_SECONDS = 0.03
-
-/** Kotlin で計算した FloatArray（L/R 交互）を、ネイティブの AudioBuffer に詰める。 */
-private fun toAudioBuffer(ctx: dynamic, samples: FloatArray, sampleRate: Int): dynamic {
-    val frames = samples.size / 2
-    val buffer = ctx.createBuffer(2, frames, sampleRate)
-    val left = Float32Array(frames)
-    val right = Float32Array(frames)
-    for (i in 0 until frames) {
-        left[i] = samples[i * 2]
-        right[i] = samples[i * 2 + 1]
-    }
-    buffer.copyToChannel(left, 0)
-    buffer.copyToChannel(right, 1)
-    return buffer
-}
 
 /** [buffer] を [time] から鳴らす。終わり際に [FADE_SECONDS] のフェードをかけて、ぶつ切りを防ぐ。 */
 private fun playBuffer(ctx: dynamic, buffer: dynamic, time: Double, sampleRate: Int) {
@@ -273,13 +256,13 @@ class LiveAppreciation(
         if (chip) {
             val cached = chipDrumBuffers
             if (cached != null) return cached
-            val converted = chipDrumSamples.map { toAudioBuffer(ctx, it, sampleRate) }
+            val converted = chipDrumSamples.map { toAudioBuffer(ctx, it, sampleRate, channels = 1) }
             chipDrumBuffers = converted
             return converted
         }
         val cached = normalDrumBuffers
         if (cached != null) return cached
-        val converted = drumSamples.map { toAudioBuffer(ctx, it, sampleRate) }
+        val converted = drumSamples.map { toAudioBuffer(ctx, it, sampleRate, channels = 1) }
         normalDrumBuffers = converted
         return converted
     }
@@ -330,7 +313,7 @@ class LiveAppreciation(
                             sampleRate,
                             spec.timbre,
                         )
-                        val native = toAudioBuffer(ctx, floatArray, sampleRate)
+                        val native = toAudioBuffer(ctx, floatArray, sampleRate, channels = 2)
                         scheduledByStep.getOrPut(spec.absoluteStep) { mutableListOf() }.add(native)
                     }
                 }
