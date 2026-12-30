@@ -61,27 +61,29 @@ object ChordPicker {
     /**
      * [removable] は、その枠にすでにコードが置いてあるか。[barsLeft] は、開いている
      * 小節からパターンの終わりまでの小節数。[onClearAll] は、置いたコードが無ければ null。
+     * パッドの和音を選ぶときは進行を置けないので、[progressions] を null にして欄ごと隠す。
      */
     fun open(
         title: String,
         suggestionTitle: String,
         current: Chord,
-        removable: Boolean,
         suggestions: List<ChordSuggestion>,
         onPreview: (Chord) -> Unit,
         onPick: (Chord) -> Unit,
-        onRemove: () -> Unit,
-        progressions: () -> List<ChordProgressions.Seed>,
-        barsLeft: Int,
-        onProgression: (chords: List<Chord>, overBars: Boolean) -> Unit,
-        onClearAll: (() -> Unit)?,
+        removable: Boolean = false,
+        onRemove: () -> Unit = {},
+        progressions: (() -> List<ChordProgressions.Seed>)? = null,
+        barsLeft: Int = 1,
+        onProgression: (chords: List<Chord>, overBars: Boolean) -> Unit = { _, _ -> },
+        onClearAll: (() -> Unit)? = null,
     ) {
         chord = current
         this.suggestions = suggestions
         this.onPreview = onPreview
         this.onPick = onPick
         this.onRemove = onRemove
-        drawProgressions = progressions
+        drawProgressions = progressions ?: { emptyList() }
+        byId<HTMLElement>("chord-progressions").classList.toggle("hidden", progressions == null)
         this.progressions = emptyList()
         this.barsLeft = barsLeft
         this.onProgression = onProgression

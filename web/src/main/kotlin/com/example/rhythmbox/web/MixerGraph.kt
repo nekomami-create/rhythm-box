@@ -27,6 +27,9 @@ internal class MixerGraph(private val ctx: dynamic) {
     private val wet = gain(0.0)
     private val tracks: List<Track>
 
+    /** メトロノームの入り口。音量・ミュート・残響を通さず、抑えの手前で足す（本家と同じ）。 */
+    val click: dynamic = gain(1.0)
+
     private val rooms = mutableMapOf<RoomSize, dynamic>()
     private val roomsInProgress = mutableSetOf<RoomSize>()
     private var connectedRoom: RoomSize? = null
@@ -38,6 +41,7 @@ internal class MixerGraph(private val ctx: dynamic) {
         val toLimiter = gain(1.0 / LIMITER_RANGE)
         bus.connect(toLimiter)
         wet.connect(toLimiter)
+        click.connect(toLimiter)
         toLimiter.connect(limiter)
         limiter.connect(ctx.destination)
 
@@ -138,9 +142,17 @@ internal class MixerGraph(private val ctx: dynamic) {
         return node
     }
 
-    /** つまみを動かしたときに段差の雑音が出ないよう、ごく短い時間で近づける。 */
+    /**
+     * つまみを動かしたときに段差の雑音が出ないよう、ごく短い時間で近づける。
+     *
+     * 最後に値を置いて締めくくる。ブラウザは音の通っていないトラックの計算を休むので、
+     * 近づけるだけだと、次の音が鳴ったところで動き始めて、頭が欠ける。
+     */
     private fun glide(param: dynamic, value: Float) {
-        param.setTargetAtTime(value, ctx.currentTime, GLIDE_SECONDS)
+        val now = ctx.currentTime as Double
+        param.cancelScheduledValues(now)
+        param.setTargetAtTime(value, now, GLIDE_SECONDS)
+        param.setValueAtTime(value, now + GLIDE_SECONDS * 8)
     }
 
     /**

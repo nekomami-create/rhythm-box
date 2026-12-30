@@ -11,6 +11,7 @@ import com.example.rhythmbox.core.DrumSynth
 import com.example.rhythmbox.core.Instrument
 import com.example.rhythmbox.core.MelodyGenerator
 import com.example.rhythmbox.core.MusicKey
+import com.example.rhythmbox.core.PadRecorder
 import com.example.rhythmbox.core.Pattern
 import com.example.rhythmbox.core.PlaybackEngine
 import com.example.rhythmbox.core.PlaybackPlan
@@ -36,13 +37,21 @@ import org.w3c.dom.events.Event
 import org.w3c.dom.pointerevents.PointerEvent
 import kotlin.random.Random
 
+/** 同じ場所に出す譜面の種類。[screen] はタブの名前。 */
+enum class SeqView(val screen: String, val heading: String) {
+    RHYTHM("pattern", "パターン"),
+    PAD("pad", "パッド"),
+    LEAD("lead", "リード"),
+}
+
 /**
  * 「パターン」画面（Android 版の Sequencer 画面に相当）と、その譜面だけを
- * [LeadRoll] に差し替えた「リード」画面（[showLead]）。段階的に機能を
+ * [LeadRoll] や [PadPanel] に差し替えた「リード」「パッド」画面（[show]）。段階的に機能を
  * 増やしている途中で、今はドラム・コード・ベースの打ち込みグリッド、
  * 再生、ランダム生成、強弱・ミュート、パターン A〜H の切り替え、帯での
  * コード配置、ミキサー、曲の保存、複数小節のパターン、進行の一括配置、
- * 元に戻す、クリア、コピー、ハネ、リードの打ち込みと自動生成が使える（第 12 段）。
+ * 元に戻す、クリア、コピー、ハネ、リードの打ち込みと自動生成、
+ * パッドの演奏と録音が使える（第 13 段）。
  *
  * 打ち込み・和音・テンポ・ミキサーの設定は、すべて [SongStore] の開いている曲に
  * 直接書く。変えれば勝手に保存される。
@@ -88,8 +97,14 @@ object SequencerScreen {
     /** 試聴を予約する先（秒）。今すぐにすると、準備のあいだに頭が欠けることがある。 */
     private const val PREVIEW_DELAY_SECONDS = 0.04
 
+    /** パッドの音を予約する先（秒）。立ち上がりが欠けない、いちばん短い所にする。 */
+    private const val PAD_DELAY_SECONDS = 0.01
+
     /** リードの波形を先に用意しておく高さ（ピアノロールに出る範囲）。 */
     private val LEAD_RANGE = MelodyGenerator.LOWEST_MIDI..MelodyGenerator.HIGHEST_MIDI
+
+    /** 叩いてから画面に届くまでの遅れとして見込む上限（秒）。 */
+    private const val MAX_EVENT_WAIT_SECONDS = 0.3
 
     /** 停止したとき、伸びている和音とベースを消すまでの速さ（秒）。 */
     private const val STOP_FADE_SECONDS = 0.08
@@ -148,29 +163,35 @@ object SequencerScreen {
     private fun blockOf(song: Song) = song.arrangement.firstOrNull { it.patternIndex == selected }
 
     /** 書き換える前の曲と、そのとき開いていた所。 */
-    private class Snapshot(val song: Song, val selected: Int, val bar: Int, val lead: Boolean)
+    private class Snapshot(val song: Song, val selected: Int, val bar: Int, val view: SeqView)
 
     private val undoStack = ArrayDeque<Snapshot>()
 
-    /** 選んでいるパターンの中身か和音を書き換える。何も変わらなければ、戻す対象にもしない。 */
-    private fun edit(change: (Song) -> Song) {
+    /**
+     * 選んでいるパターンの中身か和音を書き換える。何も変わらなければ、戻す対象にもしない。
+     * [joined] が直前の 1 手なら、それに含めて一緒に戻せるようにする（録音の 2 打目から）。
+     */
+    private fun edit(joined: Snapshot? = null, change: (Song) -> Song) {
         val before = SongStore.song
         val after = change(before)
         if (withContentOf(before, after) == before) return
-        undoStack.addLast(Snapshot(before, selected, bar, lead))
-        if (undoStack.size > MAX_UNDO) undoStack.removeFirst()
+        if (joined == null || undoStack.lastOrNull() !== joined) {
+            undoStack.addLast(Snapshot(before, selected, bar, view))
+            if (undoStack.size > MAX_UNDO) undoStack.removeFirst()
+        }
         SongStore.update { after }
     }
 
     /** 1 手戻して、変わった所を開く。 */
     private fun undo() {
         val last = undoStack.removeLastOrNull() ?: return
+        alreadyHeard.clear()
         SongStore.update { withContentOf(it, last.song) }
         selected = last.selected
         bar = last.bar
         onEdited()
         redrawGrid()
-        if (lead != last.lead) showScreen(if (last.lead) "lead" else "pattern")
+        if (view != last.view) showScreen(last.view.screen)
         roll.scrollToNotes(plan, bar)
     }
 
@@ -179,6 +200,7 @@ object SequencerScreen {
         patterns = source.patterns,
         patternChords = source.patternChords,
         arrangement = source.arrangement,
+        chordPads = source.chordPads,
     )
 
     private val bpm: Int get() = SongStore.song.bpm
@@ -198,18 +220,35 @@ object SequencerScreen {
     /** [prepared] を用意したときのパターン。選んでいないものが書き換わったら気付けるように。 */
     private val preparedFrom = MutableList<Pattern?>(Song.PATTERN_COUNT) { null }
 
-    /** 止め合う組ごとに、最後に鳴らしたドラム。 */
-    private val ringingDrums = mutableMapOf<Voice, dynamic>()
+    /** トラックごとの、止め合う音。 */
+    private val chokes = mutableMapOf<Int, ChokeGroup>()
 
     /** 今回の再生の和音・ベース・リードが通る所。停止したらここを絞る。 */
     private var chordOut: dynamic = null
     private var bassOut: dynamic = null
     private var leadOut: dynamic = null
 
-    /** 最後に鳴らしたリード。まだ伸びていれば、次の音で離す。 */
-    private var ringingLead: RingingLead? = null
+    /** メトロノームの音（小節の頭・ほかの拍）。 */
+    private var clicks: List<dynamic> = emptyList()
 
-    private class RingingLead(val out: dynamic, val released: Double, val release: Double)
+    /** 最近鳴らしたステップと、次に鳴らすステップが拍どおりなら来る時刻。 */
+    private val recentSteps = RecentSteps()
+    private var nextBeat = 0.0
+
+    /** 叩いた音を打ち込みに入れているか。 */
+    private var recording = false
+
+    /** 今回の録音の最初の 1 打。ここまでを 1 手で戻せるようにする。 */
+    private var take: Snapshot? = null
+
+    /**
+     * 少し早く叩いて、まだ鳴っていないステップに録った音。叩いたときに鳴らしたので、
+     * その回だけは打ち込みのほうを鳴らさない（すぐ後に二度鳴ってしまう）。
+     */
+    private val alreadyHeard = mutableSetOf<Triple<Int, Int, Int>>()
+
+    /** 音色ごとに、パッドで何回叩いたか。高さの揺らぎを引く番号に使う（本家と同じ）。 */
+    private val padHits = IntArray(Voice.entries.size)
 
     private var playing = false
     private var playBar = 0
@@ -231,9 +270,10 @@ object SequencerScreen {
     private lateinit var chordSlots: List<HTMLElement>
     private lateinit var barTabs: List<HTMLButtonElement>
     private lateinit var roll: LeadRoll
+    private lateinit var pads: PadPanel
 
-    /** 譜面にリードを出しているか。 */
-    private var lead = false
+    /** いま出している譜面。 */
+    private var view = SeqView.RHYTHM
 
     /** 曲の調。リードの色分けと、コードや旋律の候補に使う。 */
     private var key = MusicKey(0)
@@ -316,6 +356,7 @@ object SequencerScreen {
         }
         initBars()
         initLead()
+        initPads()
 
         fun onChordChange() {
             chord = Chord(root = chordRootSelect.value.toInt(), quality = ChordQuality.valueOf(chordQualitySelect.value))
@@ -329,7 +370,7 @@ object SequencerScreen {
                 graph?.apply(MixerDialog.song)
             },
             onSound = {
-                prepareLeadWaves(thenRefresh = true)
+                prepareWaves(thenRefresh = true)
                 if (ctx != null) prepareKit(MixerDialog.song.drumKit)
             },
         )
@@ -410,15 +451,175 @@ object SequencerScreen {
         val song = SongStore.song
         plan = PlaybackPlan.single(song, selected)
         key = song.key ?: ChordSuggester.detectKey(SongEditor.chords(song))
+        redrawPads()
     }
 
-    /** 譜面をリードと打ち込みで切り替える。再生・パターン・小節はそのまま。 */
-    fun showLead(on: Boolean) {
-        lead = on
-        byId<HTMLElement>("screen-pattern").classList.toggle("lead", on)
-        byId<HTMLElement>("seq-heading").textContent = if (on) "リード" else "パターン"
+    /** 譜面を切り替える。再生・パターン・小節はそのまま。[next] が null なら、ほかの画面へ移った。 */
+    fun show(next: SeqView?) {
+        if (next != SeqView.PAD) stopRecording()
+        if (next == null) return
+        view = next
+        val classes = byId<HTMLElement>("screen-pattern").classList
+        for (item in SeqView.entries) classes.toggle(item.screen, item == next)
+        byId<HTMLElement>("seq-heading").textContent = next.heading
         redrawRoll()
         roll.scrollToNotes(plan, bar)
+        redrawPads()
+        if (next == SeqView.PAD) {
+            // 最初の 1 打から遅れずに鳴るよう、開いたところで音を用意しておく。
+            withAudio {
+                prepareKit(MixerDialog.song.drumKit)
+                prepareWaves(thenRefresh = false)
+            }
+        }
+    }
+
+    private fun initPads() {
+        pads = PadPanel(object : PadPanel.Host {
+            override fun hitRow(row: Int, event: Event) = hitPad(row, event)
+
+            override fun hitChord(chord: Chord, event: Event) = hitChordPad(chord, event)
+
+            // タッチは指を離すまで「操作」と見なされず、音を出し始められないことがある。
+            override fun released() {
+                if (ctx == null || ctx.state != "running") withAudio {}
+            }
+
+            override fun assign(index: Int) = assignPad(index)
+
+            override fun modeChanged() = redrawPads()
+
+            override fun changeSong(undoable: Boolean, change: (Song) -> Song) {
+                if (undoable) edit(change = change) else SongStore.update(change)
+                refreshPlan()
+                redrawTabs()
+                redrawRoll()
+                prepareWaves(thenRefresh = false)
+            }
+        })
+        byId<HTMLButtonElement>("pad-record").onclick = {
+            if (recording) {
+                stopRecording()
+            } else {
+                recording = true
+                take = null
+                followSuspended = false
+                // 鳴っているものに合わせて叩くので、止まっていれば鳴らし始める。
+                if (!playing) startPlayback()
+                redrawBars()
+                redrawPads()
+            }
+        }
+        byId<HTMLButtonElement>("pad-clear").onclick = {
+            pattern = if (pads.chordMode) {
+                (0 until pattern.barCount).fold(pattern.withoutChords()) { acc, at ->
+                    acc.withRhythmAt(at, acc.at(at).clearRow(ROW_CHORD))
+                }
+            } else {
+                pattern.clearedRhythm()
+            }
+            onEdited(stay = !recording)
+            redrawGrid()
+        }
+    }
+
+    private fun stopRecording() {
+        if (!recording) return
+        recording = false
+        redrawPads()
+    }
+
+    private fun redrawPads() {
+        if (view != SeqView.PAD) return
+        byId<HTMLElement>("screen-pattern").classList.toggle("pad-chords", pads.chordMode)
+        pads.draw(SongStore.song, key, recording)
+    }
+
+    /** パッドを叩いた。まず鳴らし、録音中なら、耳で聞いていた位置に打ち込む。 */
+    private fun hitPad(row: Int, event: Event) {
+        val at = heardStep(event)
+        val chord = if (at != null) plan.chordAt(at.bar.mod(plan.barCount), at.step) else this.chord
+        withAudioNow {
+            val now = ctx.currentTime as Double
+            when (row) {
+                ROW_CHORD -> soundChord(chord, now + PAD_DELAY_SECONDS)
+                ROW_BASS -> soundPreview(Instrument.BASS, chord.bassMidi(), now + PAD_DELAY_SECONDS)
+                else -> {
+                    val kit = MixerDialog.song.drumKit
+                    val buffer = (drumKits[kit] ?: drumKits.values.firstOrNull())?.get(row)
+                        ?: drumBuffer(kit, Voice.entries[row])
+                    // 打ち込みと違ってループしないので、叩いた回数で揺らす。
+                    val rate = PlaybackEngine.drumRateAt(0, padHits[row]++, 0)
+                    playDrum(buffer, Voice.entries[row], rate, 1f, now, graph!!.input(row))
+                }
+            }
+        }
+        if (at != null) record(row, at, chord = null)
+    }
+
+    /**
+     * コードのパッドを叩いた。録音中は、CHD の行を打ち、その位置にコードを置く。
+     *
+     * 本家は小節（曲構成が無ければパターン）の和音ごと差し替えるので、1 小節に 2 つ
+     * 弾くと前のほうも変わる。ここでは帯に置いて、弾いたとおりに鳴るようにする。
+     */
+    private fun hitChordPad(chord: Chord, event: Event) {
+        val at = heardStep(event)
+        withAudioNow { soundChord(chord, (ctx.currentTime as Double) + PAD_DELAY_SECONDS) }
+        if (at != null) record(ROW_CHORD, at, chord)
+    }
+
+    private fun record(row: Int, at: Onset, chord: Chord?) {
+        if (!recording) return
+        val level = if (pads.accent) Pattern.Level.ACCENT else Pattern.Level.NORMAL
+        val target = at.bar.mod(pattern.barCount)
+        if (at.time == nextOnset().time) alreadyHeard += Triple(row, target, at.step)
+        val last = undoStack.lastOrNull()
+        edit(joined = take) { song ->
+            val before = song.pattern(selected)
+            val hit = before.withRhythmAt(target, PadRecorder.record(before.at(target), row, at.step, level))
+            song.withPattern(selected, if (chord == null) hit else hit.withChordAt(target, at.step, chord))
+        }
+        if (undoStack.lastOrNull() !== last) take = undoStack.last()
+        onEdited(stay = false)
+        if (target == bar) redrawGrid()
+    }
+
+    /** [event] の瞬間に聞こえていた位置に、いちばん近いステップ。鳴っていなければ null。 */
+    private fun heardStep(event: Event): Onset? {
+        if (!playing || ctx == null) return null
+        // 操作が届くまでの遅れと、音がスピーカーから出るまでの遅れ。後者は 2 つに分けて公開されている。
+        // Tone.js が包んだ ctx には片方しか出てこないので、中の本物に聞く（教えないブラウザもある）。
+        val native = ctx._nativeAudioContext ?: ctx
+        val waited = ((window.performance.now() - event.timeStamp.toDouble()) / 1000).coerceIn(0.0, MAX_EVENT_WAIT_SECONDS)
+        val latency = ((native.baseLatency as? Number)?.toDouble() ?: 0.0) + ((native.outputLatency as? Number)?.toDouble() ?: 0.0)
+        return recentSteps.nearest((ctx.currentTime as Double) - latency - waited, nextOnset(), secondsPerStep(bpm))
+    }
+
+    /** まだ鳴らす予約をしていない、次のステップ。 */
+    private fun nextOnset(): Onset {
+        val at = if (playBar < prepared[selected].size) playBar else 0
+        return Onset(nextBeat + swingDelay(playStep), at, playStep)
+    }
+
+    /** コードパッドの [index] 番目を選び直す。録音中は、長く押しただけで画面が開くと演奏が止まるので開かない。 */
+    private fun assignPad(index: Int) {
+        if (recording) return
+        val chords = pads.chords
+        val before = chords.getOrNull(index - 1)
+        ChordPicker.open(
+            title = "${index + 1} 番のパッド",
+            suggestionTitle = "並びに合うコード（${key.name}）",
+            current = chords[index],
+            suggestions = ChordSuggester.suggest(before, key, chords.getOrNull(index + 1)),
+            onPreview = ::previewChord,
+            onPick = { picked ->
+                edit { it.copy(chordPads = chords.mapIndexed { at, chord -> if (at == index) picked else chord }) }
+                redrawTabs()
+                redrawPads()
+                prepareWaves(thenRefresh = false)
+            },
+        )
     }
 
     private fun initLead() {
@@ -474,15 +675,8 @@ object SequencerScreen {
      * 旋律を [bars] 小節ぶん持たせる。打ち込みより短い旋律は繰り返して鳴るので、
      * そのまま 1 か所を書き換えると、ほかの小節まで変わってしまう。
      */
-    private fun withLeadBars(pattern: Pattern, bars: Int = pattern.barCount): Pattern {
-        val now = pattern.leadBars
-        if (now.size == bars) return pattern
-        // core の withLeads は、増えた小節の強弱を写さない。
-        fun repeated(masks: List<Int>) =
-            if (masks.isEmpty()) masks else List(bars) { masks.getOrElse(it.mod(now.size)) { 0 } }
-        return pattern.withLeads(List(bars) { now[it.mod(now.size)] })
-            .copy(leadAccents = repeated(pattern.leadAccents), leadGhosts = repeated(pattern.leadGhosts))
-    }
+    private fun withLeadBars(pattern: Pattern, bars: Int = pattern.barCount): Pattern =
+        if (pattern.leadBars.size == bars) pattern else pattern.withLeadsRepeated(bars)
 
     /** [step] の手前の音をそこまで伸ばす。音そのものなら、伸ばしたぶんを元に戻す（本家と同じ）。 */
     private fun stretched(pattern: Pattern, step: Int): Pattern {
@@ -527,25 +721,29 @@ object SequencerScreen {
     }
 
     private fun previewLead(midi: Int) {
-        withAudio {
-            val gate = (sampleRate * PREVIEW_SECONDS).toLong()
-            val note = tones!!.note(Instrument.LEAD, midi, timbreOf(Instrument.LEAD), gate, 1f)
-            playLead(note, (ctx.currentTime as Double) + PREVIEW_DELAY_SECONDS, graph!!.input(Instrument.LEAD.trackIndex))
-        }
+        withAudio { soundPreview(Instrument.LEAD, midi, (ctx.currentTime as Double) + PREVIEW_DELAY_SECONDS) }
     }
 
-    /** リードは単音。前の音がまだ伸びていたら、離してから鳴らす（本家と同じ）。 */
-    private fun playLead(note: ToneNote, time: Double, destination: dynamic) {
-        val previous = ringingLead
-        if (previous != null && previous.released > time) previous.out.gain.setTargetAtTime(0.0, time, previous.release)
+    /** 1 音だけ鳴らす。 */
+    private fun soundPreview(instrument: Instrument, midi: Int, time: Double) {
+        val gate = (sampleRate * PREVIEW_SECONDS).toLong()
+        val note = tones!!.note(instrument, midi, timbreOf(instrument), gate, 1f)
+        playNotes(instrument, listOf(note), time, graph!!.input(instrument.trackIndex))
+    }
+
+    /** 同じ楽器の前の音がまだ伸びていたら、離してから鳴らす（本家と同じ）。 */
+    private fun playNotes(instrument: Instrument, notes: List<ToneNote>, time: Double, destination: dynamic) {
+        val longest = notes.maxByOrNull { it.gateSeconds } ?: return
         val out = ctx.createGain()
         out.connect(destination)
-        tones!!.play(note, time, out)
-        ringingLead = RingingLead(out, time + note.gateSeconds, note.timbre.release)
+        for (note in notes) tones!!.play(note, time, out)
+        val release = longest.timbre.release
+        chokes.getOrPut(instrument.trackIndex) { ChokeGroup() }
+            .add(time, time + longest.gateSeconds) { out.gain.setTargetAtTime(0.0, it, release) }
     }
 
     private fun redrawRoll() {
-        if (!lead) return
+        if (view != SeqView.LEAD) return
         roll.draw(plan, bar, key)
         byId<HTMLElement>("lead-key").textContent = "暗＝キー ${key.name} の外"
     }
@@ -584,7 +782,7 @@ object SequencerScreen {
     }
 
     private fun resize(count: Int) {
-        pattern = withLeadBars(pattern, count).withBarCount(count)
+        pattern = pattern.withBarCount(count)
         bar = bar.coerceAtMost(count - 1)
         onEdited()
         redrawGrid()
@@ -754,18 +952,21 @@ object SequencerScreen {
     }
 
     private fun previewChord(chord: Chord) {
-        withAudio {
-            val mix = MixerDialog.song
-            val timbre = timbreOf(Instrument.CHORD)
-            // 前の和音が無いので転回形は選び直さず、低いルートだけ設定に合わせる（本家と同じ）。
-            val low = mix.chordVoicing.lowRoot && !mix.chordStyle.chipArpeggio
-            val voicing = (if (low) listOf(Voicing.lowRoot(chord)) else emptyList()) + chord.voicing()
-            val gate = (sampleRate * PREVIEW_SECONDS).toLong()
-            val player = tones!!
-            val notes = voicing.map { player.note(Instrument.CHORD, it, timbre, gate, 1f) }
-            val start = (ctx.currentTime as Double) + PREVIEW_DELAY_SECONDS
-            for (note in notes) player.play(note, start, graph!!.input(ROW_CHORD))
-        }
+        withAudio { soundChord(chord, (ctx.currentTime as Double) + PREVIEW_DELAY_SECONDS) }
+    }
+
+    private fun soundChord(chord: Chord, time: Double) {
+        val timbre = timbreOf(Instrument.CHORD)
+        val gate = (sampleRate * PREVIEW_SECONDS).toLong()
+        val notes = previewVoicing(chord).map { tones!!.note(Instrument.CHORD, it, timbre, gate, 1f) }
+        playNotes(Instrument.CHORD, notes, time, graph!!.input(ROW_CHORD))
+    }
+
+    /** 前の和音が無いので転回形は選び直さず、低いルートだけ設定に合わせる（本家と同じ）。 */
+    private fun previewVoicing(chord: Chord): List<Int> {
+        val mix = MixerDialog.song
+        val low = mix.chordVoicing.lowRoot && !mix.chordStyle.chipArpeggio
+        return (if (low) listOf(Voicing.lowRoot(chord)) else emptyList()) + chord.voicing()
     }
 
     private fun redrawMutes() {
@@ -793,9 +994,12 @@ object SequencerScreen {
         redrawRoll()
     }
 
-    /** 選んでいるパターンを書き換えたあと。グリッドのマスは、書き換えた側で描き直す。 */
-    private fun onEdited() {
-        suspendFollow()
+    /**
+     * 選んでいるパターンを書き換えたあと。グリッドのマスは、書き換えた側で描き直す。
+     * [stay] なら、鳴っている小節に付いていくのを止めて、書き換えた小節に留まる。
+     */
+    private fun onEdited(stay: Boolean = true) {
+        if (stay) suspendFollow()
         refreshPlan()
         if (ctx != null) {
             // 元に戻したときや、旋律を全パターンに作ったときは、ほかのパターンも変わっている。
@@ -864,22 +1068,28 @@ object SequencerScreen {
     }
 
     /**
-     * ドラムを 1 発鳴らす。本家と同じく、打点の位置で高さをわずかに揺らし、
-     * 同じ音色の前の音は止める（ハイハットはクローズドとオープンで止め合う）。
+     * ドラムを 1 発鳴らす。同じ音色の前の音は止める（ハイハットはクローズドとオープンで止め合う。
+     * 本家と同じ）。[rate] は、同じ音が並ばないように高さをわずかに揺らすぶん。
      */
-    private fun playDrum(buffer: dynamic, grid: Pattern, voice: Voice, time: Double, destination: dynamic) {
+    private fun playDrum(buffer: dynamic, voice: Voice, rate: Double, level: Float, time: Double, destination: dynamic) {
         val source = ctx.createBufferSource()
         source.buffer = buffer
-        source.playbackRate.value = PlaybackEngine.drumRateAt(playBar, playStep, voice.ordinal)
+        source.playbackRate.value = rate
         val gainNode = ctx.createGain()
-        gainNode.gain.value = grid.levelAt(voice.ordinal, playStep).gain
+        gainNode.gain.value = level
         source.connect(gainNode)
         gainNode.connect(destination)
-        val group = if (voice == Voice.OPEN_HAT) Voice.CLOSED_HAT else voice
-        val previous = ringingDrums[group]
-        if (previous != null) previous.stop(time)
         source.start(time)
-        ringingDrums[group] = source
+        val group = if (voice == Voice.OPEN_HAT) Voice.CLOSED_HAT else voice
+        chokes.getOrPut(group.ordinal) { ChokeGroup() }
+            .add(time, time + (buffer.duration as Double) / rate) { source.stop(it) }
+    }
+
+    private fun playClick(time: Double) {
+        val source = ctx.createBufferSource()
+        source.buffer = clicks[if (playStep == 0) 0 else 1]
+        source.connect(graph!!.click)
+        source.start(time)
     }
 
     /**
@@ -916,34 +1126,45 @@ object SequencerScreen {
         for (index in patterns.indices) prepareNotes(index)
     }
 
-    /** リードの波形を裏で用意している最中か。[refreshAfter] なら、揃ったところで全部の音を作り直す。 */
-    private var preparingLead = false
+    /** 波形を裏で用意している最中か。[refreshAfter] なら、揃ったところで全部の音を作り直す。 */
+    private var preparingWaves = false
     private var refreshAfter = false
 
     /**
-     * リードで使う高さの波形を、1 つずつ用意する。旋律を作ったり音色を替えたり
-     * したときにまとめて計算すると、遅い端末では再生中の音が遅れるため。
+     * リードで使う高さと、パッドで鳴らす音の波形を、1 つずつ用意する。旋律を作ったり
+     * 音色を替えたりしたときにまとめて計算すると、遅い端末では再生中の音が遅れるため。
      * 揃うまでは、今までの音色で鳴らし続ける。
      */
-    private fun prepareLeadWaves(thenRefresh: Boolean) {
+    private fun prepareWaves(thenRefresh: Boolean) {
         if (ctx == null) return
         refreshAfter = refreshAfter || thenRefresh
-        if (preparingLead) return
-        preparingLead = true
+        if (preparingWaves) return
+        preparingWaves = true
         fun next() {
-            val timbre = timbreOf(Instrument.LEAD)
             val player = tones!!
-            val midi = LEAD_RANGE.firstOrNull { !player.hasWave(Instrument.LEAD, it, timbre) }
-            if (midi != null) {
-                player.waveOf(Instrument.LEAD, midi, timbre)
+            for ((instrument, midis) in wantedWaves()) {
+                val timbre = timbreOf(instrument)
+                val midi = midis.firstOrNull { !player.hasWave(instrument, it, timbre) } ?: continue
+                player.waveOf(instrument, midi, timbre)
                 window.setTimeout(::next, 0)
                 return
             }
-            preparingLead = false
+            preparingWaves = false
             if (refreshAfter) prepareAllNotes()
             refreshAfter = false
         }
         next()
+    }
+
+    private fun wantedWaves(): List<Pair<Instrument, Iterable<Int>>> {
+        val lead = Instrument.LEAD to LEAD_RANGE
+        if (view != SeqView.PAD) return listOf(lead)
+        val playable = plan.bars.map { it.chord } + pads.chords
+        return listOf(
+            Instrument.CHORD to playable.flatMap(::previewVoicing).distinct(),
+            Instrument.BASS to playable.map { it.bassMidi() }.distinct(),
+            lead,
+        )
     }
 
     private fun prepareNotes(index: Int) {
@@ -1027,17 +1248,31 @@ object SequencerScreen {
                 ctx = Tone.getContext().rawContext
                 tones = TonePlayer(ctx, sampleRate)
                 graph = MixerGraph(ctx).also { it.apply(MixerDialog.song) }
-                prepareLeadWaves(thenRefresh = false)
+                clicks = listOf(true, false).map {
+                    toAudioBuffer(ctx, DrumSynth.click(sampleRate, downbeat = it), sampleRate, channels = 1)
+                }
+                prepareWaves(thenRefresh = false)
             }
             block()
         })
     }
+
+    /** すでに音を出せるなら、待たずにその場で [block] を呼ぶ（パッド用）。 */
+    private fun withAudioNow(block: () -> Unit) {
+        if (ctx != null && ctx.state == "running") block() else withAudio(block)
+    }
+
+    /** ハネ。裏の 16 分を後ろへずらすだけで、拍の刻みそのものは動かさない。 */
+    private fun swingDelay(step: Int): Double =
+        if (step % 2 == 0) 0.0 else (PlaybackEngine.swingFactor(MixerDialog.song.swing, 0) - 1.0) * secondsPerStep(bpm)
 
     private fun startPlayback() {
         playing = true
         followSuspended = false
         playBar = 0
         playStep = 0
+        recentSteps.clear()
+        alreadyHeard.clear()
         byId<HTMLElement>("seq-toggle").textContent = "停止"
         redrawBars()
         withAudio {
@@ -1048,7 +1283,6 @@ object SequencerScreen {
             if (kit !in drumKits) drumKits[kit] = Voice.entries.map { drumBuffer(kit, it) }
             prepareAllNotes()
             val mixer = graph!!
-            val player = tones!!
             chordOut = ctx.createGain()
             chordOut.connect(mixer.input(ROW_CHORD))
             bassOut = ctx.createGain()
@@ -1058,24 +1292,28 @@ object SequencerScreen {
             t.bpm.value = bpm
 
             scheduleId = t.scheduleRepeat({ beat: Double ->
-                // ハネは、裏の 16 分を後ろへずらすだけ。拍の刻みそのものは動かさない。
-                val late = if (playStep % 2 == 0) 0.0 else PlaybackEngine.swingFactor(MixerDialog.song.swing, 0) - 1.0
-                val time = beat + late * secondsPerStep(bpm)
+                val time = beat + swingDelay(playStep)
                 // 毎ステップ最新の状態を読む。ここでは何も計算せず、用意済みのものを
                 // 鳴らすだけ。短いパターンに切り替えたら頭の小節へ戻る。
                 val bars = prepared[selected]
                 if (playBar >= bars.size) playBar = 0
                 val now = bars[playBar]
+                recentSteps.add(Onset(time, playBar, playStep))
+                nextBeat = beat + secondsPerStep(bpm)
+                fun fresh(row: Int) = alreadyHeard.isEmpty() || !alreadyHeard.remove(Triple(row, playBar, playStep))
                 if (MixerDialog.song.drumKit in drumKits) kit = MixerDialog.song.drumKit
                 val drums = drumKits.getValue(kit)
                 for (voice in Voice.entries) {
-                    if (now.grid.isOn(voice.ordinal, playStep)) {
-                        playDrum(drums[voice.ordinal], now.grid, voice, time, mixer.input(voice.ordinal))
+                    if (now.grid.isOn(voice.ordinal, playStep) && fresh(voice.ordinal)) {
+                        val rate = PlaybackEngine.drumRateAt(playBar, playStep, voice.ordinal)
+                        val level = now.grid.levelAt(voice.ordinal, playStep).gain
+                        playDrum(drums[voice.ordinal], voice, rate, level, time, mixer.input(voice.ordinal))
                     }
                 }
-                now.chord[playStep]?.forEach { player.play(it, time, chordOut) }
-                now.bass[playStep]?.let { player.play(it, time, bassOut) }
-                now.lead[playStep]?.let { playLead(it, time, leadOut) }
+                now.chord[playStep]?.let { if (fresh(ROW_CHORD)) playNotes(Instrument.CHORD, it, time, chordOut) }
+                now.bass[playStep]?.let { if (fresh(ROW_BASS)) playNotes(Instrument.BASS, listOf(it), time, bassOut) }
+                now.lead[playStep]?.let { playNotes(Instrument.LEAD, listOf(it), time, leadOut) }
+                if (pads.metronome && playStep % 4 == 0) playClick(time)
                 showPlayhead()
                 playStep++
                 if (playStep == STEPS_PER_BAR) {
@@ -1093,7 +1331,8 @@ object SequencerScreen {
         if (following && !pressing && bar != playBar) showBar(playBar)
         barTabs.forEachIndexed { index, tab -> tab.classList.toggle("playing", index == playBar) }
         val step = if (bar == playBar) playStep else -1
-        roll.showStep(if (lead) step else -1)
+        roll.showStep(if (view == SeqView.LEAD) step else -1)
+        if (view == SeqView.PAD) pads.light(prepared[selected][playBar].grid, playStep, plan.chordAt(playBar, playStep))
         for (row in cells) {
             for (s in row.indices) {
                 row[s].classList.toggle("playing", s == step)
@@ -1104,6 +1343,9 @@ object SequencerScreen {
 
     private fun stopPlayback() {
         playing = false
+        // 鳴っていないと叩いた位置が決まらないので、録音も一緒に終わる（本家と同じ）。
+        stopRecording()
+        chokes.clear()
         byId<HTMLElement>("seq-toggle").textContent = "再生"
         val t = transport
         if (t != null) {
@@ -1117,5 +1359,6 @@ object SequencerScreen {
         }
         for (cell in chordSlots + barTabs) cell.classList.remove("playing")
         roll.showStep(-1)
+        pads.light(null, 0, null)
     }
 }

@@ -13,6 +13,7 @@
     <button data-screen="song" class="nav-btn active" type="button">曲構成</button>
     <button data-screen="appreciate" class="nav-btn" type="button">鑑賞モード</button>
     <button data-screen="pattern" class="nav-btn" type="button">パターン</button>
+    <button data-screen="pad" class="nav-btn" type="button">パッド</button>
     <button data-screen="lead" class="nav-btn" type="button">リード</button>
     <button data-screen="help" class="nav-btn" type="button">ヘルプ</button>
   </nav>
@@ -63,6 +64,7 @@
       <button id="seq-toggle" class="primary" type="button">再生</button>
       <button id="seq-randomize" class="secondary for-rhythm" type="button">ランダム</button>
       <button id="lead-randomize" class="secondary for-lead" type="button">ランダム</button>
+      <button id="pad-record" class="secondary for-pad" type="button">録音</button>
       <button id="seq-mixer" class="secondary" type="button">ミキサー</button>
       <button id="seq-undo" class="secondary" type="button" title="打ち込みと和音の変更を 1 手戻す">戻す</button>
     </div>
@@ -84,6 +86,27 @@
           </select></label>
         </div>
         <div id="lead-roll" class="lead-roll"></div>
+      </div>
+    </div>
+    <div class="for-pad">
+      <div class="pad-tools">
+        <button id="pad-drum" class="pad-toggle" type="button">ドラム</button>
+        <button id="pad-chord" class="pad-toggle" type="button">コード</button>
+        <span class="pad-gap"></span>
+        <button id="pad-accent" class="pad-toggle" type="button" aria-pressed="false" title="録音する音を強くする">強く置く</button>
+        <button id="pad-metronome" class="pad-toggle" type="button" aria-pressed="false">メトロノーム</button>
+      </div>
+      <div id="pad-chord-tools" class="pad-tools">
+        <button id="pad-standalone" class="pad-toggle" type="button" title="調の主和音 7 つだけを並べる">単独</button>
+        <button id="pad-sevenths" class="pad-toggle" type="button">セブンス</button>
+        <button id="pad-reset" class="pad-toggle" type="button" title="自分で選んだ和音をやめて、調から並べ直す">並びを戻す</button>
+        <select id="pad-key-root" aria-label="調の主音" title="調"></select>
+        <select id="pad-key-scale" aria-label="音階"></select>
+      </div>
+      <p id="pad-message" class="pad-message" role="status"></p>
+      <div id="pad-grid" class="pad-grid"></div>
+      <div class="seq-tools">
+        <button id="pad-clear" class="secondary" type="button"></button>
       </div>
     </div>
     <div class="seq-tools for-lead">
@@ -111,6 +134,11 @@
         <option value="bar">この小節</option>
       </select></label>
     </div>
+    <p class="hint for-pad">
+      「録音」を押すと、叩いた音がいま開いているパターンに入ります。止まっていれば自動で再生が
+      始まるので、合わせて叩いてください。重ね録りなので、前に置いた音は消えません。1 回の録音は
+      「戻す」1 回でまとめて取り消せます。「コード」に切り替えると、曲の調のコードが並びます。
+    </p>
     <p class="hint for-lead">
       縦が音の高さ、横が 16 ステップです。マスをタップで音を置き、同じマスをもう一度タップで消します。
       音を長くするには、伸ばしたい所までを長押し（パソコンは右クリック）します。音の頭を長押しすると

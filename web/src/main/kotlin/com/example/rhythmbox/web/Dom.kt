@@ -27,12 +27,13 @@ fun HTMLSelectElement.setOptions(options: List<Pair<String, String>>, selectedVa
 
 fun showScreen(name: String) {
     val screens = listOf("song", "appreciate", "pattern", "help")
-    // リードはパターン画面の譜面だけを差し替えたもの。再生や小節の操作は共通。
-    val shown = if (name == "lead") "pattern" else name
+    // リードとパッドはパターン画面の譜面だけを差し替えたもの。再生や小節の操作は共通。
+    val view = SeqView.entries.firstOrNull { it.screen == name }
+    val shown = if (view != null) "pattern" else name
     for (screen in screens) {
         byId<HTMLElement>("screen-$screen").classList.toggle("active", screen == shown)
     }
-    if (shown == "pattern") SequencerScreen.showLead(name == "lead")
+    SequencerScreen.show(view)
     val nav = byId<HTMLElement>("nav")
     val buttons = nav.querySelectorAll(".nav-btn")
     for (i in 0 until buttons.length) {

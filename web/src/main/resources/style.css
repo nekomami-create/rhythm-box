@@ -415,10 +415,137 @@ audio {
   border-color: var(--accent);
 }
 
-/* パターン画面とリード画面は同じ場所で、譜面と道具だけを入れ替える。 */
+/* パターン・パッド・リードは同じ場所で、譜面と道具だけを入れ替える。 */
 #screen-pattern:not(.lead) .for-lead,
-#screen-pattern.lead .for-rhythm {
+#screen-pattern:not(.pad) .for-pad,
+#screen-pattern.lead .for-rhythm,
+#screen-pattern.pad .for-rhythm {
   display: none;
+}
+
+/* ドラムのパッドでは、コードの帯は使わない。 */
+#screen-pattern.pad:not(.pad-chords) .seq-grid {
+  display: none;
+}
+
+#pad-record[aria-pressed="true"] {
+  border-color: #e5636b;
+  background: #e5636b;
+  color: #1c0d0e;
+  font-weight: 600;
+}
+
+.pad-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.pad-tools.hidden,
+.pad-tools .hidden,
+#chord-progressions.hidden {
+  display: none;
+}
+
+.pad-tools select {
+  padding: 6px;
+}
+
+.pad-gap {
+  flex: 1 1 0;
+}
+
+.pad-toggle {
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pad-toggle[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+
+.pad-toggle:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.pad-message {
+  margin: 8px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pad-message.recording {
+  color: #ff8d94;
+}
+
+.pad-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-auto-rows: 1fr;
+  gap: 8px;
+  height: 380px;
+}
+
+/* 続けて叩いても、拡大や画面送りと取り違えられないようにする。 */
+.pad-button {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: var(--border);
+  color: var(--text);
+  font-size: 17px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+}
+
+.pad-button small {
+  margin-top: 2px;
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+.pad-button.wide {
+  grid-column: 1 / -1;
+}
+
+.pad-button.melodic {
+  background: #2c3d5f;
+}
+
+.pad-button.playing {
+  background: var(--accent-dim);
+}
+
+.pad-button.melodic.playing {
+  background: #4a6fb5;
+}
+
+.pad-button.hit,
+.pad-button.melodic.hit {
+  background: #f0b25c;
+  color: #1c1508;
 }
 
 .lead-head {
@@ -863,10 +990,41 @@ input[type="text"] {
     font-size: 20px;
   }
 
+  nav#nav {
+    gap: 0;
+  }
+
   .nav-btn {
     flex: 1 1 auto;
-    padding: 10px 2px;
+    padding: 10px 1px;
+    font-size: 13px;
     white-space: nowrap;
+  }
+
+  .pad-tools {
+    margin-top: 6px;
+  }
+
+  .pad-toggle {
+    height: 32px;
+    padding: 0 9px;
+  }
+
+  .pad-tools select {
+    flex: 1 1 78px;
+    min-width: 0;
+    padding: 4px;
+  }
+
+  /* 上の操作と合わせて、縦画面にちょうど入る高さ。 */
+  .pad-grid {
+    height: clamp(232px, calc(100vh - 350px), 440px);
+    height: clamp(232px, calc(100svh - 350px), 440px);
+  }
+
+  .pad-chords .pad-grid {
+    height: clamp(232px, calc(100vh - 426px), 440px);
+    height: clamp(232px, calc(100svh - 426px), 440px);
   }
 
   main {
