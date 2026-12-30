@@ -34,6 +34,20 @@ external object Tone {
     fun now(): Double
 }
 
+/** 次に鳴らす音が無いかを見に行く間隔（秒）。 */
+private const val BEAT_CHECK_SECONDS = 0.015
+
+/**
+ * 先に予約しておく長さ（0.1 秒）はそのままで、予約しに行く回数を増やす。
+ *
+ * 既定の 0.05 秒ごとだと、予約が鳴る直前まで遅れることがあり、画面の処理が
+ * 少し長引いただけで音が遅れる。細かく見に行けば、その余裕が増える。
+ * 先に予約する長さのほうを延ばすと、操作が音に出るまでが遅くなる。
+ */
+fun checkBeatsOften() {
+    Tone.getContext().updateInterval = BEAT_CHECK_SECONDS
+}
+
 /** 鳴らし終わりにぶつ切りの音割れが乗らないよう、最後にかける短いフェード。 */
 private const val FADE_SECONDS = 0.03
 
@@ -374,6 +388,7 @@ class LiveAppreciation(
         Tone.start().then({
             val t = Tone.getTransport()
             transport = t
+            checkBeatsOften()
             ctx = Tone.getContext().rawContext
             forcePrepared(1) // 最初の再生に間に合うよう、1 ブロック先までは待って用意する
             t.bpm.value = blockBpm[0]

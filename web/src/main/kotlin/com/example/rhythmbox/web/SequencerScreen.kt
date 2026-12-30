@@ -1428,6 +1428,7 @@ object SequencerScreen {
     private fun withAudio(block: () -> Unit) {
         Tone.start().then({
             if (ctx == null) {
+                checkBeatsOften()
                 ctx = Tone.getContext().rawContext
                 tones = TonePlayer(ctx, sampleRate)
                 graph = MixerGraph(ctx).also { it.apply(MixerDialog.song) }
