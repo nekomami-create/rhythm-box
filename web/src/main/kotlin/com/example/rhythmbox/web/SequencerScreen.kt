@@ -8,6 +8,7 @@ import com.example.rhythmbox.core.ChordProgressions
 import com.example.rhythmbox.core.ChordSuggester
 import com.example.rhythmbox.core.DrumKit
 import com.example.rhythmbox.core.DrumSynth
+import com.example.rhythmbox.core.GenreOptions
 import com.example.rhythmbox.core.GenreRecipe
 import com.example.rhythmbox.core.Instrument
 import com.example.rhythmbox.core.MelodyGenerator
@@ -24,6 +25,7 @@ import com.example.rhythmbox.core.SongBuilder
 import com.example.rhythmbox.core.SongEditor
 import com.example.rhythmbox.core.STEPS_PER_BAR
 import com.example.rhythmbox.core.ToneSynth
+import com.example.rhythmbox.core.Transposer
 import com.example.rhythmbox.core.Voice
 import com.example.rhythmbox.core.Voicing
 import com.example.rhythmbox.core.chordSlotOf
@@ -146,7 +148,7 @@ object SequencerScreen {
      */
     private val chord: Chord get() = plan.barAt(bar).chord
 
-    /** 書き換える前の曲と、そのとき開いていた所。[sound] なら、テンポと音色も一緒に戻す。 */
+    /** 書き換える前の曲と、そのとき開いていた所。[sound] なら、テンポ・音色・調も一緒に戻す。 */
     private class Snapshot(val song: Song, val selected: Int, val bar: Int, val screen: String, val sound: Boolean)
 
     private val undoStack = ArrayDeque<Snapshot>()
@@ -159,7 +161,8 @@ object SequencerScreen {
     private fun edit(joined: Snapshot? = null, sound: Boolean = false, change: (Song) -> Song) {
         val before = SongStore.song
         val after = change(before)
-        if (withContentOf(before, after) == before) return
+        val changed = withContentOf(before, after).let { if (sound) withSoundOf(it, after) else it }
+        if (changed == before) return
         if (joined == null || undoStack.lastOrNull() !== joined) {
             undoStack.addLast(Snapshot(before, selected, bar, currentScreen, sound))
             if (undoStack.size > MAX_UNDO) undoStack.removeFirst()
@@ -193,11 +196,16 @@ object SequencerScreen {
      */
     fun changeSong(change: (Song) -> Song) {
         edit(change = change)
+        refreshHidden()
+        swapNotes()
+        SongScreen.redraw()
+    }
+
+    /** 譜面が隠れているあいだに曲が変わった。描き直しは、次に開くときに回す。 */
+    private fun refreshHidden() {
         stale = true
         key = keyOf(SongStore.song)
         plan = PlaybackPlan.single(SongStore.song, selected)
-        prepareAllNotes()
-        SongScreen.redraw()
     }
 
     /** オート作曲。開いている曲のパターンと曲構成を作り直す（本家の generateSong と同じ）。 */
@@ -205,6 +213,27 @@ object SequencerScreen {
         edit(sound = true) { SongBuilder.build(SongEditor.withChipSound(it, recipe), recipe, key, bars, Random) }
         selected = SongBuilder.FIRST_PATTERN
         bar = 0
+        showSong()
+    }
+
+    /** これから書き換えるパターンの番号。選んでいるあいだに、曲の先のパターンへ変わらないようにする。 */
+    fun holdPattern(): Int {
+        if (currentScreen != "song") {
+            suspendFollow()
+            redrawBars()
+        }
+        return selected
+    }
+
+    /** ジャンルの中身を、パターン [index] と曲構成に当てはめる。 */
+    fun applyGenre(index: Int, recipe: GenreRecipe, options: GenreOptions) {
+        edit(sound = true) { SongEditor.withGenre(it, index, recipe, options, key, Random) }
+        showSong()
+    }
+
+    /** 曲まるごとのキーを [semitones] 半音だけ動かす。 */
+    fun transpose(semitones: Int) {
+        edit(sound = true) { Transposer.transpose(it, semitones) }
         showSong()
     }
 
@@ -228,13 +257,14 @@ object SequencerScreen {
         chordPads = source.chordPads,
     )
 
-    /** [song] のうち、オート作曲が決めるテンポと音色だけを [source] のものにする。 */
+    /** [song] のうち、曲を作り替えるときに決めるテンポ・音色・調だけを [source] のものにする。 */
     private fun withSoundOf(song: Song, source: Song): Song = song.copy(
         bpm = source.bpm,
         bassStyle = source.bassStyle,
         soundSet = source.soundSet,
         drumKit = source.drumKit,
         leadVoice = source.leadVoice,
+        key = source.key,
     )
 
     private val bpm: Int get() = SongStore.song.bpm
@@ -472,12 +502,11 @@ object SequencerScreen {
         byId<HTMLInputElement>("seq-bpm").value = bpm.toString()
         MixerDialog.refresh()
         redrawMutes()
-        showSelectedPattern()
+        if (currentScreen == "song") refreshHidden() else showSelectedPattern()
         val t = transport
         if (t != null) t.bpm.value = bpm
         graph?.apply(MixerDialog.song)
-        prepareAllNotes()
-        if (ctx != null) prepareKit(MixerDialog.song.drumKit)
+        swapNotes()
         SongScreen.redraw()
     }
 
@@ -506,7 +535,8 @@ object SequencerScreen {
 
     /** 鳴っている小節と、そのすぐ先を用意する。再生中は、コールバックの外で呼ぶ。 */
     private fun prepareSongBars() {
-        if (ctx == null || songPlan.isEmpty) return
+        // 切り替えを待つあいだは、用意済みの小節で足りる。古い並びを新しい音色で作らない。
+        if (ctx == null || songPlan.isEmpty || swapping) return
         val wanted = List(SONG_BARS_AHEAD) { (playBar + it).mod(songPlan.barCount) }
         songNotes.keys.retainAll(wanted.toSet())
         for (at in wanted) songNotes.getOrPut(at) { barNotesOf(songPlan, at) }
@@ -867,9 +897,7 @@ object SequencerScreen {
 
     private fun initCopy() {
         byId<HTMLButtonElement>("seq-copy").onclick = {
-            // 選んでいる間に、写す元が曲の先のパターンへ変わらないようにする。
-            suspendFollow()
-            redrawBars()
+            holdPattern()
             PatternPicker.open(
                 title = "パターン ${pattern.name} のコピー先",
                 hint = "打ち込み・和音・リードを写して、写した先を開きます。枠の付いたパターンには中身があり、置き換わります。",
@@ -1152,12 +1180,20 @@ object SequencerScreen {
      * [kit] を 1 音色ずつ用意する。再生中にキットを替えても音が途切れないよう
      * 小分けにして、揃うまでは今までのキットで鳴らし続ける。
      */
-    private fun prepareKit(kit: DrumKit) {
-        if (kit in drumKits) return
+    private fun prepareKit(kit: DrumKit, then: () -> Unit = {}) {
+        if (kit in drumKits) {
+            then()
+            return
+        }
         val buffers = mutableListOf<dynamic>()
         fun next() {
             buffers.add(drumBuffer(kit, Voice.entries[buffers.size]))
-            if (buffers.size < Voice.entries.size) window.setTimeout(::next, 0) else drumKits[kit] = buffers
+            if (buffers.size < Voice.entries.size) {
+                window.setTimeout(::next, 0)
+            } else {
+                drumKits[kit] = buffers
+                then()
+            }
         }
         next()
     }
@@ -1180,6 +1216,61 @@ object SequencerScreen {
     private fun prepareAllNotes() {
         if (ctx != null && !playingSong) for (index in patterns.indices) prepareNotes(index)
         refreshSong()
+    }
+
+    /** 新しい曲の波形を裏で作っていて、まだ前の音を鳴らしているか。 */
+    private var swapping = false
+
+    /** 切り替えの番号。待つあいだにまた書き換えられたら、前の切り替えはやめる。 */
+    private var swaps = 0
+
+    /**
+     * 曲を大きく書き換えたあと、新しい音に切り替える。
+     *
+     * 調や音色が変わると波形がまとめて要り、一度に計算すると、遅い端末では再生中の
+     * 音が遅れる。鳴っているあいだは、足りない波形を 1 つずつ作り、揃うまで前の音で続ける。
+     */
+    private fun swapNotes() {
+        val run = ++swaps
+        val player = tones
+        swapping = playing && player != null && !(playingSong && SongStore.song.totalBars() == 0)
+        if (!swapping) {
+            finishSwap()
+            return
+        }
+        var left: ArrayDeque<() -> Unit>? = null
+        fun next() {
+            if (run != swaps) return
+            val jobs = left ?: ArrayDeque(player!!.missingIn(::visitUpcoming)).also { left = it }
+            if (jobs.isNotEmpty()) {
+                jobs.removeFirst()()
+                window.setTimeout(::next, 0)
+            } else {
+                swapping = false
+                finishSwap()
+            }
+        }
+        // 画面の描き直しと重ならないよう、最初の 1 つも後に回す。
+        window.setTimeout(::next, 0)
+    }
+
+    private fun finishSwap() {
+        prepareAllNotes()
+        if (ctx == null) return
+        // 重い用意が重ならないよう、1 つずつ順に。曲の続きで要る波形も、出てくる前に揃えておく。
+        prepareKit(MixerDialog.song.drumKit) { if (playingSong) prepareWaves(thenRefresh = false) }
+    }
+
+    /** いまの曲で、すぐ鳴らす小節の音をひととおり引く。 */
+    private fun visitUpcoming() {
+        val song = SongStore.song
+        if (!playingSong) {
+            for (index in patterns.indices) notesOf(PlaybackPlan.single(song, index))
+            return
+        }
+        val next = PlaybackPlan.arrangement(song)
+        // 待つあいだに小節が進んでもよいよう、1 小節多めに見ておく。
+        if (!next.isEmpty) for (ahead in 0..SONG_BARS_AHEAD) barNotesOf(next, (playBar + ahead).mod(next.barCount))
     }
 
     /** 波形を裏で用意している最中か。[refreshAfter] なら、揃ったところで全部の音を作り直す。 */
@@ -1369,6 +1460,9 @@ object SequencerScreen {
         playing = true
         mode = next
         val run = ++runs
+        // 鳴らし始めは、いまの曲を最初から用意する。
+        swaps++
+        swapping = false
         followSuspended = false
         playBar = 0
         playStep = 0

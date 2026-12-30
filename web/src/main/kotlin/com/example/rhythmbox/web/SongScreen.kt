@@ -5,8 +5,6 @@ import com.example.rhythmbox.core.Chord
 import com.example.rhythmbox.core.ChordSuggester
 import com.example.rhythmbox.core.DrumKit
 import com.example.rhythmbox.core.DrumSynth
-import com.example.rhythmbox.core.GameScene
-import com.example.rhythmbox.core.Genre
 import com.example.rhythmbox.core.OfflineRenderer
 import com.example.rhythmbox.core.PlaybackEngine
 import com.example.rhythmbox.core.PlaybackPlan
@@ -27,7 +25,8 @@ import kotlin.random.Random
 /**
  * 「曲構成」画面（Android 版の SongScreen に相当）。パターンを並べて曲にする。
  *
- * 本家ではメニューにあるオート作曲・調・音声の書き出しも、ここに置いてある。
+ * 本家ではメニューにあるオート作曲・ジャンルから作る・調・キーを変える・
+ * 音声の書き出しも、ここに置いてある。
  * 書き換えと再生は [SequencerScreen] が受け持ち、ここは並べて見せるだけ。
  */
 object SongScreen {
@@ -95,24 +94,12 @@ object SongScreen {
     }
 
     private fun initCompose() {
-        val genreSelect = byId<HTMLSelectElement>("song-genre")
-        genreSelect.setOptions(listOf("" to "おまかせ") + Genre.entries.map { it.name to it.label })
-        val sceneSelect = byId<HTMLSelectElement>("song-scene")
-        // 場面ごとに速さも明暗も違うジャンル（ゲーム音楽）でだけ選ぶ。
-        fun showScenes() {
-            val scenes = Genre.entries.firstOrNull { it.name == genreSelect.value }?.scenes.orEmpty()
-            sceneSelect.setOptions(scenes.map { it.name to it.label })
-            byId<HTMLElement>("song-scene-field").classList.toggle("hidden", scenes.isEmpty())
-        }
-        genreSelect.addEventListener("change", { showScenes() })
-        showScenes()
+        val genre = GenreSelect("song-genre", "song-scene", "song-scene-field", allowRandom = true)
         val barsSelect = byId<HTMLSelectElement>("song-bars")
         barsSelect.setOptions(SongBuilder.BAR_CHOICES.map { it.toString() to "$it 小節" }, DEFAULT_BARS.toString())
 
         byId<HTMLButtonElement>("song-generate").onclick = {
-            val genre = Genre.entries.firstOrNull { it.name == genreSelect.value } ?: Genre.entries.random(Random)
-            val scene = GameScene.entries.firstOrNull { it.name == sceneSelect.value }
-            SequencerScreen.compose(SongEditor.recipeFor(genre, scene, Random), barsSelect.value.toInt())
+            SequencerScreen.compose(genre.recipe(), barsSelect.value.toInt())
         }
     }
 

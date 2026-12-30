@@ -50,6 +50,8 @@
       <select id="song-cadence" aria-label="終わりのコードを作り直す"></select>
       <button id="song-undo" class="secondary" type="button">戻す</button>
       <span class="song-key">調<select id="song-key-root" aria-label="調の主音"></select><select id="song-key-scale" aria-label="音階"></select></span>
+      <button id="song-transpose" class="secondary" type="button" title="曲まるごとのキーを上げ下げする">キーを変える</button>
+      <button class="genre-open secondary" type="button">ジャンルから作る</button>
       <label class="song-follow"><input id="song-follow-melody" type="checkbox" />コードを変えたら旋律も作り直す</label>
     </div>
     <p id="song-empty" class="hint">パターンを並べて曲を組み立てます。「パターンを追加」から始めてください。</p>
@@ -144,6 +146,7 @@
       <button id="seq-clear-bar" class="secondary" type="button">この小節を消す</button>
       <button id="seq-clear" class="secondary" type="button">パターンを空にする</button>
       <button id="seq-copy" class="secondary" type="button">コピー</button>
+      <button class="genre-open secondary" type="button">ジャンルから作る</button>
     </div>
     <div class="form-row">
       <label>テンポ<input id="seq-bpm" type="number" min="40" max="240" /></label>
@@ -214,6 +217,41 @@
     </div>
     <div class="button-row">
       <button id="chord-clear-all" class="secondary" type="button">このパターンに置いたコードをすべて外す</button>
+    </div>
+  </div>
+</dialog>
+<dialog id="genre-dialog" class="chord-dialog" aria-labelledby="genre-title">
+  <div class="chord-body">
+    <h3 id="genre-title">ジャンルから作る</h3>
+    <div class="form-row">
+      <label>ジャンル<select id="genre-genre"></select></label>
+      <label id="genre-scene-field">場面<select id="genre-scene"></select></label>
+    </div>
+    <p id="genre-about" class="chord-heading"></p>
+    <fieldset class="genre-options">
+      <legend>当てはめるもの</legend>
+      <label><input id="genre-tempo" type="checkbox" />テンポ</label>
+      <label><input id="genre-chords" type="checkbox" />コード進行（曲構成）</label>
+      <label><input id="genre-rhythm" type="checkbox" /><span id="genre-rhythm-label"></span></label>
+      <label><input id="genre-melody" type="checkbox" /><span id="genre-melody-label"></span></label>
+      <label><input id="genre-sound" type="checkbox" />音色（チップ音源のジャンルのみ）</label>
+    </fieldset>
+    <p class="chord-heading">コード進行は定番の型をそのまま並べます。曲構成がまだ無いときは作ります。</p>
+    <div class="button-row">
+      <button id="genre-cancel" class="secondary" type="button">キャンセル</button>
+      <button id="genre-apply" class="primary" type="button">当てはめる</button>
+    </div>
+  </div>
+</dialog>
+<dialog id="transpose-dialog" class="chord-dialog" aria-labelledby="transpose-title">
+  <div class="chord-body">
+    <h3 id="transpose-title">キーを変える</h3>
+    <p id="transpose-key" class="transpose-key" role="status"></p>
+    <p class="chord-heading">コード・ベース・リードをまとめて動かします。曲の形は変わりません。リードが音域からはみ出すときは、オクターブで折り返して収めます。</p>
+    <div id="transpose-steps" class="transpose-steps"></div>
+    <div id="transpose-octaves" class="transpose-octaves"></div>
+    <div class="button-row">
+      <button id="transpose-close" class="secondary" type="button">閉じる</button>
     </div>
   </div>
 </dialog>

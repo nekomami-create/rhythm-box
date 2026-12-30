@@ -132,9 +132,33 @@ internal class TonePlayer(private val ctx: dynamic, private val sampleRate: Int)
     private fun waveKey(instrument: Instrument, midi: Int, timbre: ToneSynth.Timbre): String =
         "$instrument/$midi/${timbre.wave}/${timbre.partials}/${timbre.modulation.dutyTable}"
 
+    /** 集めている最中なら、まだ無い波形を作る手順（[missingIn]）。 */
+    private var missing: MutableMap<String, () -> Unit>? = null
+
+    /**
+     * [use] の中で要る波形のうち、まだ無いものを 1 つずつ作る手順。
+     * [use] で得た音は波形が抜けているので、鳴らしてはいけない。
+     */
+    fun missingIn(use: () -> Unit): List<() -> Unit> {
+        val found = mutableMapOf<String, () -> Unit>()
+        missing = found
+        try {
+            use()
+        } finally {
+            missing = null
+        }
+        return found.values.toList()
+    }
+
     /** 音量が一定（頭から最大、減衰も離鍵もしない）で、繰り返せる長さの波形。 */
-    fun waveOf(instrument: Instrument, midi: Int, timbre: ToneSynth.Timbre): dynamic =
-        waves.getOrPut(waveKey(instrument, midi, timbre)) {
+    fun waveOf(instrument: Instrument, midi: Int, timbre: ToneSynth.Timbre): dynamic {
+        val key = waveKey(instrument, midi, timbre)
+        val collecting = missing
+        if (collecting != null && key !in waves) {
+            collecting[key] = { waveOf(instrument, midi, timbre) }
+            return null
+        }
+        return waves.getOrPut(key) {
             val frames = loopFrames(ToneSynth.frequency(midi), timbre)
             // 揺れは鳴らすときに掛ける。パルス幅のうねりは波形の一部なので残す。
             val flat = timbre.copy(
@@ -146,6 +170,7 @@ internal class TonePlayer(private val ctx: dynamic, private val sampleRate: Int)
             val samples = PlaybackEngine.renderSingleTone(instrument, midi, frames + 1L, 0, sampleRate, flat)
             toAudioBuffer(ctx, samples.copyOf(frames * 2), sampleRate, channels = 2)
         }
+    }
 
     /**
      * 繋ぎ目が出ない繰り返しの長さ。周期はふつう整数サンプルにならないので、

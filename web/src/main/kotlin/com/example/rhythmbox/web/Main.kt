@@ -20,6 +20,8 @@ fun main() {
         SongStore.load()
         ChordPicker.init()
         PatternPicker.init()
+        GenreDialog.init()
+        TransposeDialog.init()
         SongScreen.init()
         SequencerScreen.init()
         SongsDialog.init()
