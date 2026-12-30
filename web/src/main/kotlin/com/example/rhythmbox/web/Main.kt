@@ -16,9 +16,9 @@ fun main() {
             })
         }
 
-        SongScreen.init()
         AppreciationScreen.init()
         SongStore.load()
+        SongScreen.init()
         ChordPicker.init()
         SequencerScreen.init()
         SongsDialog.init()

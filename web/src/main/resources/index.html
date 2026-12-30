@@ -33,7 +33,17 @@
     <p id="song-status" class="status"></p>
     <div id="song-result" class="result hidden">
       <audio id="song-audio" controls></audio>
-      <a id="song-download" class="download-link" download="breakbox-song.mp3">MP3 をダウンロード</a>
+      <div class="song-actions">
+        <button id="song-save" class="primary" type="button">この曲を保存</button>
+        <a id="song-download" class="download-link">MP3 をダウンロード</a>
+      </div>
+    </div>
+    <div class="song-open-box">
+      <div>
+        <p class="hint">開いている曲</p>
+        <p class="song-open-name"><b id="song-open-name"></b> <span id="song-open-detail"></span></p>
+      </div>
+      <button id="song-render" class="secondary" type="button">通しで聴く</button>
     </div>
   </section>
 

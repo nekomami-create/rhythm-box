@@ -146,18 +146,8 @@ object SequencerScreen {
      */
     private var chord: Chord
         get() = plan.barAt(bar).chord
-        set(value) = edit { song ->
-            val block = blockOf(song)
-            if (block == null) {
-                song.withPatternChord(selected, value)
-            } else {
-                val fallback = song.patternChord(selected)
-                // ブロックより長いパターンでも小節ごとに変えられるよう、足りないぶんを埋めておく。
-                val size = maxOf(block.repeat, block.chords.size, pattern.barCount)
-                val chords = List(size) { if (it == bar) value else block.chordAt(it, fallback) }
-                song.copy(arrangement = song.arrangement.map { if (it === block) it.copy(chords = chords) else it })
-            }
-        }
+        // 作った曲では同じパターンが何度も出てくる。後のほうだけ前の和音が残ると、通しで聴いたときに食い違う。
+        set(value) = edit { SongEditor.withPatternBarChord(it, selected, bar, value, everywhere = true) }
 
     /** 選んでいるパターンの和音を決めている、曲構成のブロック（[PlaybackPlan.single] と同じ選び方）。 */
     private fun blockOf(song: Song) = song.arrangement.firstOrNull { it.patternIndex == selected }
@@ -1339,6 +1329,11 @@ object SequencerScreen {
             }
         }
         chordSlots.forEachIndexed { slot, cell -> cell.classList.toggle("playing", step >= 0 && slot == chordSlotOf(step)) }
+    }
+
+    /** 鳴っていれば止める（曲を通しで作るあいだは、画面ごと止まって音が途切れるため）。 */
+    fun stop() {
+        if (playing) stopPlayback()
     }
 
     private fun stopPlayback() {

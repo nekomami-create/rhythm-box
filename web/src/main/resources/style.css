@@ -168,6 +168,48 @@ audio {
   margin-bottom: 10px;
 }
 
+.song-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.song-actions .hidden {
+  display: none;
+}
+
+.song-open-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 28px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.song-open-box div {
+  min-width: 0;
+}
+
+.song-open-box p {
+  margin: 0;
+}
+
+.song-open-name {
+  overflow-wrap: anywhere;
+}
+
+.song-open-name span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.song-open-box button {
+  flex: none;
+}
+
 .download-link {
   display: inline-block;
   color: var(--accent);

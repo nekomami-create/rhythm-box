@@ -193,7 +193,7 @@ object SongsDialog {
     }
 
     /** ファイル名に使えない文字を落とす（本家と同じ決め方）。 */
-    private fun safeName(song: Song): String =
+    fun safeName(song: Song): String =
         song.name.map { if (it.isLetterOrDigit() || it == ' ' || it == '-' || it == '_') it else '_' }
             .joinToString("").ifBlank { "BreakBox" }
 

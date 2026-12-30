@@ -34,6 +34,7 @@ fun showScreen(name: String) {
         byId<HTMLElement>("screen-$screen").classList.toggle("active", screen == shown)
     }
     SequencerScreen.show(view)
+    if (shown == "song") SongScreen.showOpenSong()
     val nav = byId<HTMLElement>("nav")
     val buttons = nav.querySelectorAll(".nav-btn")
     for (i in 0 until buttons.length) {
