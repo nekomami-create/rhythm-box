@@ -206,6 +206,11 @@ audio {
   user-select: none;
 }
 
+.seq-label.melodic {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .seq-cell {
   width: 26px;
   height: 26px;
@@ -223,6 +228,10 @@ audio {
 
 .seq-cell.on {
   background: var(--accent-dim);
+}
+
+.seq-cell.melodic.on {
+  background: #4a6fb5;
 }
 
 .seq-cell.playing {

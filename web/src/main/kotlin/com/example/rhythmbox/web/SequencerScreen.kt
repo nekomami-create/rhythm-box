@@ -1,10 +1,18 @@
 package com.example.rhythmbox.web
 
+import com.example.rhythmbox.core.Bassline
+import com.example.rhythmbox.core.BassStyle
+import com.example.rhythmbox.core.Chord
+import com.example.rhythmbox.core.ChordQuality
 import com.example.rhythmbox.core.DrumKit
 import com.example.rhythmbox.core.DrumSynth
+import com.example.rhythmbox.core.Instrument
 import com.example.rhythmbox.core.Pattern
 import com.example.rhythmbox.core.PlaybackEngine
+import com.example.rhythmbox.core.ROW_BASS
+import com.example.rhythmbox.core.ROW_CHORD
 import com.example.rhythmbox.core.STEPS_PER_BAR
+import com.example.rhythmbox.core.ToneSynth
 import com.example.rhythmbox.core.Voice
 import kotlinx.browser.document
 import org.khronos.webgl.Float32Array
@@ -12,52 +20,85 @@ import org.khronos.webgl.set
 import org.w3c.dom.HTMLButtonElement
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLInputElement
+import org.w3c.dom.HTMLSelectElement
 
 /**
  * 「パターン」画面（Android 版の Sequencer 画面に相当）。段階的に機能を
- * 増やしていく最初の段階として、まずはドラム 8 音色・1 小節ぶんの打ち込み
- * グリッドと再生だけに絞ってある。コード・ベース行、強弱、ミュート、
- * パターン A〜H 切り替え、ランダム生成、ミキサーは次の段階で足す。
+ * 増やしている途中で、今はドラム・コード・ベースの打ち込みグリッドと
+ * 再生ができる（第 2 段）。強弱、ミュート、パターン A〜H 切り替え、
+ * コードを打ち込みの中で帯に配置する機能、ランダム生成、ミキサーは
+ * まだ無い。
+ *
+ * コードはこの画面では「1 小節につき 1 種類」という単純化をしている
+ * （本物の帯での配置はまだ無い）。鳴る和音・ベーススタイルを変えたときと、
+ * CHD/BAS 行の打ち込みを変えたとき、BPM を変えたときに
+ * [recomputeTonalBuffers] で該当ステップぶんの音を再計算する。
  *
  * 鑑賞モードと違って決まった長さ（1 小節）のループなので、先読みや
  * バックグラウンドでの用意は不要。ドラムの音源は声部ごとに 1 回だけ
- * ネイティブ AudioBuffer に変換しておき、どのステップで鳴らすかは
- * 再生のたびに [Pattern.isOn] を直接見るだけで済む。再生中にグリッドを
- * クリックして打ち込みを変えても、次の周回からすぐ反映される。
+ * ネイティブ AudioBuffer に変換して使い回す。コード・ベースは「鍵を
+ * 押している長さ」だけ計算し（鑑賞モードの詰まり修正と同じ理由で、
+ * ADSR のリリースの尾は計算しない。終わりは短いフェードで）、打ち込みや
+ * コード選択が変わるたびに**再生中のコールバックの外**（クリックや
+ * change イベントのハンドラ）で再計算しておく。ステップごとの
+ * コールバックは「もう計算済みのものを鳴らす」だけに専念させてある。
  */
 object SequencerScreen {
     private val sampleRate = PlaybackEngine.DEFAULT_SAMPLE_RATE
-    private val drumBuffers by lazy { DrumSynth.renderAll(sampleRate, DrumKit.NORMAL) }
+    private val drumClips by lazy { DrumSynth.renderAll(sampleRate, DrumKit.NORMAL) }
+    private val chordTimbre by lazy { ToneSynth.timbre(Instrument.CHORD) }
+    private val bassTimbre by lazy { ToneSynth.timbre(Instrument.BASS) }
+
+    private val qualityChoices = listOf(
+        ChordQuality.MAJOR to "メジャー",
+        ChordQuality.MINOR to "マイナー",
+        ChordQuality.SEVENTH to "セブンス",
+        ChordQuality.MINOR_SEVENTH to "マイナーセブンス",
+        ChordQuality.MAJOR_SEVENTH to "メジャーセブンス",
+        ChordQuality.SUS4 to "サスフォー",
+        ChordQuality.DIMINISHED to "ディミニッシュ",
+    )
 
     private var pattern = Pattern(name = "A")
+    private var chord = Chord(root = 0, quality = ChordQuality.MAJOR)
+    private var bassStyle = BassStyle.ROOT
+    private var bpm = 120
+
     private var ctx: dynamic = null
     private var transport: dynamic = null
     private var scheduleId: dynamic = null
     private var nativeDrumBuffers: List<dynamic>? = null
+    private var chordBuffers: Map<Int, List<dynamic>> = emptyMap()
+    private var bassBuffers: Map<Int, dynamic> = emptyMap()
     private var playing = false
     private var absoluteStep = 0
 
     private lateinit var cells: List<List<HTMLElement>>
 
+    /** グリッドの行。ドラムのあとにコード・ベースが並ぶ（Android 版の stepRows と同じ順）。 */
+    private val rows: List<Pair<Int, String>> =
+        Voice.entries.map { it.ordinal to it.shortLabel } +
+            listOf(ROW_CHORD to Instrument.CHORD.shortLabel, ROW_BASS to Instrument.BASS.shortLabel)
+
     fun init() {
         val grid = byId<HTMLElement>("seq-grid")
         val builtRows = mutableListOf<List<HTMLElement>>()
-        Voice.entries.forEach { voice ->
-            val row = voice.ordinal
+        for ((row, label) in rows) {
             val rowDiv = document.createElement("div") as HTMLElement
             rowDiv.className = "seq-row"
-            val label = document.createElement("span") as HTMLElement
-            label.className = "seq-label"
-            label.textContent = voice.shortLabel
-            rowDiv.appendChild(label)
+            val labelSpan = document.createElement("span") as HTMLElement
+            labelSpan.className = "seq-label" + (if (row >= ROW_CHORD) " melodic" else "")
+            labelSpan.textContent = label
+            rowDiv.appendChild(labelSpan)
 
             val rowCells = mutableListOf<HTMLElement>()
             for (step in 0 until STEPS_PER_BAR) {
                 val cell = document.createElement("div") as HTMLElement
-                cell.className = seqCellClass(step, on = false)
+                cell.className = seqCellClass(row, step, on = false)
                 cell.addEventListener("click", {
                     pattern = pattern.toggleAt(0, row, step)
-                    cell.className = seqCellClass(step, pattern.isOn(row, step))
+                    cell.className = seqCellClass(row, step, pattern.isOn(row, step))
+                    recomputeTonalBuffers()
                 })
                 rowDiv.appendChild(cell)
                 rowCells += cell
@@ -67,6 +108,24 @@ object SequencerScreen {
         }
         cells = builtRows
 
+        val chordRootSelect = byId<HTMLSelectElement>("seq-chord-root")
+        chordRootSelect.setOptions(Chord.ROOT_NAMES.mapIndexed { i, n -> i.toString() to n })
+        val chordQualitySelect = byId<HTMLSelectElement>("seq-chord-quality")
+        chordQualitySelect.setOptions(qualityChoices.map { (q, label) -> q.name to label })
+        val bassStyleSelect = byId<HTMLSelectElement>("seq-bass-style")
+        bassStyleSelect.setOptions(BassStyle.entries.map { it.name to it.label })
+
+        fun onChordChange() {
+            chord = Chord(root = chordRootSelect.value.toInt(), quality = ChordQuality.valueOf(chordQualitySelect.value))
+            recomputeTonalBuffers()
+        }
+        chordRootSelect.addEventListener("change", { onChordChange() })
+        chordQualitySelect.addEventListener("change", { onChordChange() })
+        bassStyleSelect.addEventListener("change", {
+            bassStyle = BassStyle.valueOf(bassStyleSelect.value)
+            recomputeTonalBuffers()
+        })
+
         val button = byId<HTMLButtonElement>("seq-toggle")
         val bpmInput = byId<HTMLInputElement>("seq-bpm")
         button.onclick = {
@@ -74,18 +133,26 @@ object SequencerScreen {
                 stopPlayback()
                 button.textContent = "再生"
             } else {
-                startPlayback(bpmInput.value.toIntOrNull() ?: 120)
+                bpm = bpmInput.value.toIntOrNull() ?: 120
+                startPlayback()
                 button.textContent = "停止"
             }
         }
         bpmInput.addEventListener("change", {
+            bpm = bpmInput.value.toIntOrNull() ?: 120
             val t = transport
-            if (t != null) t.bpm.value = bpmInput.value.toIntOrNull() ?: 120
+            if (t != null) t.bpm.value = bpm
+            recomputeTonalBuffers()
         })
     }
 
-    private fun seqCellClass(step: Int, on: Boolean): String =
-        "seq-cell" + (if (step % 4 == 0) " beat" else "") + (if (on) " on" else "")
+    private fun seqCellClass(row: Int, step: Int, on: Boolean): String {
+        val classes = StringBuilder("seq-cell")
+        if (step % 4 == 0) classes.append(" beat")
+        if (row >= ROW_CHORD) classes.append(" melodic")
+        if (on) classes.append(" on")
+        return classes.toString()
+    }
 
     private fun toAudioBuffer(ctx: dynamic, samples: FloatArray, sampleRate: Int): dynamic {
         val frames = samples.size / 2
@@ -101,21 +168,72 @@ object SequencerScreen {
         return buffer
     }
 
-    private fun startPlayback(bpm: Int) {
+    /** 終わり際に短いフェードをかけて再生する（ぶつ切りのクリック音を防ぐ）。 */
+    private fun playTone(buffer: dynamic, time: Double) {
+        val localCtx = ctx
+        val source = localCtx.createBufferSource()
+        source.buffer = buffer
+        val gain = localCtx.createGain()
+        val duration = (buffer.length as Int).toDouble() / sampleRate
+        val fadeSeconds = 0.03
+        val fadeStart = time + (duration - fadeSeconds).coerceAtLeast(0.0)
+        gain.gain.setValueAtTime(1.0, time)
+        gain.gain.setValueAtTime(1.0, fadeStart)
+        gain.gain.linearRampToValueAtTime(0.0, time + duration)
+        source.connect(gain)
+        gain.connect(localCtx.destination)
+        source.start(time)
+    }
+
+    /**
+     * CHD/BAS 行の打ち込みが鳴らす音を再計算する。1 小節ぶんしか無いので
+     * 毎回まるごと作り直して構わない（鑑賞モードのように先読みや
+     * バックグラウンドへの分割は要らない）。ctx が無い（まだ一度も
+     * 再生していない）間は何もしない。
+     */
+    private fun recomputeTonalBuffers() {
+        val localCtx = ctx ?: return
+        val newChordBuffers = mutableMapOf<Int, List<dynamic>>()
+        val newBassBuffers = mutableMapOf<Int, dynamic>()
+        for (step in 0 until STEPS_PER_BAR) {
+            if (pattern.isOn(ROW_CHORD, step)) {
+                val nextHit = pattern.nextHit(ROW_CHORD, step)
+                val gate = PlaybackEngine.holdFrames(nextHit - step, chordTimbre.maxGateSteps, bpm, sampleRate)
+                newChordBuffers[step] = chord.voicing().map { midi ->
+                    val samples = PlaybackEngine.renderSingleTone(Instrument.CHORD, midi, gate, 0, sampleRate, chordTimbre)
+                    toAudioBuffer(localCtx, samples, sampleRate)
+                }
+            }
+            if (pattern.isOn(ROW_BASS, step)) {
+                val nextHit = pattern.nextHit(ROW_BASS, step)
+                val hitIndex = pattern.hitIndex(ROW_BASS, step)
+                val midi = Bassline.noteAt(chord = chord, next = chord, hitIndex = hitIndex, last = false, style = bassStyle)
+                val gate = PlaybackEngine.holdFrames(nextHit - step, bassTimbre.maxGateSteps, bpm, sampleRate)
+                val samples = PlaybackEngine.renderSingleTone(Instrument.BASS, midi, gate, 0, sampleRate, bassTimbre)
+                newBassBuffers[step] = toAudioBuffer(localCtx, samples, sampleRate)
+            }
+        }
+        chordBuffers = newChordBuffers
+        bassBuffers = newBassBuffers
+    }
+
+    private fun startPlayback() {
         playing = true
         Tone.start().then({
             val t = Tone.getTransport()
             transport = t
             ctx = Tone.getContext().rawContext
             val cached = nativeDrumBuffers
-            val natives = cached ?: drumBuffers.map { toAudioBuffer(ctx, it, sampleRate) }.also { nativeDrumBuffers = it }
+            val natives = cached ?: drumClips.map { toAudioBuffer(ctx, it, sampleRate) }.also { nativeDrumBuffers = it }
+            recomputeTonalBuffers()
             t.bpm.value = bpm
             absoluteStep = 0
 
             scheduleId = t.scheduleRepeat({ time: Double ->
                 val step = absoluteStep % STEPS_PER_BAR
-                // パターンは毎ステップ最新の状態を読む。先読みも事前変換も不要
-                // （固定長ループならではの単純さ。鑑賞モードの RealtimeEngine とは違う）。
+                // パターンは毎ステップ最新の状態を読む。ドラムは先読みも事前変換も
+                // 不要（固定長ループならではの単純さ）。コード・ベースはここでは
+                // 何も計算せず、クリック時に用意済みのバッファを鳴らすだけ。
                 for (voice in Voice.entries) {
                     if (pattern.isOn(voice.ordinal, step)) {
                         val source = ctx.createBufferSource()
@@ -124,6 +242,9 @@ object SequencerScreen {
                         source.start(time)
                     }
                 }
+                chordBuffers[step]?.forEach { playTone(it, time) }
+                val bassBuffer = bassBuffers[step]
+                if (bassBuffer != null) playTone(bassBuffer, time)
                 highlightStep(step)
                 absoluteStep++
                 Unit

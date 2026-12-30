@@ -52,13 +52,17 @@
   </section>
 
   <section id="screen-pattern" class="screen">
-    <h2>パターン（試作・ドラムのみ）</h2>
+    <h2>パターン（試作）</h2>
     <p class="hint">
-      1 小節ぶんのドラムを打ち込んで鳴らせます。まだ試作段階で、コード・ベースの打ち込みや
-      強弱・ミュート、パターンの切り替えは今後追加していきます。
+      1 小節ぶんのドラム・コード・ベースを打ち込んで鳴らせます。コードはこの画面では
+      1 小節につき 1 種類という単純化をしています（打ち込みの中に帯で配置する機能は
+      今後追加）。強弱・ミュート、パターンの切り替えもまだありません。
     </p>
     <div class="form-row">
       <label>テンポ<input id="seq-bpm" type="number" min="40" max="240" value="120" /></label>
+      <label>コード（ルート）<select id="seq-chord-root"></select></label>
+      <label>コード（種類）<select id="seq-chord-quality"></select></label>
+      <label>ベースの動き<select id="seq-bass-style"></select></label>
     </div>
     <button id="seq-toggle" class="primary" type="button">再生</button>
     <div id="seq-grid" class="seq-grid"></div>
