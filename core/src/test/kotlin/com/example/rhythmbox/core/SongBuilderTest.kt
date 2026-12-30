@@ -347,4 +347,15 @@ class SongBuilderTest {
         }
         assertTrue("オート作曲の結果に強弱が入っていない", accented)
     }
+
+    @Test
+    fun `chords placed before do not sound over the new song`() {
+        val placed = base().let { it.withPattern(0, it.pattern(0).withChordAt(0, 4, Chord(6))) }
+        val song = SongBuilder.build(placed, Genre.JPOP.recipe(), key, 8, Random(1))
+        assertTrue(song.patterns.take(2).none { it.hasChords })
+        assertEquals(
+            song.arrangement.flatMap { it.chords },
+            PlaybackPlan.arrangement(song).changes.map { it.chord },
+        )
+    }
 }

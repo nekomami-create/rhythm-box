@@ -26,7 +26,7 @@ object SongEditor {
      * 調を推定するときの材料になる。
      */
     fun chords(song: Song): List<Chord> =
-        PlaybackPlan.arrangement(song).bars.map { it.chord }.ifEmpty { song.patternChords }
+        PlaybackPlan.arrangementBars(song).map { it.chord }.ifEmpty { song.patternChords }
 
     /**
      * パターン [patternIndex] だけを鳴らしたとき（[PlaybackPlan.single]）に、[patternBar] 小節目で
@@ -34,23 +34,13 @@ object SongEditor {
      *
      * その和音は曲構成の中で最初にこのパターンを使うブロックから来るので、そこを書き換える。
      * 使っていなければ、パターンの和音（全小節で共通）が相手になる。
-     *
-     * [everywhere] なら、後のブロックで同じパターンが同じ和音を鳴らしている所も揃えて変える。
      */
-    fun withPatternBarChord(
-        song: Song,
-        patternIndex: Int,
-        patternBar: Int,
-        chord: Chord,
-        everywhere: Boolean = false,
-    ): Song {
+    fun withPatternBarChord(song: Song, patternIndex: Int, patternBar: Int, chord: Chord): Song {
         val fallback = song.patternChord(patternIndex)
         val heard = song.arrangement.firstOrNull { it.patternIndex == patternIndex }
             ?: return song.withPatternChord(patternIndex, chord)
-        val before = heard.chordAt(patternBar, fallback)
         val arrangement = song.arrangement.map { step ->
-            val same = everywhere && step.patternIndex == patternIndex && step.chordAt(patternBar, fallback) == before
-            if (step !== heard && !same) return@map step
+            if (step !== heard) return@map step
             // ブロックより長いパターンでも小節ごとに変えられるよう、足りないぶんを埋めておく。
             val size = maxOf(step.repeat, step.chords.size, song.pattern(patternIndex).barCount)
             step.copy(chords = List(size) { if (it == patternBar) chord else step.chordAt(it, fallback) })
@@ -72,6 +62,83 @@ object SongEditor {
             }
         }
         return song.copy(arrangement = arrangement)
+    }
+
+    // --- 曲構成（ブロックの並び） ---------------------------------------------
+
+    /**
+     * パターン [patternIndex] のブロックを最後に足す。
+     *
+     * 2 小節以上のパターンは、まず最後まで鳴る長さで置く。
+     * 1 小節ぶんだけ置くと、書いた後半が曲では鳴らないことになる。
+     */
+    fun withBlockAdded(song: Song, patternIndex: Int): Song {
+        val bars = song.pattern(patternIndex).barCount
+        val chords = List(bars) { song.patternChord(patternIndex) }
+        return song.copy(arrangement = song.arrangement + ArrangementStep(patternIndex, bars, chords))
+    }
+
+    /** [index] 番目のブロックを鳴らす小節数を変える。増えたぶんは直前のコードを引き継ぐ。 */
+    fun withBlockRepeat(song: Song, index: Int, repeat: Int): Song = withBlock(song, index) {
+        it.copy(repeat = repeat.coerceIn(1, PlaybackPlan.MAX_REPEAT)).withChordSlots(song.patternChord(it.patternIndex))
+    }
+
+    /** [index] 番目のブロックで鳴らすパターンを替える。小節数とコードはそのまま。 */
+    fun withBlockPattern(song: Song, index: Int, patternIndex: Int): Song =
+        withBlock(song, index) { it.copy(patternIndex = patternIndex) }
+
+    /** [index] 番目のブロックの、[barInBlock] 小節目のコードを変える。 */
+    fun withBlockChord(song: Song, index: Int, barInBlock: Int, chord: Chord): Song =
+        withBlock(song, index) { it.withChord(barInBlock, chord, song.patternChord(it.patternIndex)) }
+
+    /** [index] 番目のブロックを [offset] だけ後ろ（負なら前）へ動かす。はみ出すなら何もしない。 */
+    fun withBlockMoved(song: Song, index: Int, offset: Int): Song {
+        val next = song.arrangement.toMutableList()
+        val target = index + offset
+        if (index !in next.indices || target !in next.indices) return song
+        next.add(target, next.removeAt(index))
+        return song.copy(arrangement = next)
+    }
+
+    fun withoutBlock(song: Song, index: Int): Song =
+        song.copy(arrangement = song.arrangement.filterIndexed { at, _ -> at != index })
+
+    private fun withBlock(song: Song, index: Int, change: (ArrangementStep) -> ArrangementStep): Song =
+        song.copy(arrangement = song.arrangement.mapIndexed { at, step -> if (at == index) change(step) else step })
+
+    /** [index] 番目のブロックの [barInBlock] 小節目から見た、曲の中での前後の小節のコード。 */
+    fun chordsAround(song: Song, index: Int, barInBlock: Int): Pair<Chord?, Chord?> {
+        if (index !in song.arrangement.indices) return null to null
+        val at = song.arrangement.take(index).sumOf { it.repeat } + barInBlock
+        val bars = PlaybackPlan.arrangement(song).bars
+        return bars.getOrNull(at - 1)?.chord to bars.getOrNull(at + 1)?.chord
+    }
+
+    /** 曲構成のコードを、起承転結の流れで埋める。出だしのコードは残す。 */
+    fun withStory(song: Song, key: MusicKey, random: Random): Song {
+        val start = song.arrangement.firstOrNull()?.chords?.firstOrNull()
+        return withChordsPerBar(song, ChordSuggester.generateStory(song.totalBars(), key, start, random))
+    }
+
+    /** 最後の [bars] 小節を終止形（結）に差し替える。それより前の小節はそのまま残す。 */
+    fun withCadence(song: Song, bars: Int, key: MusicKey, random: Random): Song {
+        val current = PlaybackPlan.arrangement(song).bars.map { it.chord }
+        if (current.isEmpty()) return song
+        val kept = current.dropLast(bars.coerceIn(1, current.size))
+        return withChordsPerBar(
+            song,
+            kept + ChordSuggester.cadence(current.size - kept.size, key, previous = kept.lastOrNull(), random = random),
+        )
+    }
+
+    /** 小節ごとのコード列を、曲構成のブロックに割り振る。 */
+    private fun withChordsPerBar(song: Song, chords: List<Chord>): Song {
+        var index = 0
+        return song.copy(
+            arrangement = song.arrangement.map { step ->
+                step.copy(chords = List(step.repeat) { chords.getOrElse(index++) { Chord() } })
+            },
+        )
     }
 
     /** リズムを 1 つ引く。[style] が null ならスタイルもおまかせ。 */

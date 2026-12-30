@@ -186,6 +186,8 @@ object SongBuilder {
             // ブロックと同じ長さのパターンにして、最後の 1 小節だけ崩す。
             // 4 小節が寸分たがわず同じだと「ループ」に聞こえて「曲」にならない。
             var pattern = song.pattern(patternIndex)
+                // 前に置いたコードは曲構成より優先して鳴る。残すと、作った進行も旋律も合わなくなる。
+                .withoutChords()
                 .withRhythmOf(generated)
                 .withBarCount(BLOCK)
                 .withRhythmAt(BLOCK - 1, PatternGenerator.fill(generated, random))

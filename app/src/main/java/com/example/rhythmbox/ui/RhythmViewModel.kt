@@ -1257,15 +1257,8 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
         ChordSuggester.suggest(previous, detectedKey(), next)
 
     /** 曲構成の [stepIndex] 番目・[barInBlock] 小節目から見た、前後の小節のコード。 */
-    fun neighbourChordsInSong(stepIndex: Int, barInBlock: Int): Pair<Chord?, Chord?> {
-        val song = _uiState.value.song
-        if (stepIndex !in song.arrangement.indices) return null to null
-        var absolute = barInBlock
-        for (i in 0 until stepIndex) absolute += song.arrangement[i].repeat
-        val bars = PlaybackPlan.arrangement(song).bars
-        return bars.getOrNull(absolute - 1)?.chord to bars.getOrNull(absolute + 1)?.chord
-    }
-
+    fun neighbourChordsInSong(stepIndex: Int, barInBlock: Int): Pair<Chord?, Chord?> =
+        SongEditor.chordsAround(_uiState.value.song, stepIndex, barInBlock)
 
     fun setRhythmScope(scope: GenerateScope) {
         _uiState.update { it.copy(rhythmScope = scope) }
@@ -1315,15 +1308,8 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
 
     /** 曲構成のコードを、起承転結の流れで埋める。 */
     fun fillProgression() {
-        val song = _uiState.value.song
-        if (song.arrangement.isEmpty()) return
-        val progression = ChordSuggester.generateStory(
-            bars = song.totalBars(),
-            key = detectedKey(),
-            start = song.arrangement.first().chords.firstOrNull(),
-            random = Random,
-        )
-        applyChords(song, progression)
+        val key = detectedKey()
+        rewriteChords { SongEditor.withStory(it, key, Random) }
     }
 
     /**
@@ -1331,32 +1317,17 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
      * それより前の小節はそのまま残す。
      */
     fun fillCadence(bars: Int) {
-        val song = _uiState.value.song
-        val total = song.totalBars()
-        if (total == 0) return
-        val count = bars.coerceIn(1, total)
-        val current = PlaybackPlan.arrangement(song).bars.map { it.chord }
-        val ending = ChordSuggester.cadence(
-            length = count,
-            key = detectedKey(),
-            previous = current.getOrNull(total - count - 1),
-            random = Random,
-        )
-        val chords = current.toMutableList()
-        ending.forEachIndexed { index, chord -> chords[total - count + index] = chord }
-        applyChords(song, chords)
+        val key = detectedKey()
+        rewriteChords { SongEditor.withCadence(it, bars, key, Random) }
     }
 
-    /** 小節ごとのコード列を、曲構成のブロックに割り振って書き戻す。 */
-    private fun applyChords(song: Song, chords: List<Chord>) {
+    /** 曲構成のコードを [rewrite] で書き換える。頼まれていれば、旋律も新しいコードに合わせて作り直す。 */
+    private fun rewriteChords(rewrite: (Song) -> Song) {
+        if (_uiState.value.song.totalBars() == 0) return
         snapshotForUndo()
         val follow = _uiState.value.followMelody
         repository.updateCurrentSong { current ->
-            var index = 0
-            val arrangement = current.arrangement.map { step ->
-                step.copy(chords = List(step.repeat) { chords.getOrElse(index++) { Chord() } })
-            }
-            val rewritten = current.copy(arrangement = arrangement)
+            val rewritten = rewrite(current)
             if (!follow) return@updateCurrentSong rewritten
             // 旋律は前のコードに合わせて書かれているので、進行を変えると和音から外れる。
             // 調も新しいコードから取り直す（古い進行のまま推定すると、ずれた調で作ってしまう）。
@@ -1630,66 +1601,29 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
     // --- 曲構成 -------------------------------------------------------------
 
     fun addArrangementStep(patternIndex: Int) {
-        repository.updateCurrentSong { song ->
-            val chord = song.patternChord(patternIndex)
-            // 2 小節以上のパターンは、まず最後まで鳴る長さで置く。
-            // 1 小節ぶんだけ置くと、書いた後半が曲では鳴らないことになる。
-            val bars = song.pattern(patternIndex).barCount
-            song.copy(
-                arrangement = song.arrangement +
-                    ArrangementStep(patternIndex, bars, List(bars) { chord }),
-            )
-        }
+        repository.updateCurrentSong { SongEditor.withBlockAdded(it, patternIndex) }
     }
 
     fun setArrangementRepeat(index: Int, repeat: Int) {
-        repository.updateCurrentSong { song ->
-            val next = song.arrangement.toMutableList()
-            if (index !in next.indices) return@updateCurrentSong song
-            val fallback = song.patternChord(next[index].patternIndex)
-            next[index] = next[index]
-                .copy(repeat = repeat.coerceIn(1, PlaybackPlan.MAX_REPEAT))
-                .withChordSlots(fallback)
-            song.copy(arrangement = next)
-        }
+        repository.updateCurrentSong { SongEditor.withBlockRepeat(it, index, repeat) }
     }
 
     fun setArrangementPattern(index: Int, patternIndex: Int) {
-        repository.updateCurrentSong { song ->
-            val next = song.arrangement.toMutableList()
-            if (index !in next.indices) return@updateCurrentSong song
-            next[index] = next[index].copy(patternIndex = patternIndex)
-            song.copy(arrangement = next)
-        }
+        repository.updateCurrentSong { SongEditor.withBlockPattern(it, index, patternIndex) }
     }
 
     /** 曲構成の [index] 番目のブロックの、[barInBlock] 小節目のコードを変える。 */
     fun setArrangementChord(index: Int, barInBlock: Int, chord: Chord) {
-        repository.updateCurrentSong { song ->
-            val next = song.arrangement.toMutableList()
-            if (index !in next.indices) return@updateCurrentSong song
-            val fallback = song.patternChord(next[index].patternIndex)
-            next[index] = next[index].withChord(barInBlock, chord, fallback)
-            song.copy(arrangement = next)
-        }
+        repository.updateCurrentSong { SongEditor.withBlockChord(it, index, barInBlock, chord) }
         if (!_uiState.value.isPlaying) previewChord(chord)
     }
 
     fun moveArrangementStep(index: Int, offset: Int) {
-        repository.updateCurrentSong { song ->
-            val next = song.arrangement.toMutableList()
-            val target = index + offset
-            if (index !in next.indices || target !in next.indices) return@updateCurrentSong song
-            next.add(target, next.removeAt(index))
-            song.copy(arrangement = next)
-        }
+        repository.updateCurrentSong { SongEditor.withBlockMoved(it, index, offset) }
     }
 
     fun removeArrangementStep(index: Int) {
-        repository.updateCurrentSong { song ->
-            if (index !in song.arrangement.indices) return@updateCurrentSong song
-            song.copy(arrangement = song.arrangement.filterIndexed { i, _ -> i != index })
-        }
+        repository.updateCurrentSong { SongEditor.withoutBlock(it, index) }
     }
 
     // --- 音声の書き出し -----------------------------------------------------

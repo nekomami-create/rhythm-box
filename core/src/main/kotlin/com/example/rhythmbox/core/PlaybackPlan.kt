@@ -181,18 +181,18 @@ class PlaybackPlan(
         }
 
         /** 曲構成（繰り返し数ぶん展開したもの）。構成が空なら空のプランになる。 */
-        fun arrangement(song: Song): PlaybackPlan {
-            val bars = buildList {
-                for (step in song.arrangement) {
-                    val index = step.patternIndex.coerceIn(song.patterns.indices)
-                    val fallback = song.patternChord(index)
-                    repeat(step.repeat.coerceIn(0, MAX_REPEAT)) { barInBlock ->
-                        // 繰り返し何回目かをそのまま旋律の番号にする。
-                        add(Bar(index, step.chordAt(barInBlock, fallback), barInBlock))
-                    }
+        fun arrangement(song: Song): PlaybackPlan = PlaybackPlan(song.patterns, arrangementBars(song))
+
+        /** 曲構成を展開した小節の並びだけ。和音の配置（重い）が要らないときに使う。 */
+        fun arrangementBars(song: Song): List<Bar> = buildList {
+            for (step in song.arrangement) {
+                val index = step.patternIndex.coerceIn(song.patterns.indices)
+                val fallback = song.patternChord(index)
+                repeat(step.repeat.coerceIn(0, MAX_REPEAT)) { barInBlock ->
+                    // 繰り返し何回目かをそのまま旋律の番号にする。
+                    add(Bar(index, step.chordAt(barInBlock, fallback), barInBlock))
                 }
             }
-            return PlaybackPlan(song.patterns, bars)
         }
 
         const val MAX_REPEAT = 64

@@ -60,16 +60,11 @@ class SongEditorTest {
     }
 
     @Test
-    fun `only the block that is heard changes unless asked`() {
+    fun `only the block that is heard changes`() {
         val before = arranged()
-        val one = SongEditor.withPatternBarChord(before, 0, 1, Chord(2))
-        assertEquals(before.arrangement[2], one.arrangement[2])
-        val all = SongEditor.withPatternBarChord(before, 0, 1, Chord(2), everywhere = true)
-        assertEquals(listOf(Chord(0), Chord(2)), all.arrangement[2].chords)
-        assertEquals(before.arrangement[1], all.arrangement[1])
-        // わざと違う和音にしてあるブロックは、揃えない。
-        val odd = before.copy(arrangement = before.arrangement.dropLast(1) + ArrangementStep(0, 2, listOf(Chord(0), Chord(11))))
-        assertEquals(odd.arrangement[2], SongEditor.withPatternBarChord(odd, 0, 1, Chord(2), everywhere = true).arrangement[2])
+        val after = SongEditor.withPatternBarChord(before, 0, 1, Chord(2))
+        assertEquals(listOf(Chord(0), Chord(2)), after.arrangement[0].chords)
+        assertEquals(before.arrangement.drop(1), after.arrangement.drop(1))
     }
 
     @Test
@@ -95,6 +90,71 @@ class SongEditorTest {
             val expected = PlaybackPlan.arrangement(before).bars.map { it.chord }.toMutableList().also { it[bar] = Chord(2) }
             assertEquals(expected, PlaybackPlan.arrangement(after).bars.map { it.chord })
         }
+    }
+
+    // --- 曲構成を組み替える ---------------------------------------------------
+
+    private fun order(song: Song) = song.arrangement.map { it.patternIndex }
+
+    @Test
+    fun `blocks move by one and take their chords along`() {
+        val before = arranged()
+        val after = SongEditor.withBlockMoved(before, 1, -1)
+        assertEquals(listOf(before.arrangement[1], before.arrangement[0], before.arrangement[2]), after.arrangement)
+        assertEquals(before, SongEditor.withBlockMoved(before, 0, -1))
+        assertEquals(before, SongEditor.withBlockMoved(before, 2, 1))
+        assertEquals(before, SongEditor.withBlockMoved(before, 9, -1))
+    }
+
+    @Test
+    fun `an added block is as long as its pattern`() {
+        val after = SongEditor.withBlockAdded(arranged(), 1)
+        assertEquals(listOf(0, 1, 0, 1), order(after))
+        assertEquals(ArrangementStep(1, 2, List(2) { after.patternChord(1) }), after.arrangement.last())
+        assertEquals(listOf(0, 0), order(SongEditor.withoutBlock(arranged(), 1)))
+    }
+
+    @Test
+    fun `changing the length or the pattern keeps the chords`() {
+        val longer = SongEditor.withBlockRepeat(arranged(), 1, 4)
+        assertEquals(listOf(Chord(7), Chord(9), Chord(9), Chord(9)), longer.arrangement[1].chords)
+        assertEquals(listOf(Chord(7)), SongEditor.withBlockRepeat(arranged(), 1, 0).arrangement[1].chords)
+        assertEquals(PlaybackPlan.MAX_REPEAT, SongEditor.withBlockRepeat(arranged(), 1, 999).arrangement[1].repeat)
+        val other = SongEditor.withBlockPattern(arranged(), 1, 3)
+        assertEquals(arranged().arrangement[1].copy(patternIndex = 3), other.arrangement[1])
+        val chord = SongEditor.withBlockChord(arranged(), 2, 1, Chord(4))
+        assertEquals(listOf(Chord(0), Chord(4)), chord.arrangement[2].chords)
+        assertEquals(arranged().arrangement.take(2), chord.arrangement.take(2))
+    }
+
+    @Test
+    fun `the neighbours of a bar are the bars before and after it in the song`() {
+        assertEquals(null to Chord(5), SongEditor.chordsAround(arranged(), 0, 0))
+        assertEquals(Chord(5) to Chord(9), SongEditor.chordsAround(arranged(), 1, 0))
+        assertEquals(Chord(0) to null, SongEditor.chordsAround(arranged(), 2, 1))
+        assertEquals(null to null, SongEditor.chordsAround(arranged(), 9, 0))
+    }
+
+    @Test
+    fun `a new ending leaves the bars before it alone`() {
+        val key = MusicKey(0)
+        for (bars in listOf(2, 4)) {
+            val after = SongEditor.withCadence(arranged(), bars, key, Random(1))
+            val chords = PlaybackPlan.arrangement(after).bars.map { it.chord }
+            assertEquals(PlaybackPlan.arrangement(arranged()).bars.map { it.chord }.dropLast(bars), chords.dropLast(bars))
+            assertEquals(key.diatonicChords().first().root, chords.last().root)
+            assertEquals(order(arranged()), order(after))
+        }
+        val empty = arranged().copy(arrangement = emptyList())
+        assertEquals(empty, SongEditor.withCadence(empty, 2, key, Random(1)))
+    }
+
+    @Test
+    fun `a story fills every bar and keeps the first chord`() {
+        val after = SongEditor.withStory(arranged(), MusicKey(0), Random(3))
+        assertEquals(arranged().arrangement.map { it.repeat }, after.arrangement.map { it.chords.size })
+        assertEquals(Chord(0), after.arrangement.first().chords.first())
+        assertNotEquals(arranged().arrangement, after.arrangement)
     }
 
     @Test
