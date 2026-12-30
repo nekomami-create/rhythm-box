@@ -28,6 +28,52 @@ object SongEditor {
     fun chords(song: Song): List<Chord> =
         PlaybackPlan.arrangement(song).bars.map { it.chord }.ifEmpty { song.patternChords }
 
+    /**
+     * パターン [patternIndex] だけを鳴らしたとき（[PlaybackPlan.single]）に、[patternBar] 小節目で
+     * 鳴る和音を差し替えた曲。
+     *
+     * その和音は曲構成の中で最初にこのパターンを使うブロックから来るので、そこを書き換える。
+     * 使っていなければ、パターンの和音（全小節で共通）が相手になる。
+     *
+     * [everywhere] なら、後のブロックで同じパターンが同じ和音を鳴らしている所も揃えて変える。
+     */
+    fun withPatternBarChord(
+        song: Song,
+        patternIndex: Int,
+        patternBar: Int,
+        chord: Chord,
+        everywhere: Boolean = false,
+    ): Song {
+        val fallback = song.patternChord(patternIndex)
+        val heard = song.arrangement.firstOrNull { it.patternIndex == patternIndex }
+            ?: return song.withPatternChord(patternIndex, chord)
+        val before = heard.chordAt(patternBar, fallback)
+        val arrangement = song.arrangement.map { step ->
+            val same = everywhere && step.patternIndex == patternIndex && step.chordAt(patternBar, fallback) == before
+            if (step !== heard && !same) return@map step
+            // ブロックより長いパターンでも小節ごとに変えられるよう、足りないぶんを埋めておく。
+            val size = maxOf(step.repeat, step.chords.size, song.pattern(patternIndex).barCount)
+            step.copy(chords = List(size) { if (it == patternBar) chord else step.chordAt(it, fallback) })
+        }
+        return song.copy(arrangement = arrangement)
+    }
+
+    /** 曲を通しで鳴らしたとき（[PlaybackPlan.arrangement]）の、[barIndex] 小節目の和音を差し替えた曲。 */
+    fun withArrangementChord(song: Song, barIndex: Int, chord: Chord): Song {
+        // 曲構成はブロックの並びなので、頭から小節を数えて該当のブロックを探す。
+        var first = 0
+        val arrangement = song.arrangement.map { step ->
+            val inBlock = barIndex - first
+            first += step.repeat.coerceIn(0, PlaybackPlan.MAX_REPEAT)
+            if (inBlock >= 0 && barIndex < first) {
+                step.withChord(inBlock, chord, song.patternChord(step.patternIndex))
+            } else {
+                step
+            }
+        }
+        return song.copy(arrangement = arrangement)
+    }
+
     /** リズムを 1 つ引く。[style] が null ならスタイルもおまかせ。 */
     fun drawRhythm(style: RhythmStyle?, name: String, random: Random): Pattern =
         if (style == null) {

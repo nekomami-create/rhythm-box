@@ -35,6 +35,68 @@ class SongEditorTest {
         assertEquals(listOf(3), SongEditor.usedPatterns(empty, fallback = 3))
     }
 
+    // --- 鳴っている小節の和音を差し替える -------------------------------------
+
+    /** A を 2 回と B を 1 回。B は曲の頭には出てこない。 */
+    private fun arranged() = song().copy(
+        arrangement = listOf(
+            ArrangementStep(0, 2, listOf(Chord(0), Chord(5))),
+            ArrangementStep(1, 2, listOf(Chord(7), Chord(9))),
+            ArrangementStep(0, 2, listOf(Chord(0), Chord(5))),
+        ),
+    ).let { it.withPattern(0, it.pattern(0).withBarCount(2)).withPattern(1, it.pattern(1).withBarCount(2)) }
+
+    private fun heard(song: Song, pattern: Int) = PlaybackPlan.single(song, pattern).bars.map { it.chord }
+
+    @Test
+    fun `a chord played over a looping pattern goes to that pattern`() {
+        // 曲の頭から数えていたので、B に録ると A の和音が書き換わっていた。
+        val before = arranged()
+        val after = SongEditor.withPatternBarChord(before, patternIndex = 1, patternBar = 1, chord = Chord(2))
+        assertEquals(listOf(Chord(7), Chord(2)), heard(after, 1))
+        assertEquals(heard(before, 0), heard(after, 0))
+        assertEquals(before.arrangement[0], after.arrangement[0])
+        assertEquals(before.arrangement[2], after.arrangement[2])
+    }
+
+    @Test
+    fun `only the block that is heard changes unless asked`() {
+        val before = arranged()
+        val one = SongEditor.withPatternBarChord(before, 0, 1, Chord(2))
+        assertEquals(before.arrangement[2], one.arrangement[2])
+        val all = SongEditor.withPatternBarChord(before, 0, 1, Chord(2), everywhere = true)
+        assertEquals(listOf(Chord(0), Chord(2)), all.arrangement[2].chords)
+        assertEquals(before.arrangement[1], all.arrangement[1])
+        // わざと違う和音にしてあるブロックは、揃えない。
+        val odd = before.copy(arrangement = before.arrangement.dropLast(1) + ArrangementStep(0, 2, listOf(Chord(0), Chord(11))))
+        assertEquals(odd.arrangement[2], SongEditor.withPatternBarChord(odd, 0, 1, Chord(2), everywhere = true).arrangement[2])
+    }
+
+    @Test
+    fun `a bar beyond the block keeps the chords in between`() {
+        val long = arranged().let { it.withPattern(1, it.pattern(1).withBarCount(4)) }
+        val after = SongEditor.withPatternBarChord(long, 1, 3, Chord(2))
+        assertEquals(listOf(Chord(7), Chord(9), Chord(9), Chord(2)), heard(after, 1))
+    }
+
+    @Test
+    fun `a pattern outside the arrangement changes its own chord`() {
+        val before = arranged()
+        val after = SongEditor.withPatternBarChord(before, 4, 0, Chord(2))
+        assertEquals(listOf(Chord(2)), heard(after, 4))
+        assertEquals(before.arrangement, after.arrangement)
+    }
+
+    @Test
+    fun `a chord played over the whole song goes to the bar counted from the top`() {
+        val before = arranged()
+        for (bar in 0 until 6) {
+            val after = SongEditor.withArrangementChord(before, bar, Chord(2))
+            val expected = PlaybackPlan.arrangement(before).bars.map { it.chord }.toMutableList().also { it[bar] = Chord(2) }
+            assertEquals(expected, PlaybackPlan.arrangement(after).bars.map { it.chord })
+        }
+    }
+
     @Test
     fun `the chords of a song come from its arrangement when it has one`() {
         val arranged = song().copy(

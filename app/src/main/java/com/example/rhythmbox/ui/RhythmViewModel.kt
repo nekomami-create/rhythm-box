@@ -696,37 +696,23 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
         // 書き込む先は「いま鳴っている小節」。選んでいるパターンとは限らない。
         val plan = currentPlan ?: return
         val bar = plan.barAt(position.bar)
+        val mode = _uiState.value.mode
         val level = if (_uiState.value.padAccent) Pattern.Level.ACCENT else Pattern.Level.NORMAL
         repository.updateCurrentSong { song ->
+            val pattern = song.pattern(bar.patternIndex)
+            // 曲構成では、パターンの長さを超えて繰り返す。折り返した所が、鳴っている小節。
+            val target = bar.patternBar.mod(pattern.barCount)
             val withStep = song.withPattern(
                 bar.patternIndex,
-                PadRecorder.record(song.pattern(bar.patternIndex), ROW_CHORD, step, level),
+                pattern.withRhythmAt(target, PadRecorder.record(pattern.at(target), ROW_CHORD, step, level)),
             )
-            placeChord(withStep, position.bar, chord)
-        }
-    }
-
-    /**
-     * [barIndex] 小節目のコードを [chord] にする。
-     * 曲構成があればその小節を、無ければパターンのコードを差し替える。
-     */
-    private fun placeChord(song: Song, barIndex: Int, chord: Chord): Song {
-        if (song.arrangement.isEmpty()) {
-            return song.withPatternChord(_uiState.value.selectedPattern, chord)
-        }
-        // 曲構成はブロックの並びなので、頭から小節を数えて該当のブロックを探す。
-        var first = 0
-        val arrangement = song.arrangement.map { step ->
-            val slots = step.repeat.coerceAtLeast(1)
-            val inBlock = barIndex - first
-            first += slots
-            if (inBlock in 0 until slots) {
-                step.withChord(inBlock, chord, song.patternChord(step.patternIndex))
-            } else {
-                step
+            // 小節の番号は、パターンのループならパターンの中、通し再生なら曲の頭から数えたもの。
+            when (mode) {
+                PlayMode.PATTERN -> SongEditor.withPatternBarChord(withStep, bar.patternIndex, bar.patternBar, chord)
+                PlayMode.CHAIN -> withStep.withPatternChord(bar.patternIndex, chord)
+                PlayMode.SONG -> SongEditor.withArrangementChord(withStep, position.bar, chord)
             }
         }
-        return song.copy(arrangement = arrangement)
     }
 
     /** いま叩いた瞬間が、打ち込みのどのステップにあたるか。止まっていれば null。 */
