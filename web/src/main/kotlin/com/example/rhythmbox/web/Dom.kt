@@ -42,6 +42,7 @@ fun showScreen(name: String) {
     }
     SequencerScreen.show(view)
     SongScreen.redraw()
+    if (name == "appreciate") AppreciationScreen.show()
     val nav = byId<HTMLElement>("nav")
     val buttons = nav.querySelectorAll(".nav-btn")
     for (i in 0 until buttons.length) {

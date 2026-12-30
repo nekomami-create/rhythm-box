@@ -3,20 +3,24 @@ package com.example.rhythmbox.web
 import com.example.rhythmbox.core.Appreciation
 import com.example.rhythmbox.core.BassStyle
 import com.example.rhythmbox.core.Bassline
+import com.example.rhythmbox.core.Chord
 import com.example.rhythmbox.core.DRUM_COUNT
 import com.example.rhythmbox.core.DrumSynth
+import com.example.rhythmbox.core.Genre
 import com.example.rhythmbox.core.Instrument
 import com.example.rhythmbox.core.MusicKey
-import com.example.rhythmbox.core.Genre
+import com.example.rhythmbox.core.NoteRole
 import com.example.rhythmbox.core.Pattern
 import com.example.rhythmbox.core.PlaybackEngine
 import com.example.rhythmbox.core.PlaybackPlan
 import com.example.rhythmbox.core.ROW_BASS
 import com.example.rhythmbox.core.ROW_CHORD
 import com.example.rhythmbox.core.STEPS_PER_BAR
-import com.example.rhythmbox.core.SongBuilder
 import com.example.rhythmbox.core.SoundSet
 import com.example.rhythmbox.core.ToneSynth
+import com.example.rhythmbox.core.Voice
+import com.example.rhythmbox.core.noteRole
+import com.example.rhythmbox.core.secondsPerStep
 import kotlinx.browser.window
 import kotlin.random.Random
 
@@ -196,6 +200,28 @@ internal object RealtimeNotes {
     }
 }
 
+/** 絵に描く 1 音。長さは聞こえているあいだ（鍵を押している長さ）。 */
+class SeenNote(val step: Int, val length: Double, val midi: Int, val role: NoteRole)
+
+/**
+ * 1 ブロックぶんの「何がいつ鳴るか」。絵を描くのに使う。
+ *
+ * 1 コマごとに曲全体の並び（[Appreciation.Stream.plan]）を作り直すと、流すほど
+ * 重くなる。ブロックを用意するときに一度だけ拾い、過ぎたものは捨てる。
+ */
+class SeenBlock(
+    val startStep: Int,
+    val status: Appreciation.Status,
+    /** ステップごとの和音。 */
+    val chords: List<Chord>,
+    /** 和音を弾き直すステップ。 */
+    val chordHits: Set<Int>,
+    val lead: List<SeenNote>,
+    val bass: List<SeenNote>,
+    /** ステップごとの、鳴る太鼓（[Voice] の番号のビット）。 */
+    val drums: IntArray,
+)
+
 /**
  * 鑑賞モードのライブ再生。[Appreciation.Stream] を伸ばし続けながら、
  * Tone.js の Transport で正確なタイミングで鳴らす。
@@ -224,7 +250,15 @@ class LiveAppreciation(
     private val stream = Appreciation.Stream(genre, key, random = Random(Random.Default.nextInt()))
 
     private val blockBpm = mutableListOf<Int>()
-    private val blockSection = mutableListOf<SongBuilder.Section>()
+
+    /** 最近作った音。古いものから捨てる。 */
+    private val recentSounds = LinkedHashMap<RealtimeNotes.NoteSpec, dynamic>()
+
+    /** 絵に描くための、鳴っているブロックの前後。 */
+    private val seen = HashMap<Int, SeenBlock>()
+
+    /** 予約した直近のステップ（鳴る時刻, 番号, 1 ステップの秒数）。 */
+    private val onsets = ArrayDeque<Triple<Double, Int, Double>>()
 
     // 音の計算まで完全に終わって scheduledByStep に積み終わったブロック数。
     private var preparedBlocks = 0
@@ -258,13 +292,19 @@ class LiveAppreciation(
     private var absoluteStep = 0
     private var pumpTimerActive = false
 
-    var currentBar = 0
-        private set
-    var currentStep = 0
-        private set
+    fun seenAt(step: Int): SeenBlock? = seen[step.floorDiv(BLOCK_STEPS)]
 
-    fun plan(): PlaybackPlan = stream.plan()
-    fun sectionAt(bar: Int): SongBuilder.Section? = blockSection.getOrNull(bar / Appreciation.BLOCK)
+    /**
+     * いま聞こえているのは何ステップ目か（端数つき）。まだ何も聞こえていなければ null。
+     * 音は少し先の時刻で予約するので、予約した番号ではなく、鳴る時刻から求める。
+     */
+    fun heardStep(): Double? {
+        if (ctx == null) return null
+        val latency = (ctx.outputLatency as? Double) ?: 0.0
+        val now = (ctx.currentTime as Double) - latency
+        val (time, step, seconds) = onsets.lastOrNull { it.first <= now } ?: return null
+        return step + ((now - time) / seconds).coerceIn(0.0, 1.0)
+    }
 
     private fun drumBuffersFor(chip: Boolean): List<dynamic> {
         if (chip) {
@@ -292,7 +332,6 @@ class LiveAppreciation(
             if (blockIndex > 0) stream.grow() // ブロック 0 は Stream の init { grow() } で既にできている
             val status = stream.status
             blockBpm += status.bpm
-            blockSection += status.section
             val plan = stream.plan()
             val blockStartBar = blockIndex * Appreciation.BLOCK
 
@@ -307,6 +346,8 @@ class LiveAppreciation(
             )
             val drumHits = RealtimeNotes.extractDrumHits(plan, blockStartBar)
             val drumBuffers = drumBuffersFor(status.recipe.chip)
+            seen.remove(blockIndex - KEPT_BLOCKS)
+            seen[blockIndex] = seenBlock(plan, blockIndex, status, specs, drumHits)
 
             workQueue.addLast {
                 for ((step, voice) in drumHits) {
@@ -319,16 +360,7 @@ class LiveAppreciation(
                 val chunk = specs.subList(i, minOf(i + CHUNK_SIZE, specs.size))
                 workQueue.addLast {
                     for (spec in chunk) {
-                        val floatArray = PlaybackEngine.renderSingleTone(
-                            spec.instrument,
-                            spec.midi,
-                            spec.gateFrames,
-                            0,
-                            sampleRate,
-                            spec.timbre,
-                        )
-                        val native = toAudioBuffer(ctx, floatArray, sampleRate, channels = 2)
-                        scheduledByStep.getOrPut(spec.absoluteStep) { mutableListOf() }.add(native)
+                        scheduledByStep.getOrPut(spec.absoluteStep) { mutableListOf() }.add(bufferOf(spec))
                     }
                 }
                 i += CHUNK_SIZE
@@ -337,6 +369,47 @@ class LiveAppreciation(
             workQueue.addLast { preparedBlocks = blockIndex + 1 }
         }
         queuedBlocks = blockIndex + 1
+    }
+
+    private fun seenBlock(
+        plan: PlaybackPlan,
+        blockIndex: Int,
+        status: Appreciation.Status,
+        specs: List<RealtimeNotes.NoteSpec>,
+        drumHits: List<Pair<Int, Int>>,
+    ): SeenBlock {
+        val start = blockIndex * BLOCK_STEPS
+        val chords = List(BLOCK_STEPS) { plan.chordAt((start + it) / STEPS_PER_BAR, it % STEPS_PER_BAR) }
+        fun notes(instrument: Instrument) = specs.filter { it.instrument == instrument }.map {
+            val length = it.gateFrames / (secondsPerStep(status.bpm) * sampleRate)
+            SeenNote(it.absoluteStep, length, it.midi, noteRole(it.midi, chords[it.absoluteStep - start], status.key))
+        }
+        val drums = IntArray(BLOCK_STEPS)
+        for ((step, voice) in drumHits) drums[step - start] = drums[step - start] or (1 shl voice)
+        return SeenBlock(
+            startStep = start,
+            status = status,
+            chords = chords,
+            chordHits = specs.filter { it.instrument == Instrument.CHORD }.map { it.absoluteStep }.toSet(),
+            lead = notes(Instrument.LEAD),
+            bass = notes(Instrument.BASS),
+            drums = drums,
+        )
+    }
+
+    /** 同じ音は繰り返し出てくるので、最近作ったものは使い回す。 */
+    private fun bufferOf(spec: RealtimeNotes.NoteSpec): dynamic {
+        val sound = spec.copy(absoluteStep = 0)
+        val known = recentSounds.remove(sound)
+        val buffer: dynamic = known ?: toAudioBuffer(
+            ctx,
+            PlaybackEngine.renderSingleTone(spec.instrument, spec.midi, spec.gateFrames, 0, sampleRate, spec.timbre),
+            sampleRate,
+            channels = 2,
+        )
+        recentSounds[sound] = buffer // 使ったものを後ろへ
+        if (recentSounds.size > KEPT_SOUNDS) recentSounds.remove(recentSounds.keys.first())
+        return buffer
     }
 
     /** キューに積まれたジョブを 1 つ実行する（無ければ次のブロックぶんを積む）。 */
@@ -397,7 +470,6 @@ class LiveAppreciation(
 
             scheduleId = t.scheduleRepeat({ time: Double ->
                 val block = absoluteStep / (Appreciation.BLOCK * STEPS_PER_BAR)
-                val stepInBlock = absoluteStep % STEPS_PER_BAR
                 if (absoluteStep % (Appreciation.BLOCK * STEPS_PER_BAR) == 0) {
                     t.bpm.value = blockBpm[block]
                 }
@@ -414,8 +486,8 @@ class LiveAppreciation(
                     playBuffer(ctx, buffer, time, sampleRate)
                 }
 
-                currentBar = absoluteStep / STEPS_PER_BAR
-                currentStep = stepInBlock
+                if (onsets.size >= KEPT_ONSETS) onsets.removeFirst()
+                onsets.addLast(Triple(time, absoluteStep, secondsPerStep(blockBpm[block])))
                 absoluteStep++
                 Unit
             }, "16n")
@@ -445,8 +517,18 @@ class LiveAppreciation(
         /** 再生中のブロックより、常にこの個数ぶん先まで用意しておく。 */
         const val LOOKAHEAD_BLOCKS = 2
 
+        const val BLOCK_STEPS = Appreciation.BLOCK * STEPS_PER_BAR
+
+        /** 絵のために残すブロック数（用意が済んだ先のぶんと、過ぎたばかりのぶん）。 */
+        const val KEPT_BLOCKS = LOOKAHEAD_BLOCKS + 3
+
+        const val KEPT_ONSETS = 32
+
         /** バックグラウンドの用意ジョブ 1 つあたりに計算する音の数。 */
-        const val CHUNK_SIZE = 2
+        const val CHUNK_SIZE = 1
+
+        /** 使い回すために残しておく音の数。 */
+        const val KEPT_SOUNDS = 64
 
         /** バックグラウンドの用意ジョブを回す間隔（ミリ秒）。 */
         const val PUMP_INTERVAL_MS = 15

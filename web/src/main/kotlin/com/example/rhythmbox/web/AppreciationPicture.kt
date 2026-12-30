@@ -1,0 +1,562 @@
+package com.example.rhythmbox.web
+
+import com.example.rhythmbox.core.Chord
+import com.example.rhythmbox.core.ChordQuality
+import com.example.rhythmbox.core.NoteRole
+import com.example.rhythmbox.core.STEPS_PER_BAR
+import com.example.rhythmbox.core.SongBuilder
+import com.example.rhythmbox.core.Voice
+import com.example.rhythmbox.core.midiName
+import kotlinx.browser.document
+import kotlinx.browser.window
+import org.w3c.dom.CanvasRenderingContext2D
+import org.w3c.dom.HTMLCanvasElement
+import kotlin.math.PI
+import kotlin.math.ceil
+import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.random.Random
+
+/**
+ * 鑑賞モードの絵。夜の景色が右から左へ流れ、鳴っている音がそのまま景色になる。
+ *
+ * - 和音 … 空の色と光の帯。構成音ごとに 1 つ光り、和音が変わると溶けるように移る
+ * - ベース … 木の立つ手前の丘の高さ
+ * - リード … 空を流れる光の帯。色は本家と同じく、和音の音・音階の音・それ以外で分ける。
+ *   「今」に来た音は粒を散らし、音名が付く。これから鳴る音は薄く見える
+ * - キック … 月が脈打つ。スネア・クラップ … 丘から火花。ハット … 星がまたたく
+ *
+ * 音を鳴らす処理と取り合わないよう、軽く描く。
+ * - にじんだ光は、あらかじめ描いた小さな絵を重ねて出す（影のぼかしは重い）
+ * - 空はぼんやりしているので、後ろの粗いキャンバス [sky] に、間を空けて描く
+ * - 追いつかない機械では、細かさとコマ数を落とす（[ease]）
+ */
+class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas: HTMLCanvasElement) {
+    private val front = canvas.getContext("2d") as CanvasRenderingContext2D
+    private val back = sky.getContext("2d") as CanvasRenderingContext2D
+
+    /** いま描いている先。 */
+    private var ctx = front
+
+    /** 手前の絵の細かさ（1 点を何画素で描くか）の上限と、何コマに 1 回描くか。 */
+    private var detail = 2.0
+    private var every = 1
+    private var frames = 0
+
+    /** コマの間隔をならしたもの（秒）と、最後に加減してからの秒数。 */
+    private var pace = 1.0 / 60
+    private var sinceEased = 0.0
+    private val random = Random(7)
+    private val calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+    private class Star(val x: Double, val y: Double, val size: Double, val phase: Double) {
+        var flash = 0.0
+    }
+
+    private class Spark(var x: Double, var y: Double, var vx: Double, var vy: Double, val size: Double, val hue: Double) {
+        var life = 1.0
+    }
+
+    private class Ring(val step: Int, val y: Double, val hue: Double) {
+        var age = 0.0
+    }
+
+    private val stars = List(STARS) {
+        Star(random.nextDouble(), random.nextDouble().pow(1.4), 0.6 + random.nextDouble() * 1.1, random.nextDouble() * 2 * PI)
+    }
+    private val sparks = ArrayDeque<Spark>()
+    private val rings = ArrayDeque<Ring>()
+
+    /** 12 の音それぞれの、空の光の強さ。 */
+    private val glows = DoubleArray(12)
+    private val sprites = HashMap<Int, HTMLCanvasElement>()
+
+    private var width = 0.0
+    private var height = 0.0
+    private var hue = MIDDLE_HUE
+    private var energy = 0.3
+    private var moon = 0.0
+    private var chordHit = 0.0
+    private var clock = 0.0
+    private var lastTime: Double? = null
+
+    /** 最後に反応したステップ。打点を 1 回ずつ拾うため。 */
+    private var lastStep = -1
+
+    /** 始める前の、止まった景色。 */
+    fun still() {
+        lastTime = null
+        lastStep = -1
+        sparks.clear()
+        rings.clear()
+        moon = 0.0
+        chordHit = 0.0
+        for (pitch in 0 until 12) glows[pitch] = if (pitch in STILL_CHORD) 0.8 else 0.0
+        hue = hueOf(0)
+        energy = 0.3
+        fit()
+        paint(null, 0.0, withSky = true)
+    }
+
+    /** [timestamp]（ミリ秒）の 1 コマ。 */
+    fun frame(live: LiveAppreciation, timestamp: Double) {
+        val dt = ((timestamp - (lastTime ?: timestamp)) / 1000).coerceIn(0.0, 0.1)
+        lastTime = timestamp
+        clock += dt
+        ease(dt)
+        frames++
+        val at = live.heardStep()
+        if (at != null) follow(live, at, dt)
+        if (frames % every != 0) return
+        fit()
+        paint(live, at ?: BEFORE_FIRST, withSky = frames % (every * SKY_EVERY) == 0)
+    }
+
+    /** コマが遅れ続けていれば、一段ずつ軽くする。 */
+    private fun ease(dt: Double) {
+        pace += (dt - pace) * 0.05
+        sinceEased += dt
+        if (sinceEased < EASE_SECONDS || pace < SLOW_PACE) return
+        sinceEased = 0.0
+        if (detail > 1) detail -= 0.5 else if (every < MAX_EVERY) every++
+    }
+
+    private fun fit() {
+        width = canvas.clientWidth.toDouble()
+        height = canvas.clientHeight.toDouble()
+        fit(canvas, front, min(window.devicePixelRatio, detail))
+        fit(sky, back, SKY_DETAIL)
+    }
+
+    private fun fit(target: HTMLCanvasElement, pen: CanvasRenderingContext2D, ratio: Double) {
+        val w = (width * ratio).toInt()
+        val h = (height * ratio).toInt()
+        if (target.width != w || target.height != h) {
+            target.width = w
+            target.height = h
+        }
+        pen.setTransform(ratio, 0.0, 0.0, ratio, 0.0, 0.0)
+    }
+
+    // --- 音に合わせて変わるもの ---------------------------------------------
+
+    private fun follow(live: LiveAppreciation, at: Double, dt: Double) {
+        val step = floor(at).toInt()
+        // 画面を離れていたあいだのぶんは、まとめて反応させない。
+        for (passed in max(lastStep + 1, step - 2)..step) react(live, passed)
+        lastStep = max(lastStep, step)
+
+        val block = live.seenAt(step) ?: return
+        val chord = block.chords[step - block.startStep]
+        val tones = chord.voicing().map { it.mod(12) }
+        val slow = 1 - exp(-dt * 2.2)
+        for (pitch in 0 until 12) glows[pitch] += ((if (pitch in tones) 1.0 else 0.0) - glows[pitch]) * slow
+        hue += (hueOf(chord.root) - hue) * slow
+        energy += (energyOf(block.status.section, chord) - energy) * slow
+        moon *= exp(-dt * 6)
+        chordHit *= exp(-dt * 3)
+
+        for (star in stars) star.flash *= exp(-dt * 7)
+        val flow = stepWidth() * (dt / STEP_SECONDS)
+        for (spark in sparks) {
+            spark.life -= dt * 1.1
+            spark.x += spark.vx * dt - flow * 0.5
+            spark.y += spark.vy * dt
+            spark.vy += 60 * dt
+        }
+        while (sparks.firstOrNull()?.let { it.life <= 0 } == true) sparks.removeFirst()
+        for (ring in rings) ring.age += dt
+        while (rings.firstOrNull()?.let { it.age > RING_SECONDS } == true) rings.removeFirst()
+    }
+
+    /** [step] で鳴り始めた音に、景色が応える。 */
+    private fun react(live: LiveAppreciation, step: Int) {
+        val block = live.seenAt(step) ?: return
+        val drums = block.drums[step - block.startStep]
+        fun hit(vararg voices: Voice) = voices.any { drums shr it.ordinal and 1 == 1 }
+        if (hit(Voice.KICK)) moon = 1.0
+        if (hit(Voice.SNARE, Voice.CLAP, Voice.RIM)) {
+            val x = nowX()
+            burst(if (calm) 3 else 9, x, ground(live, step.toDouble()), hue + 40, spread = 90.0, rise = 95.0)
+        }
+        if (hit(Voice.CLOSED_HAT, Voice.OPEN_HAT, Voice.COWBELL)) {
+            repeat(if (hit(Voice.OPEN_HAT)) 9 else 4) { stars[random.nextInt(stars.size)].flash = 1.0 }
+        }
+        if (step in block.chordHits) chordHit = 1.0
+        for (note in block.lead) if (note.step == step) {
+            val y = leadY(note.midi)
+            rings.addLast(Ring(step, y, hueOf(note.role)))
+            burst(if (calm) 2 else 7, nowX(), y, hueOf(note.role), spread = 55.0, rise = 25.0)
+        }
+    }
+
+    private fun burst(count: Int, x: Double, y: Double, hue: Double, spread: Double, rise: Double) {
+        repeat(count) {
+            sparks.addLast(
+                Spark(
+                    x, y, (random.nextDouble() - 0.5) * 2 * spread, -random.nextDouble() * rise - 8,
+                    1.0 + random.nextDouble() * 1.8, hue,
+                ),
+            )
+        }
+        while (sparks.size > MAX_SPARKS) sparks.removeFirst()
+    }
+
+    // --- 描く ---------------------------------------------------------------
+
+    private fun paint(live: LiveAppreciation?, at: Double, withSky: Boolean) {
+        if (width <= 0 || height <= 0) return
+        if (withSky) {
+            ctx = back
+            paintSky()
+            ctx = front
+        }
+        ctx.clearRect(0.0, 0.0, width, height)
+        paintStars(at)
+        paintMoon()
+        paintHills(live, at)
+        if (live != null) paintLead(live, at)
+        paintSparks()
+    }
+
+    private fun paintSky() {
+        val sky = ctx.createLinearGradient(0.0, 0.0, 0.0, height * HORIZON)
+        sky.addColorStop(0.0, hsl(hue - 14, 50, 7))
+        sky.addColorStop(0.55, hsl(hue, 48, 11.0 + 7 * energy))
+        sky.addColorStop(1.0, hsl(hue + 46, 50, 24.0 + 17 * energy))
+        ctx.fillStyle = sky
+        ctx.fillRect(0.0, 0.0, width, height)
+
+        // ここから先は光なので、重なるほど明るくなる。
+        ctx.asDynamic().globalCompositeOperation = "lighter"
+        for (pitch in 0 until 12) {
+            val level = glows[pitch]
+            if (level < 0.02) continue
+            // 高さの近い音どうしが離れて見えるよう、五度の並びで横に置く。
+            val place = (pitch * 7).mod(12)
+            val drift = if (calm) 0.0 else sin(clock * 0.23 + place)
+            val x = width * ((place + 0.5) / 12) + drift * width * 0.05
+            val y = height * (0.26 + 0.10 * sin(place * 1.7) + 0.02 * sin(clock * 0.31 + pitch))
+            glow(spriteHue(hueOf(pitch)), x, y, width * 0.30 + 40, height * 0.27, level * (0.20 + 0.10 * energy + 0.12 * chordHit))
+        }
+        ctx.asDynamic().globalCompositeOperation = "source-over"
+    }
+
+    private fun paintStars(at: Double) {
+        for (star in stars) {
+            val twinkle = if (calm) 0.0 else 0.18 * sin(clock * 1.3 + star.phase)
+            val x = (star.x * width - at * 0.35).mod(width)
+            val size = star.size * (1 + star.flash * 1.3)
+            ctx.fillStyle = "rgba(255,255,255,${(0.34 + twinkle + star.flash * 0.6).coerceIn(0.0, 1.0)})"
+            ctx.fillRect(x, star.y * height * HORIZON * 0.8, size, size)
+        }
+    }
+
+    private fun paintMoon() {
+        val x = width * 0.76
+        val y = height * 0.24
+        val radius = min(width, height) * 0.075 * (1 + 0.10 * moon)
+        glowRound(spriteHue(hue + 20), x, y, radius * (3.6 + 1.4 * moon), 0.40 + 0.30 * moon)
+        val face = ctx.createRadialGradient(x - radius * 0.35, y - radius * 0.35, radius * 0.1, x, y, radius)
+        face.addColorStop(0.0, hsl(hue + 20, 60, 95))
+        face.addColorStop(0.7, hsl(hue + 20, 45, 84))
+        face.addColorStop(1.0, hsl(hue + 20, 40, 68))
+        ctx.fillStyle = face
+        circle(x, y, radius)
+        ctx.fillStyle = hsl(hue + 20, 35, 66, 0.35)
+        for ((dx, dy, size) in CRATERS) circle(x + dx * radius, y + dy * radius, size * radius)
+    }
+
+    private fun paintHills(live: LiveAppreciation?, at: Double) {
+        // 奥の山ほどゆっくり流れる。形は、周期の合わない波を重ねただけ。
+        for (layer in 0..1) {
+            val base = height * (HORIZON + 0.02 + layer * 0.055)
+            val tall = height * (0.10 - layer * 0.03)
+            val shift = at * (1.1 + layer * 1.6)
+            ctx.fillStyle = hsl(hue + 22 - layer * 12, 36, 19.0 + 5 * energy - layer * 6)
+            ridge { x ->
+                val u = (x + shift) / 70 + layer * 40
+                base - tall * (0.5 + 0.30 * sin(u) + 0.16 * sin(u * 2.3 + 1) + 0.08 * sin(u * 5.1))
+            }
+        }
+        val near = ctx.createLinearGradient(0.0, height * 0.78, 0.0, height)
+        near.addColorStop(0.0, hsl(hue - 6, 42, 11))
+        near.addColorStop(1.0, hsl(hue - 6, 45, 4))
+        ctx.fillStyle = near
+        paintTrees(live, at)
+        val top = ridge { x -> ground(live, at + (x - nowX()) / stepWidth()) }
+        ctx.strokeStyle = hsl(hue + 30, 75, 70, 0.35 + 0.35 * moon)
+        ctx.lineWidth = 1.5
+        ctx.beginPath()
+        top.forEachIndexed { index, y -> if (index == 0) ctx.moveTo(0.0, y) else ctx.lineTo(index * RIDGE_STEP, y) }
+        ctx.stroke()
+    }
+
+    /** 手前の丘に立つ木。場所と背の高さは番号から決まるので、流れても形が変わらない。 */
+    private fun paintTrees(live: LiveAppreciation?, at: Double) {
+        val unit = stepWidth()
+        val first = floor((at - nowX() / unit) / TREE_STEPS).toInt() - 1
+        val last = ceil((at + (width - nowX()) / unit) / TREE_STEPS).toInt() + 1
+        for (index in first..last) {
+            val dice = Random(index * 7919 + 11)
+            if (dice.nextDouble() < 0.3) continue
+            val step = (index + dice.nextDouble() * 0.8) * TREE_STEPS
+            val x = nowX() + (step - at) * unit
+            val foot = ground(live, step) + 4
+            val tall = height * (0.045 + 0.055 * dice.nextDouble())
+            val half = tall * 0.24
+            val lean = if (calm) 0.0 else sin(clock * 0.9 + index) * tall * 0.02
+            ctx.beginPath()
+            for (tier in 0..2) {
+                val bottom = foot - tall * (0.08 + tier * 0.26)
+                val spread = half * (1 - tier * 0.26)
+                ctx.moveTo(x - spread, bottom)
+                ctx.lineTo(x + lean * (tier + 1), bottom - tall * 0.42)
+                ctx.lineTo(x + spread, bottom)
+            }
+            ctx.rect(x - tall * 0.03, foot - tall * 0.1, tall * 0.06, tall * 0.12)
+            ctx.fill()
+        }
+    }
+
+    /** 上の縁が [top] の山を塗り、縁の高さを返す。 */
+    private fun ridge(top: (Double) -> Double): List<Double> {
+        val edge = List(ceil(width / RIDGE_STEP).toInt() + 1) { top(it * RIDGE_STEP) }
+        ctx.beginPath()
+        ctx.moveTo(0.0, height)
+        edge.forEachIndexed { index, y -> ctx.lineTo(index * RIDGE_STEP, y) }
+        ctx.lineTo((edge.size - 1) * RIDGE_STEP, height)
+        ctx.closePath()
+        ctx.fill()
+        return edge
+    }
+
+    /** [at] ステップ目の、手前の丘の高さ。ベースの高さをならしたもの。 */
+    private fun ground(live: LiveAppreciation?, at: Double): Double {
+        val swell = 0.012 * sin(at * 0.21) + 0.006 * sin(at * 0.53 + 2)
+        val from = floor(at / GROUND_STEPS)
+        val t = at / GROUND_STEPS - from
+        val ease = t * t * (3 - 2 * t)
+        val here = bassAt(live, (from * GROUND_STEPS).toInt())
+        val next = bassAt(live, ((from + 1) * GROUND_STEPS).toInt())
+        return height * (0.945 - 0.075 * (here + (next - here) * ease) - swell)
+    }
+
+    /** [step] で鳴っているベースの高さ（0〜1）。 */
+    private fun bassAt(live: LiveAppreciation?, step: Int): Double {
+        val block = (if (step < 0) null else live?.seenAt(step)) ?: return 0.4
+        val note = block.bass.lastOrNull { it.step <= step } ?: block.bass.firstOrNull() ?: return 0.4
+        return ((note.midi - BASS_LOW).toDouble() / (BASS_HIGH - BASS_LOW)).coerceIn(0.0, 1.0)
+    }
+
+    private fun paintLead(live: LiveAppreciation, at: Double) {
+        val unit = stepWidth()
+        val nowX = nowX()
+        val first = floor(at - nowX / unit).toInt() - STEPS_PER_BAR
+        val last = ceil(at + (width - nowX) / unit).toInt()
+        val notes = generateSequence(max(first, 0)) { it + 1 }.takeWhile { it <= last }
+            .mapNotNull { live.seenAt(it) }.distinct().flatMap { it.lead }.filter { it.step in first..last }.toList()
+        fun x(step: Double) = nowX + (step - at) * unit
+        // 左の端では、溶けるように消える。
+        fun fade(x: Double) = (x / (width * 0.16)).coerceIn(0.0, 1.0)
+
+        // 旋律のつながり。間が空いたところは切る。
+        ctx.asDynamic().lineCap = "round"
+        ctx.lineWidth = 1.5
+        for ((a, b) in notes.zipWithNext()) {
+            val end = x(min(a.step + a.length, b.step.toDouble()))
+            val start = x(b.step.toDouble())
+            if (b.step - a.step - a.length > JOIN_STEPS || start < 0) continue
+            val alpha = (if (b.step > at) 0.16 else 0.42) * fade(end)
+            if (alpha <= 0) continue
+            ctx.strokeStyle = hsl(hueOf(b.role), 80, 74, alpha)
+            ctx.beginPath()
+            ctx.moveTo(end, leadY(a.midi))
+            val middle = (end + start) / 2
+            ctx.bezierCurveTo(middle, leadY(a.midi), middle, leadY(b.midi), start, leadY(b.midi))
+            ctx.stroke()
+        }
+
+        var labelled = Double.NEGATIVE_INFINITY
+        ctx.font = "600 11px system-ui, sans-serif"
+        for (note in notes) {
+            val left = x(note.step.toDouble())
+            val right = max(x(note.step + note.length), left + THICK)
+            if (right < 0) continue
+            val y = leadY(note.midi)
+            val color = hueOf(note.role)
+            val sounding = at >= note.step && at < note.step + note.length
+            val alpha = (if (note.step > at) 0.26 else if (sounding) 1.0 else 0.72) * fade((left + right) / 2)
+            if (note.step <= at) {
+                ctx.asDynamic().globalCompositeOperation = "lighter"
+                // 鳴り終わったところまでを光らせる。
+                val lit = min(right, max(nowX, left + THICK))
+                glow(spriteHue(color), (left + lit) / 2, y, (lit - left) / 2 + 22, 24.0, alpha * (if (sounding) 0.75 else 0.34))
+                ctx.asDynamic().globalCompositeOperation = "source-over"
+            }
+            ctx.fillStyle = hsl(color, 82, if (sounding) 84 else 70, alpha)
+            pill(left, y - THICK / 2, right - left, THICK)
+            if (note.step <= at && left - labelled >= LABEL_SPACING) {
+                labelled = left
+                ctx.fillStyle = "rgba(255,255,255,${0.85 * alpha})"
+                ctx.fillText(midiName(note.midi), left, y - THICK)
+            }
+        }
+        for (ring in rings) {
+            val t = ring.age / RING_SECONDS
+            ctx.strokeStyle = hsl(ring.hue, 85, 80, (1 - t) * 0.7)
+            ctx.lineWidth = 2 * (1 - t) + 0.5
+            ctx.beginPath()
+            ctx.arc(x(ring.step.toDouble()), ring.y, 6 + 26 * (1 - (1 - t) * (1 - t)), 0.0, 2 * PI)
+            ctx.stroke()
+        }
+    }
+
+    private fun paintSparks() {
+        for (spark in sparks) {
+            if (spark.life <= 0) continue
+            ctx.fillStyle = hsl(spark.hue, 90, 80, spark.life * 0.9)
+            ctx.fillRect(spark.x, spark.y, spark.size, spark.size)
+        }
+    }
+
+    // --- 場所と色 -----------------------------------------------------------
+
+    private fun nowX(): Double = width * NOW
+
+    private fun stepWidth(): Double = (width / SHOWN_STEPS).coerceIn(9.0, 22.0)
+
+    private fun leadY(midi: Int): Double {
+        val t = ((midi - LEAD_LOW).toDouble() / (LEAD_HIGH - LEAD_LOW)).coerceIn(0.0, 1.0)
+        return height * (LEAD_BOTTOM - (LEAD_BOTTOM - LEAD_TOP) * t)
+    }
+
+    /**
+     * 五度で隣り合う（よく続く）和音ほど、近い色になる。
+     * 夜空で濁って見える黄や茶は通らず、青緑から桃色までのあいだを行き来する。
+     */
+    private fun hueOf(root: Int): Double = MIDDLE_HUE + HUE_SWING * sin((root * 7).mod(12) * PI / 6 - PI / 6)
+
+    private fun hueOf(role: NoteRole): Double = when (role) {
+        NoteRole.CHORD_TONE -> 158.0
+        NoteRole.SCALE_TONE -> 205.0
+        NoteRole.OUTSIDE -> 320.0
+    }
+
+    /** サビは明るく、短調の和音は少し沈む。 */
+    private fun energyOf(section: SongBuilder.Section, chord: Chord): Double {
+        val base = when (section) {
+            SongBuilder.Section.CHORUS -> 1.0
+            SongBuilder.Section.B_MELODY -> 0.55
+            else -> 0.35
+        }
+        return if (chord.quality == ChordQuality.MINOR) base * 0.75 else base
+    }
+
+    private fun hsl(hue: Double, saturation: Number, light: Number, alpha: Double = 1.0): String =
+        "hsla(${hue.toInt()},$saturation%,$light%,$alpha)"
+
+    private fun circle(x: Double, y: Double, radius: Double) {
+        ctx.beginPath()
+        ctx.arc(x, y, radius, 0.0, 2 * PI)
+        ctx.fill()
+    }
+
+    private fun pill(x: Double, y: Double, w: Double, h: Double) {
+        val r = min(h, w) / 2
+        ctx.beginPath()
+        ctx.moveTo(x + r, y)
+        ctx.arcTo(x + w, y, x + w, y + h, r)
+        ctx.arcTo(x + w, y + h, x, y + h, r)
+        ctx.arcTo(x, y + h, x, y, r)
+        ctx.arcTo(x, y, x + w, y, r)
+        ctx.closePath()
+        ctx.fill()
+    }
+
+    private fun spriteHue(hue: Double): Int = (hue.mod(360.0) / 30).toInt() * 30
+
+    private fun glowRound(hue: Int, x: Double, y: Double, radius: Double, alpha: Double) = glow(hue, x, y, radius, radius, alpha)
+
+    /** にじんだ光を、幅と高さを決めて置く。 */
+    private fun glow(hue: Int, x: Double, y: Double, halfWidth: Double, halfHeight: Double, alpha: Double) {
+        ctx.globalAlpha = alpha.coerceIn(0.0, 1.0)
+        ctx.drawImage(sprite(hue), x - halfWidth, y - halfHeight, halfWidth * 2, halfHeight * 2)
+        ctx.globalAlpha = 1.0
+    }
+
+    private fun sprite(hue: Int): HTMLCanvasElement = sprites.getOrPut(hue) {
+        val made = document.createElement("canvas") as HTMLCanvasElement
+        made.width = SPRITE
+        made.height = SPRITE
+        val pen = made.getContext("2d") as CanvasRenderingContext2D
+        val half = SPRITE / 2.0
+        val light = pen.createRadialGradient(half, half, 0.0, half, half, half)
+        light.addColorStop(0.0, hsl(hue.toDouble(), 85, 66, 1.0))
+        light.addColorStop(0.35, hsl(hue.toDouble(), 85, 58, 0.42))
+        light.addColorStop(1.0, hsl(hue.toDouble(), 85, 50, 0.0))
+        pen.fillStyle = light
+        pen.fillRect(0.0, 0.0, SPRITE.toDouble(), SPRITE.toDouble())
+        made
+    }
+
+    private companion object {
+        /** まだ何も聞こえていないときの位置。最初の音も「これから」に見せる。 */
+        const val BEFORE_FIRST = -0.5
+
+        const val STARS = 90
+
+        /** 空の細かさ（1 点あたりの画素）と、手前を何回描くごとに描くか。 */
+        const val SKY_DETAIL = 0.25
+        const val SKY_EVERY = 3
+
+        /** これより間が空き続けたら軽くする（秒）。加減は [EASE_SECONDS] に一度だけ。 */
+        const val SLOW_PACE = 0.024
+        const val EASE_SECONDS = 1.5
+        const val MAX_EVERY = 3
+        const val MAX_SPARKS = 90
+        const val SPRITE = 128
+
+        /** 画面の幅に見えるステップ数（2 小節強）と、「今」の位置。 */
+        const val SHOWN_STEPS = 36.0
+        const val NOW = 0.5
+
+        const val HORIZON = 0.80
+        const val RIDGE_STEP = 6.0
+
+        /** 丘は半拍ごとの高さをつないで作る。 */
+        const val GROUND_STEPS = 2
+
+        const val BASS_LOW = 28
+        const val BASS_HIGH = 52
+
+        /** リードの実際の音域（C4〜C6）と、それを描く上下の端。上は文字のぶんを空ける。 */
+        const val LEAD_LOW = 60
+        const val LEAD_HIGH = 84
+        const val LEAD_TOP = 0.27
+        const val LEAD_BOTTOM = 0.74
+        const val THICK = 9.0
+
+        /** 旋律の線をつなぐ、音の間の上限（ステップ）。 */
+        const val JOIN_STEPS = 3.0
+        const val LABEL_SPACING = 32.0
+        const val RING_SECONDS = 0.7
+
+        /** 粒を流す速さの目安（1 ステップの秒数）。 */
+        const val STEP_SECONDS = 0.125
+
+        const val MIDDLE_HUE = 250.0
+        const val HUE_SWING = 78.0
+        /** 木の間隔の目安（ステップ）。 */
+        const val TREE_STEPS = 4.5
+
+        /** 月の模様（中心からのずれと大きさ。月の半径を 1 とする）。 */
+        val CRATERS = listOf(Triple(0.30, -0.15, 0.20), Triple(-0.22, 0.28, 0.26), Triple(0.18, 0.50, 0.13), Triple(-0.45, -0.25, 0.12))
+
+        val STILL_CHORD = setOf(0, 4, 7)
+    }
+}

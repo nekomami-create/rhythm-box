@@ -73,11 +73,18 @@
     <div class="form-row">
       <label>ジャンル<select id="appr-genre"></select></label>
     </div>
-    <button id="appr-generate" class="primary" type="button">開始</button>
-    <p id="appr-status" class="status"></p>
-    <div id="appr-result" class="result hidden">
-      <canvas id="appr-canvas" width="640" height="180"></canvas>
-      <div id="appr-info" class="appr-info"></div>
+    <div class="appr-controls">
+      <button id="appr-generate" class="primary" type="button">開始</button>
+      <p id="appr-status" class="status" role="status"></p>
+    </div>
+    <div class="appr-picture">
+      <canvas id="appr-sky" aria-hidden="true"></canvas>
+      <canvas id="appr-canvas" role="img" aria-label="鳴っている音に合わせて動く夜の景色"></canvas>
+      <div class="appr-info">
+        <div id="appr-chord" class="appr-chord"></div>
+        <div id="appr-section" class="appr-section"></div>
+        <div id="appr-scene" class="appr-scene"></div>
+      </div>
     </div>
   </section>
 
