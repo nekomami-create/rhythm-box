@@ -4,12 +4,10 @@ import com.example.rhythmbox.core.Song
 import com.example.rhythmbox.core.SongCodec
 import kotlinx.browser.document
 import kotlinx.browser.window
-import org.w3c.dom.HTMLAnchorElement
 import org.w3c.dom.HTMLButtonElement
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLInputElement
 import org.w3c.dom.events.Event
-import org.w3c.dom.url.URL
 import org.w3c.files.FileReader
 import org.w3c.files.get
 import kotlin.js.Date
@@ -191,14 +189,8 @@ object SongsDialog {
         input.click()
     }
 
-    private fun download(fileName: String, text: String) {
-        val url = blobUrl(text.encodeToByteArray(), "application/json")
-        val link = document.createElement("a") as HTMLAnchorElement
-        link.href = url
-        link.download = fileName
-        link.click()
-        window.setTimeout({ URL.revokeObjectURL(url) }, 60_000)
-    }
+    private fun download(fileName: String, text: String) =
+        download(fileName, text.encodeToByteArray(), "application/json")
 
     /** ファイル名に使えない文字を落とす（本家と同じ決め方）。 */
     fun safeName(song: Song): String =

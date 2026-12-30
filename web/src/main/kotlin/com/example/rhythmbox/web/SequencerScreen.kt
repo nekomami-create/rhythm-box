@@ -48,8 +48,11 @@ enum class SeqView(val screen: String, val heading: String) {
     LEAD("lead", "リード"),
 }
 
-/** 何を鳴らすか。開いているパターンのループか、曲構成の通しか。 */
-enum class PlayMode { PATTERN, SONG }
+/**
+ * 何を鳴らすか（本家と同じ 3 通り）。[PATTERN] は開いているパターンのループ、
+ * [CHAIN] は中身のあるパターンを A→B→C… と繋げたもの、[SONG] は曲構成の通し。
+ */
+enum class PlayMode { PATTERN, CHAIN, SONG }
 
 /**
  * 「パターン」画面（Android 版の Sequencer 画面に相当）と、その譜面だけを
@@ -89,7 +92,7 @@ enum class PlayMode { PATTERN, SONG }
  * 巻き戻すが、ここではミキサーやテンポを巻き込まない。
  *
  * パターンは決まった長さ（1〜8 小節）のループなので、鑑賞モードのような先読みは
- * 不要。曲の通しは長いので、鳴っている小節の少し先までを用意する（[prepareSongBars]）。
+ * 不要。曲の通しは長いので、鳴っている小節の少し先までを用意する（[prepareThroughBars]）。
  * 鳴らす音（[ToneNote]）は、打ち込みや設定を変えたときに**再生中の
  * コールバックの外**で用意しておき（[prepareNotes]）、ステップごとの
  * コールバックは用意済みのものを鳴らすだけに専念させる。
@@ -118,8 +121,8 @@ object SequencerScreen {
     /** 停止したとき、伸びている和音とベースを消すまでの速さ（秒）。 */
     private const val STOP_FADE_SECONDS = 0.08
 
-    /** 曲を通しで鳴らすとき、何小節ぶん用意しておくか（鳴っている小節を含む）。 */
-    private const val SONG_BARS_AHEAD = 3
+    /** 曲やチェーンを通しで鳴らすとき、何小節ぶん用意しておくか（鳴っている小節を含む）。 */
+    private const val THROUGH_BARS_AHEAD = 3
 
     /** 曲の終わりで止めるとき、最後の音の余韻を待つ時間（秒）。 */
     private const val ENDING_SECONDS = 1.5
@@ -284,14 +287,14 @@ object SequencerScreen {
     /** [prepared] を用意したときのパターン。選んでいないものが書き換わったら気付けるように。 */
     private val preparedFrom = MutableList<Pattern?>(Song.PATTERN_COUNT) { null }
 
-    /** 曲構成の通し。何小節目でどのパターンを何の和音で鳴らすか。 */
-    private var songPlan = PlaybackPlan(emptyList(), emptyList())
+    /** 通して鳴らす並び（曲構成かチェーン）。何小節目でどのパターンを何の和音で鳴らすか。 */
+    private var throughPlan = PlaybackPlan(emptyList(), emptyList())
 
-    /** [songPlan] を作ったときの曲。 */
-    private var songPlanFrom: Song? = null
+    /** [throughPlan] を作ったときの曲。 */
+    private var throughFrom: Song? = null
 
-    /** 曲の小節ごとの、用意済みの音。鳴っている小節の少し先までだけ持つ。 */
-    private val songNotes = mutableMapOf<Int, BarNotes>()
+    /** [throughPlan] の小節ごとの、用意済みの音。鳴っている小節の少し先までだけ持つ。 */
+    private val throughNotes = mutableMapOf<Int, BarNotes>()
 
     /** トラックごとの、止め合う音。 */
     private val chokes = mutableMapOf<Int, ChokeGroup>()
@@ -332,8 +335,9 @@ object SequencerScreen {
     /** 曲を最後まで鳴らし終えて、余韻を待っている。 */
     private var ending: Int? = null
 
-    /** 曲を最後まで鳴らしたら頭に戻るか。曲には保存しない（本家と同じ）。 */
+    /** 曲やチェーンを最後まで鳴らしたら頭に戻るか。曲には保存しない（本家と同じ）。 */
     var loopSong = true
+        private set
 
     /** 鳴っている並びの、頭から数えた小節。 */
     private var playBar = 0
@@ -429,7 +433,7 @@ object SequencerScreen {
             tab.addEventListener("click", {
                 selected = index
                 bar = 0
-                if (mode == PlayMode.SONG) suspendFollow()
+                if (mode != PlayMode.PATTERN) suspendFollow()
                 showSelectedPattern()
             })
             tabBar.appendChild(tab)
@@ -474,6 +478,14 @@ object SequencerScreen {
         val button = byId<HTMLButtonElement>("seq-toggle")
         val bpmInput = byId<HTMLInputElement>("seq-bpm")
         button.onclick = { toggle(PlayMode.PATTERN) }
+        byId<HTMLButtonElement>("seq-chain").onclick = { toggle(PlayMode.CHAIN) }
+        for (loop in loopButtons) {
+            loop.onclick = {
+                loopSong = !loopSong
+                redrawTransport()
+            }
+        }
+        redrawTransport()
         byId<HTMLButtonElement>("stop-all").onclick = { stop() }
         bpmInput.addEventListener("change", {
             val entered = bpmInput.value.toIntOrNull()
@@ -518,28 +530,36 @@ object SequencerScreen {
         roll.scrollToNotes(plan, bar)
     }
 
-    /** 曲を通しで鳴らしている。このあいだは、パターンごとの音は使わないので用意しない。 */
-    private val playingSong: Boolean get() = playing && mode == PlayMode.SONG
+    /** 曲かチェーンを通しで鳴らしている。このあいだは、パターンごとの音は使わないので用意しない。 */
+    private val playingThrough: Boolean get() = playing && mode != PlayMode.PATTERN
 
-    /** 曲構成どおりに鳴らす並びを、いまの曲に合わせる。通しで鳴らしていなければ、何もしない。 */
-    private fun refreshSong() {
-        if (!playingSong) return
+    /** いまの曲を通しで鳴らす並び。 */
+    private fun planThrough(): PlaybackPlan = SongStore.song.let {
+        if (mode == PlayMode.CHAIN) PlaybackPlan.chain(it, chain) else PlaybackPlan.arrangement(it)
+    }
+
+    /** チェーンで回すパターン。 */
+    private val chain: List<Int> get() = SongEditor.usedPatterns(SongStore.song, selected)
+
+    /** 通しで鳴らす並びを、いまの曲に合わせる。通しで鳴らしていなければ、何もしない。 */
+    private fun refreshThrough() {
+        if (!playingThrough) return
         val song = SongStore.song
-        if (song !== songPlanFrom) {
-            songPlanFrom = song
-            songPlan = PlaybackPlan.arrangement(song)
+        if (song !== throughFrom) {
+            throughFrom = song
+            throughPlan = planThrough()
         }
-        songNotes.clear()
-        if (songPlan.isEmpty) stopPlayback() else prepareSongBars()
+        throughNotes.clear()
+        if (throughPlan.isEmpty) stopPlayback() else prepareThroughBars()
     }
 
     /** 鳴っている小節と、そのすぐ先を用意する。再生中は、コールバックの外で呼ぶ。 */
-    private fun prepareSongBars() {
+    private fun prepareThroughBars() {
         // 切り替えを待つあいだは、用意済みの小節で足りる。古い並びを新しい音色で作らない。
-        if (ctx == null || songPlan.isEmpty || swapping) return
-        val wanted = List(SONG_BARS_AHEAD) { (playBar + it).mod(songPlan.barCount) }
-        songNotes.keys.retainAll(wanted.toSet())
-        for (at in wanted) songNotes.getOrPut(at) { barNotesOf(songPlan, at) }
+        if (ctx == null || throughPlan.isEmpty || swapping) return
+        val wanted = List(THROUGH_BARS_AHEAD) { (playBar + it).mod(throughPlan.barCount) }
+        throughNotes.keys.retainAll(wanted.toSet())
+        for (at in wanted) throughNotes.getOrPut(at) { barNotesOf(throughPlan, at) }
     }
 
     private fun refreshPlan() {
@@ -634,7 +654,7 @@ object SequencerScreen {
     /** パッドを叩いた。まず鳴らし、録音中なら、耳で聞いていた位置に打ち込む。 */
     private fun hitPad(row: Int, event: Event) {
         val at = heardStep(event)
-        val playingPlan = if (mode == PlayMode.SONG) songPlan else plan
+        val playingPlan = if (mode == PlayMode.PATTERN) plan else throughPlan
         val chord = if (at != null) playingPlan.chordAt(at.bar.mod(playingPlan.barCount), at.step) else this.chord
         withAudioNow {
             val now = ctx.currentTime as Double
@@ -1082,13 +1102,13 @@ object SequencerScreen {
     private fun onEdited(stay: Boolean = true) {
         if (stay) suspendFollow()
         refreshPlan()
-        if (ctx != null && !playingSong) {
+        if (ctx != null && !playingThrough) {
             // 元に戻したときや、旋律を全パターンに作ったときは、ほかのパターンも変わっている。
             for (index in patterns.indices) {
                 if (index == selected || patterns[index] !== preparedFrom[index]) prepareNotes(index)
             }
         }
-        refreshSong()
+        refreshThrough()
         redrawTabs()
         redrawBars()
         redrawChords()
@@ -1114,7 +1134,7 @@ object SequencerScreen {
         for (id in listOf("seq-clear-bar", "lead-clear-bar")) byId<HTMLElement>(id).classList.toggle("hidden", count <= 1)
         val button = byId<HTMLButtonElement>("seq-follow")
         // 曲の通しでは、1 小節のパターンでも次のパターンへ付いていける。
-        button.classList.toggle("hidden", count <= 1 && !playingSong)
+        button.classList.toggle("hidden", count <= 1 && !playingThrough)
         button.setAttribute("aria-pressed", following.toString())
     }
 
@@ -1123,11 +1143,22 @@ object SequencerScreen {
             tab.className = "seq-tab" +
                 (if (index == selected) " active" else "") +
                 (if (!patterns[index].isEmpty()) " filled" else "") +
-                (if (playingSong && index == soundingPattern()) " playing" else "")
+                (if (playingThrough && index == soundingPattern()) " playing" else "")
             tab.setAttribute("aria-pressed", (index == selected).toString())
         }
         byId<HTMLButtonElement>("seq-undo").disabled = undoStack.isEmpty()
+        redrawChain()
     }
+
+    /** 編集のたびに呼ばれるので、変わったときだけ書き換える。 */
+    private fun redrawChain() {
+        val label = (if (playing && mode == PlayMode.CHAIN) "■" else "▶") + " チェーン " + SongEditor.chainLabel(SongStore.song, chain)
+        if (label == chainShown) return
+        chainShown = label
+        byId<HTMLElement>("seq-chain").textContent = label
+    }
+
+    private var chainShown = ""
 
     /** パターンの中身をグリッド全体に描き直す（ランダム生成や切り替えのあと）。 */
     private fun redrawGrid() {
@@ -1214,8 +1245,8 @@ object SequencerScreen {
      * 先に用意しておくことで、再生中の A〜H 切り替えでは計算が走らない。
      */
     private fun prepareAllNotes() {
-        if (ctx != null && !playingSong) for (index in patterns.indices) prepareNotes(index)
-        refreshSong()
+        if (ctx != null && !playingThrough) for (index in patterns.indices) prepareNotes(index)
+        refreshThrough()
     }
 
     /** 新しい曲の波形を裏で作っていて、まだ前の音を鳴らしているか。 */
@@ -1258,19 +1289,19 @@ object SequencerScreen {
         prepareAllNotes()
         if (ctx == null) return
         // 重い用意が重ならないよう、1 つずつ順に。曲の続きで要る波形も、出てくる前に揃えておく。
-        prepareKit(MixerDialog.song.drumKit) { if (playingSong) prepareWaves(thenRefresh = false) }
+        prepareKit(MixerDialog.song.drumKit) { if (playingThrough) prepareWaves(thenRefresh = false) }
     }
 
     /** いまの曲で、すぐ鳴らす小節の音をひととおり引く。 */
     private fun visitUpcoming() {
         val song = SongStore.song
-        if (!playingSong) {
+        if (!playingThrough) {
             for (index in patterns.indices) notesOf(PlaybackPlan.single(song, index))
             return
         }
-        val next = PlaybackPlan.arrangement(song)
+        val next = planThrough()
         // 待つあいだに小節が進んでもよいよう、1 小節多めに見ておく。
-        if (!next.isEmpty) for (ahead in 0..SONG_BARS_AHEAD) barNotesOf(next, (playBar + ahead).mod(next.barCount))
+        if (!next.isEmpty) for (ahead in 0..THROUGH_BARS_AHEAD) barNotesOf(next, (playBar + ahead).mod(next.barCount))
     }
 
     /** 波形を裏で用意している最中か。[refreshAfter] なら、揃ったところで全部の音を作り直す。 */
@@ -1305,10 +1336,10 @@ object SequencerScreen {
 
     private fun wantedWaves(): List<Pair<Instrument, Iterable<Int>>> {
         val lead = Instrument.LEAD to LEAD_RANGE
-        if (playingSong) {
+        if (playingThrough) {
             // 先に出てくる和音から用意する。曲の終わりまで揃えば、あとは計算が要らない。
-            val chords = songPlan.changes.flatMap { voicingAt(songPlan, it.bar, it.step) }.distinct()
-            return listOf(Instrument.CHORD to chords, Instrument.BASS to songPlan.changes.map { it.chord.bassMidi() }.distinct(), lead)
+            val chords = throughPlan.changes.flatMap { voicingAt(throughPlan, it.bar, it.step) }.distinct()
+            return listOf(Instrument.CHORD to chords, Instrument.BASS to throughPlan.changes.map { it.chord.bassMidi() }.distinct(), lead)
         }
         if (view != SeqView.PAD) return listOf(lead)
         val playable = plan.bars.map { it.chord } + pads.chords
@@ -1424,30 +1455,42 @@ object SequencerScreen {
     }
 
     /** 鳴っている並びの長さ（小節）。 */
-    private fun playLength(): Int = if (mode == PlayMode.SONG) songPlan.barCount else prepared[selected].size
+    private fun playLength(): Int = if (mode == PlayMode.PATTERN) prepared[selected].size else throughPlan.barCount
 
     /** 鳴っている並びの [at] 小節目の音。曲の先読みが間に合っていなければ、その場で作る。 */
     private fun notesAt(at: Int): BarNotes =
-        if (mode == PlayMode.SONG) songNotes.getOrPut(at) { barNotesOf(songPlan, at) } else prepared[selected][at]
+        if (mode == PlayMode.PATTERN) prepared[selected][at] else throughNotes.getOrPut(at) { barNotesOf(throughPlan, at) }
 
     /** 曲を通しで鳴らしているときの、いまの小節（曲の頭から数えた番号）。 */
-    val songBar: Int? get() = playBar.takeIf { playingSong && it < songPlan.barCount }
+    val songBar: Int? get() = throughBar.takeIf { playingSong }
+
+    private val playingSong: Boolean get() = playing && mode == PlayMode.SONG
+
+    /** 曲かチェーンを通しで鳴らしているときの、いまの小節。 */
+    private val throughBar: Int? get() = playBar.takeIf { playingThrough && it < throughPlan.barCount }
 
     /** 鳴っているパターンの番号。 */
-    private fun soundingPattern(): Int = songBar?.let { songPlan.barAt(it).patternIndex } ?: selected
+    private fun soundingPattern(): Int = throughBar?.let { throughPlan.barAt(it).patternIndex } ?: selected
 
     /** 開いているパターンが鳴っていれば、その何小節目か。 */
     private fun playingAt(): Bar? {
         if (!playing) return null
         if (mode == PlayMode.PATTERN) return Bar(selected, Chord(), playBar)
-        val here = songPlan.barAt(songBar ?: return null)
+        val here = throughPlan.barAt(throughBar ?: return null)
         // 曲構成では、パターンの長さを超えて繰り返せる。折り返した番号のほうが画面と噛み合う。
         return here.copy(patternBar = here.patternBar.mod(patterns[here.patternIndex].barCount))
             .takeIf { here.patternIndex == selected }
     }
 
+    /** ループの切り替え。曲構成の画面と、チェーンの隣にある。 */
+    private val loopButtons: List<HTMLButtonElement> by lazy {
+        document.querySelectorAll(".loop-toggle").let { found -> List(found.length) { found.item(it) as HTMLButtonElement } }
+    }
+
     private fun redrawTransport() {
         byId<HTMLElement>("seq-toggle").textContent = if (playing && mode == PlayMode.PATTERN) "停止" else "再生"
+        redrawChain()
+        for (loop in loopButtons) loop.setAttribute("aria-pressed", loopSong.toString())
         byId<HTMLElement>("stop-all").classList.toggle("hidden", !playing)
         SongScreen.showPlaying()
     }
@@ -1468,7 +1511,8 @@ object SequencerScreen {
         playStep = 0
         recentSteps.clear()
         alreadyHeard.clear()
-        refreshSong()
+        throughFrom = null // 同じ曲でも、曲構成とチェーンでは並びが違う
+        refreshThrough()
         redrawTransport()
         redrawBars()
         withAudio {
@@ -1478,7 +1522,7 @@ object SequencerScreen {
             var kit = MixerDialog.song.drumKit
             if (kit !in drumKits) drumKits[kit] = Voice.entries.map { drumBuffer(kit, it) }
             prepareAllNotes()
-            if (mode == PlayMode.SONG) prepareWaves(thenRefresh = false)
+            if (playingThrough) prepareWaves(thenRefresh = false)
             val mixer = graph!!
             chordOut = ctx.createGain()
             chordOut.connect(mixer.input(ROW_CHORD))
@@ -1493,7 +1537,7 @@ object SequencerScreen {
                 if (playBar >= playLength()) {
                     // 短いパターンに切り替えたときも、頭の小節へ戻る。
                     playBar = 0
-                    if (mode == PlayMode.SONG && !loopSong) {
+                    if (mode != PlayMode.PATTERN && !loopSong) {
                         val wait = beat - (ctx.currentTime as Double) + ENDING_SECONDS
                         ending = window.setTimeout({ stopPlayback() }, (wait * 1000).toInt())
                         return@tick
@@ -1523,7 +1567,7 @@ object SequencerScreen {
                 if (playStep == STEPS_PER_BAR) {
                     playStep = 0
                     playBar++
-                    if (mode == PlayMode.SONG) window.setTimeout(::prepareSongBars, 0)
+                    if (mode != PlayMode.PATTERN) window.setTimeout(::prepareThroughBars, 0)
                 }
                 Unit
             }, "16n")
@@ -1536,14 +1580,14 @@ object SequencerScreen {
         if (following && !pressing) showSounding()
         val here = playingAt()?.patternBar
         barTabs.forEachIndexed { index, tab -> tab.classList.toggle("playing", index == here) }
-        if (playStep == 0 && mode == PlayMode.SONG) {
+        if (playStep == 0 && mode != PlayMode.PATTERN) {
             tabs.forEachIndexed { index, tab -> tab.classList.toggle("playing", index == soundingPattern()) }
             SongScreen.showPlaying()
         }
         val step = if (bar == here) playStep else -1
         roll.showStep(if (view == SeqView.LEAD) step else -1)
         if (view == SeqView.PAD) {
-            val sounding = if (mode == PlayMode.SONG) songPlan else plan
+            val sounding = if (mode == PlayMode.PATTERN) plan else throughPlan
             pads.light(notesAt(playBar).grid, playStep, sounding.chordAt(playBar, playStep))
         }
         for (row in cells) {

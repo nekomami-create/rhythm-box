@@ -1,8 +1,8 @@
 package com.example.rhythmbox.web
 
+import com.example.rhythmbox.core.OfflineRenderer
 import org.khronos.webgl.Int16Array
 import org.khronos.webgl.Int8Array
-import org.khronos.webgl.get
 import org.khronos.webgl.set
 
 /**
@@ -13,7 +13,7 @@ import org.khronos.webgl.set
  * 正式なバンドル（lame.min.js）だけが単体で動く作りなので、
  * そちらを静的ファイルとして resources に置き、index.html で
  * <script> 読み込みしてグローバルの lamejs を使う
- * （npm 依存にはしない。Mp3Test.kt で実ブラウザ動作を確認済み）。
+ * （npm 依存にはしない）。
  */
 external object lamejs {
     class Mp3Encoder(channels: Int, sampleRate: Int, kbps: Int) {
@@ -22,36 +22,30 @@ external object lamejs {
     }
 }
 
-/** 16bit PCM（L/R 交互）を MP3 にエンコードする。 */
-fun encodeMp3Stereo(interleaved: ShortArray, sampleRate: Int, kbps: Int = 128): ByteArray {
-    val frames = interleaved.size / 2
-    val left = Int16Array(frames)
-    val right = Int16Array(frames)
-    for (i in 0 until frames) {
-        left[i] = interleaved[i * 2]
-        right[i] = interleaved[i * 2 + 1]
-    }
-    val encoder = lamejs.Mp3Encoder(2, sampleRate, kbps)
-    val chunks = mutableListOf<Int8Array>()
-    val blockSize = 1152
-    var i = 0
-    while (i < frames) {
-        val end = minOf(i + blockSize, frames)
-        val buf = encoder.encodeBuffer(left.subarray(i, end), right.subarray(i, end))
-        if (buf.length > 0) chunks += buf
-        i = end
-    }
-    val tail = encoder.flush()
-    if (tail.length > 0) chunks += tail
+/** ステレオの MP3 を、描けた所から順に作っていく。 */
+class Mp3Writer(sampleRate: Int, kbps: Int = 128) {
+    private val encoder = lamejs.Mp3Encoder(2, sampleRate, kbps)
+    private val chunks = mutableListOf<Int8Array>()
 
-    val totalLength = chunks.sumOf { it.length }
-    val out = ByteArray(totalLength)
-    var offset = 0
-    for (chunk in chunks) {
-        for (j in 0 until chunk.length) {
-            out[offset + j] = chunk[j]
+    /** [interleaved] は L/R 交互の PCM（-1.0..1.0）。 */
+    fun write(interleaved: FloatArray) {
+        val pcm = OfflineRenderer.toPcm16(interleaved)
+        val left = Int16Array(pcm.size / 2)
+        val right = Int16Array(pcm.size / 2)
+        for (i in 0 until left.length) {
+            left[i] = pcm[i * 2]
+            right[i] = pcm[i * 2 + 1]
         }
-        offset += chunk.length
+        add(encoder.encodeBuffer(left, right))
     }
-    return out
+
+    /** 残りを書き切って、できた MP3 を断片の並びで返す。 */
+    fun finish(): List<Int8Array> {
+        add(encoder.flush())
+        return chunks
+    }
+
+    private fun add(chunk: Int8Array) {
+        if (chunk.length > 0) chunks += chunk
+    }
 }

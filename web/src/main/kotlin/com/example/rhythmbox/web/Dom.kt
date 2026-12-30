@@ -1,8 +1,10 @@
 package com.example.rhythmbox.web
 
 import kotlinx.browser.document
+import kotlinx.browser.window
 import org.khronos.webgl.Int8Array
 import org.khronos.webgl.set
+import org.w3c.dom.HTMLAnchorElement
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLOptionElement
 import org.w3c.dom.HTMLSelectElement
@@ -48,10 +50,22 @@ fun showScreen(name: String) {
     }
 }
 
-/** バイト列をブラウザで参照できる一時 URL にする（音声の再生・ダウンロード用）。 */
-fun blobUrl(bytes: ByteArray, mimeType: String = "audio/mpeg"): String {
+/** バイト列をブラウザで参照できる一時 URL にする（ダウンロード用）。 */
+fun blobUrl(bytes: ByteArray, mimeType: String): String {
     val array = Int8Array(bytes.size)
     for (i in bytes.indices) array[i] = bytes[i]
-    val blob = Blob(arrayOf(array), BlobPropertyBag(type = mimeType))
-    return URL.createObjectURL(blob)
+    return blobUrl(listOf(array), mimeType)
+}
+
+fun blobUrl(chunks: List<Int8Array>, mimeType: String): String =
+    URL.createObjectURL(Blob(chunks.toTypedArray(), BlobPropertyBag(type = mimeType)))
+
+/** その場でファイルとして渡す。押された処理の中で呼ぶ。 */
+fun download(fileName: String, bytes: ByteArray, mimeType: String) {
+    val url = blobUrl(bytes, mimeType)
+    val link = document.createElement("a") as HTMLAnchorElement
+    link.href = url
+    link.download = fileName
+    link.click()
+    window.setTimeout({ URL.revokeObjectURL(url) }, 60_000)
 }

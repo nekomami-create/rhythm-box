@@ -33,7 +33,7 @@
         <p id="song-length" class="song-length"></p>
         <p id="song-place" class="song-place"></p>
       </div>
-      <button id="song-loop" class="pad-toggle" type="button" title="最後まで鳴らしたら頭に戻る">ループ</button>
+      <button id="song-loop" class="loop-toggle pad-toggle" type="button" title="最後まで鳴らしたら頭に戻る">ループ</button>
     </div>
     <details id="song-compose" class="song-compose">
       <summary>オート作曲</summary>
@@ -63,8 +63,7 @@
     </p>
     <div class="seq-tools song-export">
       <button id="song-mp3" class="secondary" type="button">音声を書き出す (MP3)</button>
-      <a id="song-download" class="download-link">ダウンロード</a>
-      <span id="song-status" class="song-place" role="status"></span>
+      <button id="song-midi" class="secondary" type="button">MIDI を書き出す</button>
     </div>
   </section>
 
@@ -141,6 +140,10 @@
     <div class="seq-tools for-lead">
       <button id="lead-clear-bar" class="secondary" type="button">この小節の音を消す</button>
       <button id="lead-clear" class="secondary" type="button">旋律をすべて消す</button>
+    </div>
+    <div class="seq-tools seq-chain for-rhythm">
+      <button id="seq-chain" class="secondary" type="button" title="中身のあるパターンを順に鳴らす"></button>
+      <button class="loop-toggle pad-toggle" type="button" title="チェーンや曲を最後まで鳴らしたら頭に戻る">ループ</button>
     </div>
     <div class="seq-tools for-rhythm">
       <button id="seq-clear-bar" class="secondary" type="button">この小節を消す</button>
@@ -252,6 +255,26 @@
     <div id="transpose-octaves" class="transpose-octaves"></div>
     <div class="button-row">
       <button id="transpose-close" class="secondary" type="button">閉じる</button>
+    </div>
+  </div>
+</dialog>
+<dialog id="export-dialog" class="chord-dialog" aria-labelledby="export-title">
+  <div class="chord-body">
+    <h3 id="export-title"></h3>
+    <div id="export-scopes" class="export-scopes"></div>
+    <div id="export-repeat" class="export-repeat">
+      <span>繰り返し</span>
+      <button id="export-less" class="pad-toggle" type="button" aria-label="繰り返しを減らす">−</button>
+      <output id="export-times"></output>
+      <button id="export-more" class="pad-toggle" type="button" aria-label="繰り返しを増やす">＋</button>
+    </div>
+    <p id="export-length" class="transpose-key"></p>
+    <p id="export-note" class="chord-heading"></p>
+    <p id="export-status" class="export-status" role="status"></p>
+    <div class="button-row">
+      <button id="export-close" class="secondary" type="button">閉じる</button>
+      <button id="export-start" class="primary" type="button">書き出す</button>
+      <a id="export-download" class="download-link hidden">ダウンロード</a>
     </div>
   </div>
 </dialog>

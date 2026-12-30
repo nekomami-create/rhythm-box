@@ -22,6 +22,7 @@ fun main() {
         PatternPicker.init()
         GenreDialog.init()
         TransposeDialog.init()
+        ExportDialog.init()
         SongScreen.init()
         SequencerScreen.init()
         SongsDialog.init()
