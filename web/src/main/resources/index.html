@@ -52,7 +52,11 @@
   </section>
 
   <section id="screen-pattern" class="screen">
-    <h2>パターン（試作）</h2>
+    <div class="seq-title">
+      <h2>パターン</h2>
+      <span id="seq-save-status" class="save-status" role="status"></span>
+      <button id="seq-song" class="secondary" type="button" title="曲の一覧・保存"></button>
+    </div>
     <div id="seq-patterns" class="seq-patterns"></div>
     <div class="button-row">
       <button id="seq-toggle" class="primary" type="button">再生</button>
@@ -64,7 +68,7 @@
       <div id="seq-grid"></div>
     </div>
     <div class="form-row">
-      <label>テンポ<input id="seq-bpm" type="number" min="40" max="240" value="120" /></label>
+      <label>テンポ<input id="seq-bpm" type="number" min="40" max="240" /></label>
       <label>基本のコード（ルート）<select id="seq-chord-root"></select></label>
       <label>基本のコード（種類）<select id="seq-chord-quality"></select></label>
       <label>ランダムのスタイル<select id="seq-rhythm-style"></select></label>
@@ -74,7 +78,8 @@
       変わります。行の名前をタップするとミュートできます。A〜H は再生中でも切り替えられます。
       「コード」の帯をタップすると、その位置から和音を変えられます（長押しか右クリックで
       外す）。和音が鳴るのは CHD の行を打った所です。音量や音色、ベースの動きは
-      「ミキサー」で変えられます。
+      「ミキサー」で変えられます。変えた内容は自動で保存されます。右上の曲名から、
+      曲の切り替えやファイルへの書き出しができます。
     </p>
     <dialog id="chord-dialog" class="chord-dialog" aria-labelledby="chord-title">
       <div class="chord-body">
@@ -92,6 +97,30 @@
           <button id="chord-remove" class="secondary" type="button">外す</button>
           <button id="chord-cancel" class="secondary" type="button">キャンセル</button>
         </div>
+      </div>
+    </dialog>
+    <dialog id="songs-dialog" class="chord-dialog" aria-labelledby="songs-title">
+      <div class="chord-body">
+        <div class="mix-header">
+          <h3 id="songs-title">曲</h3>
+          <button id="songs-close" class="secondary" type="button">閉じる</button>
+        </div>
+        <p id="songs-message" class="songs-message" role="status"></p>
+        <label class="mix-field">曲名<input id="song-name" type="text" maxlength="60" /></label>
+        <div class="button-row">
+          <button id="song-new" class="secondary" type="button">新しい曲</button>
+          <button id="song-duplicate" class="secondary" type="button">この曲を複製</button>
+        </div>
+        <p class="chord-heading">保存した曲</p>
+        <div id="songs-list"></div>
+        <p class="chord-heading">ファイル（Android 版と共通の形式）</p>
+        <div class="song-files">
+          <button id="song-export" class="secondary" type="button">この曲を書き出す</button>
+          <button id="song-import" class="secondary" type="button">曲を読み込む</button>
+          <button id="songs-backup" class="secondary" type="button">全曲をバックアップ</button>
+          <button id="songs-restore" class="secondary" type="button">バックアップを戻す</button>
+        </div>
+        <input id="song-file" type="file" accept=".json,application/json,text/plain" hidden />
       </div>
     </dialog>
     <dialog id="mixer-dialog" class="chord-dialog" aria-labelledby="mixer-title">

@@ -17,18 +17,17 @@ import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLInputElement
 import org.w3c.dom.HTMLSelectElement
 import org.w3c.dom.events.Event
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
  * ミキサー（Android 版の MixerDialog に相当）。全パターン共通の音の設定を持つ。
  *
- * 設定は本家と同じ [Song] に入れる（打ち込みと和音は [SequencerScreen] が持ち、
- * ここの [song] のものは使わない）。リードの行は、パターン画面にリードが
+ * 設定は [SongStore] の開いている曲に入る。リードの行は、パターン画面にリードが
  * まだ無いので出していない。
  */
 object MixerDialog {
-    var song = Song(id = "web", name = "")
-        private set
+    val song: Song get() = SongStore.song
 
     /** 音量・定位・ミュート・残響が変わった（ノードの値だけで済む）。 */
     private var onLevels: () -> Unit = {}
@@ -43,6 +42,9 @@ object MixerDialog {
             listOf(Instrument.CHORD, Instrument.BASS).map { it.trackIndex to it.shortLabel }
 
     private val rows = mutableMapOf<Int, TrackRow>()
+
+    /** 1 つしかない設定の表示を、曲に合わせ直す処理。 */
+    private val syncs = mutableListOf<() -> Unit>()
 
     private val panChoices = listOf(-1f to "左", -0.5f to "左寄", 0f to "中央", 0.5f to "右寄", 1f to "右")
 
@@ -63,18 +65,18 @@ object MixerDialog {
             if (track == Instrument.BASS.trackIndex) list.appendChild(byId<HTMLElement>("mix-bass"))
         }
 
-        choice("mix-sound-set", SoundSet.entries, song.soundSet, { it.label }) { sound(song.copy(soundSet = it)) }
-        choice("mix-drum-kit", DrumKit.entries, song.drumKit, { it.label }) { sound(song.copy(drumKit = it)) }
-        choice("mix-room", RoomSize.entries, song.roomSize, { it.label }) { levels(song.copy(roomSize = it)) }
-        choice("mix-chord-style", ChordStyle.entries, song.chordStyle, { it.label }) { sound(song.copy(chordStyle = it)) }
-        choice("mix-voicing", ChordVoicing.entries, song.chordVoicing, { it.label }) { sound(song.copy(chordVoicing = it)) }
-        choice("mix-arp-speed", ArpeggioSpeed.entries, song.arpeggioSpeed, { it.label }) { sound(song.copy(arpeggioSpeed = it)) }
-        choice("seq-bass-style", BassStyle.entries, song.bassStyle, { it.label }) { sound(song.copy(bassStyle = it)) }
+        choice("mix-sound-set", SoundSet.entries, { it.soundSet }, { it.label }) { sound(song.copy(soundSet = it)) }
+        choice("mix-drum-kit", DrumKit.entries, { it.drumKit }, { it.label }) { sound(song.copy(drumKit = it)) }
+        choice("mix-room", RoomSize.entries, { it.roomSize }, { it.label }) { levels(song.copy(roomSize = it)) }
+        choice("mix-chord-style", ChordStyle.entries, { it.chordStyle }, { it.label }) { sound(song.copy(chordStyle = it)) }
+        choice("mix-voicing", ChordVoicing.entries, { it.chordVoicing }, { it.label }) { sound(song.copy(chordVoicing = it)) }
+        choice("mix-arp-speed", ArpeggioSpeed.entries, { it.arpeggioSpeed }, { it.label }) { sound(song.copy(arpeggioSpeed = it)) }
+        choice("seq-bass-style", BassStyle.entries, { it.bassStyle }, { it.label }) { sound(song.copy(bassStyle = it)) }
 
-        slider("mix-reverb", song.reverb, ::reverbLabel, onInput = { levels(song.copy(reverb = it)) })
+        slider("mix-reverb", { it.reverb }, ::reverbLabel, onInput = { levels(song.copy(reverb = it)) })
         for ((id, instrument) in listOf("mix-chord-hold" to Instrument.CHORD, "mix-bass-hold" to Instrument.BASS)) {
             val track = instrument.trackIndex
-            slider(id, song.track(track).hold, ::holdLabel, onChange = { sound(song.withTrack(track, song.track(track).copy(hold = it))) })
+            slider(id, { it.track(track).hold }, ::holdLabel, onChange = { sound(song.withTrack(track, song.track(track).copy(hold = it))) })
         }
 
         byId<HTMLButtonElement>("mix-unmute").onclick = { levels(allTracks { it.copy(muted = false) }) }
@@ -92,24 +94,25 @@ object MixerDialog {
     private fun allTracks(change: (TrackSetting) -> TrackSetting): Song = song.copy(tracks = song.tracks.map(change))
 
     private fun levels(next: Song) {
-        song = next
+        SongStore.update { next }
         refresh()
         onLevels()
     }
 
     private fun sound(next: Song) {
-        song = next
+        SongStore.update { next }
         refresh()
         onSound()
     }
 
-    /** 別のところから変わりうる表示を、設定に合わせる。 */
-    private fun refresh() {
+    /** 表示を、開いている曲の設定に合わせる。 */
+    fun refresh() {
+        for (sync in syncs) sync()
         for ((track, row) in rows) {
             val setting = song.track(track)
             row.mute.setAttribute("aria-pressed", setting.muted.toString())
             row.volume.value = percent(setting.volume)
-            row.pan.value = setting.pan.toString()
+            row.pan.value = panChoices.minBy { abs(it.first - setting.pan) }.first.toString()
         }
         // 効かないときに出ていても選びようがない。
         byId<HTMLElement>("mix-room-field").classList.toggle("hidden", song.reverb <= 0f)
@@ -150,24 +153,27 @@ object MixerDialog {
         return row
     }
 
-    private fun <T : Enum<T>> choice(id: String, entries: List<T>, current: T, label: (T) -> String, onPick: (T) -> Unit) {
+    private fun <T : Enum<T>> choice(id: String, entries: List<T>, current: (Song) -> T, label: (T) -> String, onPick: (T) -> Unit) {
         val select = byId<HTMLSelectElement>(id)
-        select.setOptions(entries.map { it.name to label(it) }, current.name)
+        select.setOptions(entries.map { it.name to label(it) })
+        syncs += { select.value = current(song).name }
         select.addEventListener("change", { onPick(entries.first { it.name == select.value }) })
     }
 
     /** [onInput] は動かしている間ずっと、[onChange] は離したときに 1 回だけ呼ばれる。 */
     private fun slider(
         id: String,
-        initial: Float,
+        current: (Song) -> Float,
         label: (Float) -> String,
         onInput: (Float) -> Unit = {},
         onChange: (Float) -> Unit = {},
     ) {
         val input = byId<HTMLInputElement>(id)
         val output = byId<HTMLElement>("$id-label")
-        input.value = percent(initial)
-        output.textContent = label(initial)
+        syncs += {
+            input.value = percent(current(song))
+            output.textContent = label(current(song))
+        }
         input.addEventListener("input", {
             output.textContent = label(fraction(input))
             onInput(fraction(input))

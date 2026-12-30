@@ -18,8 +18,10 @@ fun main() {
 
         SongScreen.init()
         AppreciationScreen.init()
+        SongStore.load()
         ChordPicker.init()
         SequencerScreen.init()
+        SongsDialog.init()
         HelpContent.render()
         Unit
     }

@@ -434,6 +434,114 @@ audio {
   padding: 8px 14px;
 }
 
+.seq-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.seq-title h2 {
+  flex: none;
+  margin: 0;
+}
+
+.seq-title button {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 6px 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+
+.save-status {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.save-status.error,
+.songs-message.error {
+  color: #ff8a80;
+}
+
+.songs-message {
+  min-height: 1.4em;
+  margin: 10px 0 4px;
+  font-size: 13px;
+  color: var(--accent);
+}
+
+input[type="text"] {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 16px;
+}
+
+.song-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.song-open {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.song-open.active {
+  border-color: var(--accent);
+}
+
+.song-title,
+.song-detail {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.song-title {
+  font-size: 15px;
+}
+
+.song-detail {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.song-row .song-delete {
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.song-delete:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.song-files {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
 .mix-field {
   display: flex;
   align-items: center;
@@ -479,7 +587,9 @@ audio {
   border-left: 2px solid var(--border);
 }
 
-#mixer-dialog .button-row button {
+#mixer-dialog .button-row button,
+#songs-dialog .button-row button,
+.song-files button {
   flex: 1 1 0;
   padding: 10px 8px;
   font-size: 13px;
@@ -527,6 +637,18 @@ audio {
 
   #screen-pattern > .button-row {
     gap: 8px;
+  }
+
+  .seq-title {
+    margin-bottom: 8px;
+  }
+
+  .seq-title h2 {
+    margin: 0;
+  }
+
+  .seq-title button {
+    padding: 4px 10px;
   }
 
   .seq-grid {

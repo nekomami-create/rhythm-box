@@ -37,7 +37,10 @@ import kotlin.random.Random
  * 「パターン」画面（Android 版の Sequencer 画面に相当）。段階的に機能を
  * 増やしている途中で、今はドラム・コード・ベースの打ち込みグリッド、
  * 再生、ランダム生成、強弱・ミュート、パターン A〜H の切り替え、帯での
- * コード配置、ミキサーが使える（第 7 段）。
+ * コード配置、ミキサー、曲の保存が使える（第 8 段）。
+ *
+ * 打ち込み・和音・テンポ・ミキサーの設定は、すべて [SongStore] の開いている曲に
+ * 直接書く。変えれば勝手に保存される。
  *
  * 切り替えは本家と同じく、再生中でもその場で行い、再生位置は引き継ぐ。
  * 打ち込みとコードはパターンごと、ミキサーの設定は全パターン共通。
@@ -84,23 +87,26 @@ object SequencerScreen {
         ChordQuality.MAJOR_SEVENTH to "メジャーセブンス",
         ChordQuality.SUS4 to "サスフォー",
         ChordQuality.DIMINISHED to "ディミニッシュ",
-    )
+    ).let { named ->
+        // 読み込んだ曲は、ここに無い種類の和音も使う。
+        named + (ChordQuality.entries - named.map { it.first }.toSet()).map { it to it.suffix }
+    }
 
-    private val patterns = Song.defaultPatterns().toMutableList()
-    private val patternChords = Song.defaultPatternChords().toMutableList()
+    private val patterns: List<Pattern> get() = SongStore.song.patterns
+    private val patternChords: List<Chord> get() = SongStore.song.patternChords
     private var selected = 0
 
     /** 選んでいるパターン。 */
     private var pattern: Pattern
         get() = patterns[selected]
-        set(value) { patterns[selected] = value }
+        set(value) = SongStore.update { it.withPattern(selected, value) }
 
     /** 選んでいるパターンの和音。 */
     private var chord: Chord
         get() = patternChords[selected]
-        set(value) { patternChords[selected] = value }
+        set(value) = SongStore.update { it.withPatternChord(selected, value) }
 
-    private var bpm = 120
+    private val bpm: Int get() = SongStore.song.bpm
 
     private var ctx: dynamic = null
     private var transport: dynamic = null
@@ -190,13 +196,6 @@ object SequencerScreen {
         val chordQualitySelect = byId<HTMLSelectElement>("seq-chord-quality")
         chordQualitySelect.setOptions(qualityChoices.map { (q, label) -> q.name to label })
 
-        fun showSelectedPattern() {
-            chordRootSelect.value = chord.root.toString()
-            chordQualitySelect.value = chord.quality.name
-            redrawGrid()
-            redrawTabs()
-            redrawChords()
-        }
         val tabBar = byId<HTMLElement>("seq-patterns")
         tabs = patterns.mapIndexed { index, item ->
             val tab = document.createElement("button") as HTMLButtonElement
@@ -209,7 +208,6 @@ object SequencerScreen {
             tabBar.appendChild(tab)
             tab
         }
-        showSelectedPattern()
 
         fun onChordChange() {
             chord = Chord(root = chordRootSelect.value.toInt(), quality = ChordQuality.valueOf(chordQualitySelect.value))
@@ -228,7 +226,6 @@ object SequencerScreen {
                 if (ctx != null) prepareKit(MixerDialog.song.drumKit)
             },
         )
-        redrawMutes()
 
         val styleSelect = byId<HTMLSelectElement>("seq-rhythm-style")
         styleSelect.setOptions(listOf("auto" to "おまかせ") + RhythmStyle.entries.map { it.name to it.label })
@@ -245,19 +242,45 @@ object SequencerScreen {
         button.onclick = {
             if (playing) {
                 stopPlayback()
-                button.textContent = "再生"
             } else {
-                bpm = bpmInput.value.toIntOrNull() ?: 120
                 startPlayback()
-                button.textContent = "停止"
             }
         }
         bpmInput.addEventListener("change", {
-            bpm = bpmInput.value.toIntOrNull() ?: 120
-            val t = transport
-            if (t != null) t.bpm.value = bpm
-            prepareAllNotes()
+            val entered = bpmInput.value.toIntOrNull()
+            if (entered != null) SongStore.update { it.copy(bpm = entered.coerceIn(Song.MIN_BPM, Song.MAX_BPM)) }
+            showSong()
         })
+
+        SongStore.onOpened = {
+            if (playing) stopPlayback()
+            selected = 0
+            showSong()
+        }
+        SongStore.onChangedElsewhere = { showSong() }
+        showSong()
+    }
+
+    /** 開いている曲の内容を、画面と音の両方に行き渡らせる。 */
+    private fun showSong() {
+        SongsDialog.showName()
+        byId<HTMLInputElement>("seq-bpm").value = bpm.toString()
+        MixerDialog.refresh()
+        redrawMutes()
+        showSelectedPattern()
+        val t = transport
+        if (t != null) t.bpm.value = bpm
+        graph?.apply(MixerDialog.song)
+        prepareAllNotes()
+        if (ctx != null) prepareKit(MixerDialog.song.drumKit)
+    }
+
+    private fun showSelectedPattern() {
+        byId<HTMLSelectElement>("seq-chord-root").value = chord.root.toString()
+        byId<HTMLSelectElement>("seq-chord-quality").value = chord.quality.name
+        redrawGrid()
+        redrawTabs()
+        redrawChords()
     }
 
     /**
@@ -525,7 +548,9 @@ object SequencerScreen {
 
     private fun startPlayback() {
         playing = true
+        byId<HTMLElement>("seq-toggle").textContent = "停止"
         withAudio {
+            if (!playing) return@withAudio
             val t = Tone.getTransport()
             transport = t
             var kit = MixerDialog.song.drumKit
@@ -572,6 +597,7 @@ object SequencerScreen {
 
     private fun stopPlayback() {
         playing = false
+        byId<HTMLElement>("seq-toggle").textContent = "再生"
         val t = transport
         if (t != null) {
             val id = scheduleId

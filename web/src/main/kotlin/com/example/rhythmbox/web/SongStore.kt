@@ -1,0 +1,203 @@
+package com.example.rhythmbox.web
+
+import com.example.rhythmbox.core.Song
+import com.example.rhythmbox.core.SongCodec
+import com.example.rhythmbox.core.SongLibrary
+import kotlinx.browser.document
+import kotlinx.browser.window
+import org.w3c.dom.StorageEvent
+import org.w3c.dom.events.Event
+import org.w3c.dom.get
+import kotlin.js.Date
+import kotlin.random.Random
+
+/**
+ * 曲の保存（Android 版の SongRepository に相当）。編集のたびに少し待って、
+ * ブラウザの localStorage に書く。
+ *
+ * 中身の形は本家と同じ [SongCodec]。違いは 1 曲ごとに別のキーへ書くこと。
+ * 曲が増えても 1 回の保存は軽いままで、別のタブが開いている曲を、
+ * こちらの古い内容で上書きしてしまうこともない。
+ */
+object SongStore {
+    private const val SONG_PREFIX = "breakbox.song."
+    private const val CURRENT_KEY = "breakbox.current"
+    private const val SAVE_DELAY_MS = 400
+
+    enum class Status { SAVED, FAILED }
+
+    var library = SongLibrary()
+        private set
+
+    /** 今開いている曲。 */
+    var song = Song.newSong("", "")
+        private set
+
+    /** 起動時に読めなかった曲の数。読めないものは消さずに残してある。 */
+    var unreadable = 0
+        private set
+
+    /** 別の曲を開いた。 */
+    var onOpened: () -> Unit = {}
+
+    /** 開いている曲が、別のタブで書き換わった。 */
+    var onChangedElsewhere: () -> Unit = {}
+    var onStatus: (Status) -> Unit = {}
+
+    /** まだ書いていない曲。 */
+    private val unsaved = mutableSetOf<String>()
+    private var timer: Int? = null
+
+    fun load() {
+        val songs = mutableListOf<Song>()
+        var current: String? = null
+        try {
+            val storage = window.localStorage
+            for (i in 0 until storage.length) {
+                val key = storage.key(i) ?: continue
+                if (!key.startsWith(SONG_PREFIX)) continue
+                val song = storage[key]?.let(::read)?.songs?.firstOrNull()
+                if (song != null) songs += song else unreadable++
+            }
+            current = storage[CURRENT_KEY]
+        } catch (e: dynamic) {
+            // 保存が禁止されている。書こうとしたときに知らせる。
+        }
+        library = if (songs.isEmpty()) firstLibrary() else SongLibrary(songs.sortedByDescending { it.updatedAt }, current)
+        song = library.current()!!
+
+        // 閉じる・切り替える直前の編集を落とさない。
+        window.addEventListener("pagehide", { flush() })
+        document.addEventListener("visibilitychange", { if (document.asDynamic().hidden == true) flush() })
+        window.addEventListener("storage", { e: Event -> onStorage(e as StorageEvent) })
+    }
+
+    /** [text] を曲の集まりとして読む。BreakBox のものでなければ null。 */
+    fun read(text: String): SongLibrary? =
+        runCatching { SongCodec.decode(text) }.getOrNull()?.takeIf { it.songs.isNotEmpty() }
+
+    /** 開いている曲を差し替える。 */
+    fun update(transform: (Song) -> Song) {
+        song = transform(song).copy(updatedAt = now())
+        library = library.replace(song)
+        unsaved += song.id
+        timer?.let { window.clearTimeout(it) }
+        timer = window.setTimeout({ flush() }, SAVE_DELAY_MS)
+    }
+
+    fun select(id: String) {
+        val next = library.songs.firstOrNull { it.id == id } ?: return
+        flush()
+        open(next)
+    }
+
+    fun create() = addAndOpen(Song.newSong(newId(), freeName("新しい曲"), now()))
+
+    fun duplicate() = addAndOpen(song.copy(id = newId(), name = freeName("${song.name} のコピー"), updatedAt = now()))
+
+    /**
+     * 読み込んだ曲を足す。書き出した本人が読み込んでも元の曲を上書きしないよう、
+     * id は必ず作り直す（本家と同じ）。
+     */
+    fun add(added: Song) =
+        addAndOpen(added.copy(id = newId(), name = freeName(added.name.ifBlank { "読み込んだ曲" }), updatedAt = now()))
+
+    /**
+     * バックアップから戻す。同じ id の曲は上書きし、無いものは足すので、
+     * 同じファイルを 2 回読んでも曲は増えない（本家と同じ）。
+     */
+    fun restore(backup: SongLibrary) {
+        val incoming = backup.songs.associateBy { it.id }
+        library = library.copy(songs = library.songs.filterNot { it.id in incoming } + incoming.values)
+        unsaved += incoming.keys
+        open(library.current()!!)
+    }
+
+    fun delete(id: String) {
+        unsaved -= id
+        try {
+            window.localStorage.removeItem(SONG_PREFIX + id)
+        } catch (e: dynamic) {
+            onStatus(Status.FAILED)
+        }
+        val wasOpen = id == song.id
+        val next = library.remove(id)
+        library = if (next.songs.isEmpty()) firstLibrary() else next
+        if (wasOpen) open(library.current()!!)
+    }
+
+    /** まだ書いていない曲を、今すぐ書く。 */
+    fun flush() {
+        timer?.let { window.clearTimeout(it) }
+        timer = null
+        if (unsaved.isEmpty()) return
+        try {
+            for (id in unsaved.toList()) {
+                val item = library.songs.firstOrNull { it.id == id }
+                if (item != null) window.localStorage.setItem(SONG_PREFIX + id, compact(SongCodec.encodeSong(item)))
+                unsaved -= id
+            }
+            window.localStorage.setItem(CURRENT_KEY, song.id)
+            onStatus(Status.SAVED)
+        } catch (e: dynamic) {
+            // 容量がいっぱいか、保存が禁止されている。次の編集でまた試す。
+            onStatus(Status.FAILED)
+        }
+    }
+
+    private fun addAndOpen(added: Song) {
+        library = library.replace(added)
+        unsaved += added.id
+        open(added)
+    }
+
+    private fun open(next: Song) {
+        song = next
+        library = library.copy(currentId = next.id)
+        flush()
+        try {
+            window.localStorage.setItem(CURRENT_KEY, next.id)
+        } catch (e: dynamic) {
+            onStatus(Status.FAILED)
+        }
+        onOpened()
+    }
+
+    /** 別のタブが書いた曲を取り込む。こちらに書きかけがある曲は、こちらを優先する。 */
+    private fun onStorage(event: StorageEvent) {
+        val id = event.key?.takeIf { it.startsWith(SONG_PREFIX) }?.removePrefix(SONG_PREFIX) ?: return
+        if (id in unsaved) return
+        val text = event.newValue
+        if (text == null) {
+            // 開いている曲は、向こうで消されても手元に残す。
+            if (id != song.id) library = library.remove(id)
+            return
+        }
+        val changed = read(text)?.songs?.firstOrNull() ?: return
+        library = library.replace(changed).copy(currentId = song.id)
+        if (id == song.id) {
+            song = changed
+            onChangedElsewhere()
+        }
+    }
+
+    private fun firstLibrary(): SongLibrary {
+        val first = Song.newSong(newId(), "はじめての曲", now())
+        // 触らないうちは書かないが、次に何かを書くときに一緒に残す。
+        unsaved += first.id
+        return SongLibrary(listOf(first), first.id)
+    }
+
+    /** 同じ名前がすでにあれば、末尾に番号を付けて区別する。 */
+    private fun freeName(name: String): String {
+        val taken = library.songs.map { it.name }.toSet()
+        return generateSequence(1) { it + 1 }.map { if (it == 1) name else "$name ($it)" }.first { it !in taken }
+    }
+
+    /** [SongCodec] は読みやすいよう字下げするので、場所を取らないように詰める。 */
+    private fun compact(text: String): String = JSON.stringify(JSON.parse<dynamic>(text))
+
+    private fun newId(): String = List(4) { Random.nextInt().toUInt().toString(16).padStart(8, '0') }.joinToString("")
+
+    private fun now(): Long = Date.now().toLong()
+}
