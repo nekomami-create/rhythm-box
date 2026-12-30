@@ -60,6 +60,7 @@ import com.example.rhythmbox.core.ChordStyle
 import com.example.rhythmbox.core.ChordSuggestion
 import com.example.rhythmbox.core.ChordVoicing
 import com.example.rhythmbox.core.DrumKit
+import com.example.rhythmbox.core.ExportScope
 import com.example.rhythmbox.core.GameScene
 import com.example.rhythmbox.core.Genre
 import com.example.rhythmbox.core.GenreOptions
@@ -960,8 +961,8 @@ fun ExportDialog(
                             Text("$repeats 回", style = MaterialTheme.typography.labelLarge)
                         }
                         IconButton(
-                            onClick = { repeats = (repeats + 1).coerceAtMost(MAX_EXPORT_REPEATS) },
-                            enabled = repeats < MAX_EXPORT_REPEATS,
+                            onClick = { repeats = (repeats + 1).coerceAtMost(ExportScope.MAX_REPEATS) },
+                            enabled = repeats < ExportScope.MAX_REPEATS,
                             modifier = Modifier.size(32.dp),
                         ) {
                             Icon(
@@ -1030,8 +1031,6 @@ fun ExportResultDialog(message: String, onDismiss: () -> Unit) {
         confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
     )
 }
-
-private const val MAX_EXPORT_REPEATS = 32
 
 /**
  * ジャンルを選んで、テンポ・コード進行・リズム・旋律をまとめて当てはめるダイアログ。

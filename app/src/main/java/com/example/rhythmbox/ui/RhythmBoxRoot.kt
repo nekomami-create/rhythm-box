@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.rhythmbox.core.ExportScope
 import com.example.rhythmbox.core.SongBuilder
 
 private enum class Screen(val label: String) {

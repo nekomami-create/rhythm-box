@@ -59,42 +59,76 @@ object OfflineRenderer {
     ): FloatArray {
         if (plan.isEmpty) return FloatArray(0)
 
-        val total = frameCount(plan, song.bpm, sampleRate, tailFor(song, tailSeconds))
-        val output = FloatArray(total * CHANNELS)
-        val engine = PlaybackEngine(sampleRate, voiceSamples, chipVoiceSamples)
-        engine.config = EngineConfig(
-            plan = plan,
-            bpm = song.bpm,
-            masterVolume = song.masterVolume,
-            trackVolumes = song.tracks.map { it.volume },
-            mutes = song.tracks.map { it.muted },
-            trackPans = song.tracks.map { it.pan },
-            holds = song.tracks.map { it.hold },
-            swing = song.swing,
-            chordStyle = song.chordStyle,
-            leadVoice = song.leadVoice,
-            leadVibrato = song.leadVibrato,
-            drumKit = song.drumKit,
-            soundSet = song.soundSet,
-            arpeggioSpeed = song.arpeggioSpeed,
-            reverb = song.reverb,
-            roomSize = song.roomSize,
-            chordVoicing = song.chordVoicing,
-            bassStyle = song.bassStyle,
-            loop = false, // 書き出しは 1 回ぶんだけ
-        )
-        engine.start()
-
-        val block = FloatArray(BLOCK * CHANNELS)
-        var written = 0
-        while (written < total) {
-            engine.render(block)
-            val count = minOf(BLOCK, total - written)
-            block.copyInto(output, written * CHANNELS, 0, count * CHANNELS)
-            written += count
-            onProgress?.invoke(written.toFloat() / total)
+        val steps = Steps(song, plan, voiceSamples, sampleRate, tailSeconds, chipVoiceSamples)
+        val output = FloatArray(steps.total * CHANNELS)
+        while (true) {
+            val at = steps.written
+            val block = steps.next() ?: break
+            block.copyInto(output, at * CHANNELS)
+            onProgress?.invoke(steps.progress)
         }
         return output
+    }
+
+    /**
+     * 少しずつ描いていくレンダリング。長い曲でも全体を一度に持たずに済み、
+     * 1 本しかスレッドが無い所（ブラウザ）でも合間に画面を動かせる。
+     */
+    class Steps(
+        song: Song,
+        plan: PlaybackPlan,
+        voiceSamples: List<FloatArray>,
+        sampleRate: Int = PlaybackEngine.DEFAULT_SAMPLE_RATE,
+        tailSeconds: Double = DEFAULT_TAIL_SECONDS,
+        chipVoiceSamples: List<FloatArray> = voiceSamples,
+    ) {
+        /** 全部で何フレームになるか。 */
+        val total: Int =
+            if (plan.isEmpty) 0 else frameCount(plan, song.bpm, sampleRate, tailFor(song, tailSeconds))
+
+        /** 描き終えたフレーム数。 */
+        var written = 0
+            private set
+
+        val progress: Float get() = if (total == 0) 1f else written.toFloat() / total
+
+        private val block = FloatArray(BLOCK * CHANNELS)
+        private val engine = PlaybackEngine(sampleRate, voiceSamples, chipVoiceSamples).also {
+            it.config = EngineConfig(
+                plan = plan,
+                bpm = song.bpm,
+                masterVolume = song.masterVolume,
+                trackVolumes = song.tracks.map { track -> track.volume },
+                mutes = song.tracks.map { track -> track.muted },
+                trackPans = song.tracks.map { track -> track.pan },
+                holds = song.tracks.map { track -> track.hold },
+                swing = song.swing,
+                chordStyle = song.chordStyle,
+                leadVoice = song.leadVoice,
+                leadVibrato = song.leadVibrato,
+                drumKit = song.drumKit,
+                soundSet = song.soundSet,
+                arpeggioSpeed = song.arpeggioSpeed,
+                reverb = song.reverb,
+                roomSize = song.roomSize,
+                chordVoicing = song.chordVoicing,
+                bassStyle = song.bassStyle,
+                loop = false, // 書き出しは 1 回ぶんだけ
+            )
+            it.start()
+        }
+
+        /**
+         * 続きを描いて返す（左右が交互）。描き終えていれば null。
+         * 返した配列は次の呼び出しで上書きされる。
+         */
+        fun next(): FloatArray? {
+            val count = minOf(BLOCK, total - written)
+            if (count <= 0) return null
+            engine.render(block)
+            written += count
+            return if (count == BLOCK) block else block.copyOf(count * CHANNELS)
+        }
     }
 
     /** PCM を 16bit 整数に変換する（エンコーダに渡す形）。 */

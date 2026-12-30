@@ -22,6 +22,7 @@ import com.example.rhythmbox.core.ChordSuggestion
 import com.example.rhythmbox.core.DRUM_COUNT
 import com.example.rhythmbox.core.DrumKit
 import com.example.rhythmbox.core.EngineConfig
+import com.example.rhythmbox.core.ExportScope
 import com.example.rhythmbox.core.GameScene
 import com.example.rhythmbox.core.Genre
 import com.example.rhythmbox.core.GenreOptions
@@ -32,7 +33,6 @@ import com.example.rhythmbox.core.MidiExporter
 import com.example.rhythmbox.core.MusicKey
 import com.example.rhythmbox.core.NoteRole
 import com.example.rhythmbox.core.noteRole
-import com.example.rhythmbox.core.OfflineRenderer
 import com.example.rhythmbox.core.PadRecorder
 import com.example.rhythmbox.core.Pattern
 import com.example.rhythmbox.core.RoomSize
@@ -66,17 +66,10 @@ import kotlin.random.Random
 
 /**
  * 再生モード。
- * [PATTERN] は選んでいるパターン 1 小節のループ、[CHAIN] は中身のあるパターンを
- * A→B→C… と 1 小節ずつ繋げたループ、[SONG] は曲構成の通し再生。
+ * [PATTERN] は選んでいるパターンのループ、[CHAIN] は中身のあるパターンを
+ * A→B→C… と順に繋げたもの、[SONG] は曲構成の通し再生。
  */
 enum class PlayMode { PATTERN, CHAIN, SONG }
-
-/** 音声ファイルに書き出す範囲。 */
-enum class ExportScope(val label: String) {
-    SONG("曲構成をそのまま"),
-    CHAIN("チェーンを繰り返し"),
-    PATTERN("このパターンを繰り返し"),
-}
 
 data class RhythmUiState(
     val ready: Boolean = false,
@@ -178,17 +171,9 @@ data class RhythmUiState(
 
     /** チェーン再生で回すパターン。中身のあるものを A→H の順に並べる。 */
     val chain: List<Int>
-        get() = song.patterns.indices
-            .filter { !song.pattern(it).isEmpty() }
-            .ifEmpty { listOf(selectedPattern) }
+        get() = SongEditor.usedPatterns(song, selectedPattern)
 
-    /** "A→B→C" のような表示用のラベル。長くなりすぎたら省略する。 */
-    val chainLabel: String
-        get() = if (chain.size <= 5) {
-            chain.joinToString("→") { song.pattern(it).name }
-        } else {
-            chain.take(4).joinToString("→") { song.pattern(it).name } + "→…"
-        }
+    val chainLabel: String get() = SongEditor.chainLabel(song, chain)
 
     /**
      * グリッドで光らせるステップ。
@@ -226,7 +211,7 @@ data class RhythmUiState(
     /** いま何をどう回しているかの説明（再生ボタンの下に出す）。 */
     val scopeLabel: String
         get() = when (mode) {
-            PlayMode.PATTERN -> "パターン ${pattern.name} を 1 小節ループ"
+            PlayMode.PATTERN -> "パターン ${pattern.name} を ${pattern.barCount} 小節ループ"
             PlayMode.CHAIN -> "チェーン $chainLabel を" + if (loopSong) "ループ" else "1 回だけ"
             PlayMode.SONG -> "曲を通しで" + if (loopSong) "ループ" else "1 回だけ"
         }
@@ -1557,25 +1542,14 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
     // --- 音声の書き出し -----------------------------------------------------
 
     /** 書き出す範囲に対応する再生プラン。 */
-    fun exportPlan(scope: ExportScope, repeats: Int): PlaybackPlan {
+    private fun exportPlan(scope: ExportScope, repeats: Int): PlaybackPlan {
         val state = _uiState.value
-        val song = state.song
-        return when (scope) {
-            ExportScope.SONG -> PlaybackPlan.arrangement(song)
-            ExportScope.CHAIN -> PlaybackPlan.chain(song, state.chain).repeated(repeats)
-            ExportScope.PATTERN -> PlaybackPlan.single(song, state.selectedPattern).repeated(repeats)
-        }
+        return scope.plan(state.song, state.selectedPattern, repeats)
     }
 
     /** 書き出したときのおおよその長さ（表示用）。 */
-    fun exportLengthLabel(scope: ExportScope, repeats: Int): String {
-        val song = _uiState.value.song
-        val bars = exportPlan(scope, repeats).barCount
-        if (bars == 0) return "0 小節"
-        val seconds = bars * STEPS_PER_BAR * secondsPerStep(song.bpm) +
-            OfflineRenderer.DEFAULT_TAIL_SECONDS
-        return "$bars 小節 ・ 約 ${formatDuration(seconds)}"
-    }
+    fun exportLengthLabel(scope: ExportScope, repeats: Int): String =
+        ExportScope.lengthLabel(_uiState.value.song, exportPlan(scope, repeats))
 
     /** 保存ダイアログに出すファイル名の芯（ファイル名に使えない文字は _ に置き換える）。 */
     private fun safeName(): String = _uiState.value.song.name

@@ -90,4 +90,17 @@ class OfflineRendererTest {
         for (i in from until minOf(to, buffer.size)) sum += buffer[i].toDouble() * buffer[i]
         return Math.sqrt(sum / (to - from))
     }
+
+    @Test
+    fun `drawing step by step gives the same sound as all at once`() {
+        val song = song().copy(reverb = 0.4f)
+        val plan = PlaybackPlan.arrangement(song)
+        val whole = OfflineRenderer.render(song, plan, drums(), sampleRate)
+        val steps = OfflineRenderer.Steps(song, plan, drums(), sampleRate)
+        val parts = generateSequence { steps.next()?.copyOf() }.toList()
+        assertTrue(parts.size > 1)
+        assertEquals(whole.toList(), parts.flatMap { it.toList() })
+        assertEquals(1f, steps.progress, 0f)
+        assertEquals(steps.total * CHANNELS, whole.size)
+    }
 }

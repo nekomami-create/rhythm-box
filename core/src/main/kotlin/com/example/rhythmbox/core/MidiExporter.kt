@@ -133,7 +133,7 @@ object MidiExporter {
             }
         }
 
-        val tracks = mutableListOf<ByteArray>()
+        val tracks = mutableListOf<Bytes>()
         tracks += tempoTrack(song)
         for ((instrument, notes) in parts) {
             if (notes.isEmpty()) continue
@@ -191,31 +191,73 @@ object MidiExporter {
 
     // --- SMF の組み立て -----------------------------------------------------
 
-    private fun tempoTrack(song: Song): ByteArray {
-        val events = mutableListOf<Byte>()
-        // テンポ（1 拍あたりのマイクロ秒）
-        val microsPerBeat = (60_000_000.0 / song.bpm).roundToInt()
-        events += 0 // デルタタイム
-        events += byteArrayOf(0xFF.toByte(), 0x51, 0x03).toList()
-        events += ((microsPerBeat shr 16) and 0xFF).toByte()
-        events += ((microsPerBeat shr 8) and 0xFF).toByte()
-        events += (microsPerBeat and 0xFF).toByte()
-        // 拍子 4/4
-        events += 0
-        events += byteArrayOf(0xFF.toByte(), 0x58, 0x04, 0x04, 0x02, 0x18, 0x08).toList()
-        events += trackName(song.name)
-        events += endOfTrack()
-        return events.toByteArray()
+    /**
+     * 伸びるバイト列。1 バイトずつリストに入れると、長い曲では目に見えて遅い
+     * （ブラウザでは、そのあいだ鳴っている音が途切れる）。
+     */
+    private class Bytes {
+        private var data = ByteArray(1024)
+        var size = 0
+            private set
+
+        fun put(value: Int): Bytes {
+            reserve(1)
+            data[size++] = value.toByte()
+            return this
+        }
+
+        fun put(vararg values: Int): Bytes {
+            for (value in values) put(value)
+            return this
+        }
+
+        fun put(bytes: ByteArray, count: Int = bytes.size): Bytes {
+            reserve(count)
+            bytes.copyInto(data, size, 0, count)
+            size += count
+            return this
+        }
+
+        fun put(other: Bytes): Bytes = put(other.data, other.size)
+
+        fun putShort(value: Int): Bytes = put(value shr 8, value)
+
+        fun putInt(value: Int): Bytes = put(value shr 24, value shr 16, value shr 8, value)
+
+        /** SMF の可変長数値。7 ビットずつ、続きがあれば最上位ビットを立てる。 */
+        fun putLength(value: Int): Bytes {
+            val safe = value.coerceAtLeast(0)
+            var shift = 28
+            while (shift > 0 && safe shr shift == 0) shift -= 7
+            while (shift > 0) {
+                put(((safe shr shift) and 0x7F) or 0x80)
+                shift -= 7
+            }
+            return put(safe and 0x7F)
+        }
+
+        fun toByteArray(): ByteArray = data.copyOf(size)
+
+        private fun reserve(count: Int) {
+            if (size + count > data.size) data = data.copyOf(maxOf(data.size * 2, size + count))
+        }
     }
 
-    private fun noteTrack(name: String, channel: Int, program: Int?, notes: List<Note>): ByteArray {
-        val events = mutableListOf<Byte>()
-        events += trackName(name)
-        if (program != null) {
-            events += 0
-            events += (0xC0 or channel).toByte()
-            events += program.toByte()
-        }
+    private fun tempoTrack(song: Song): Bytes {
+        // テンポ（1 拍あたりのマイクロ秒）
+        val microsPerBeat = (60_000_000.0 / song.bpm).roundToInt()
+        return Bytes()
+            .put(0, 0xFF, 0x51, 0x03)
+            .put(microsPerBeat shr 16, microsPerBeat shr 8, microsPerBeat)
+            // 拍子 4/4
+            .put(0, 0xFF, 0x58, 0x04, 0x04, 0x02, 0x18, 0x08)
+            .putTrackName(song.name)
+            .putEndOfTrack()
+    }
+
+    private fun noteTrack(name: String, channel: Int, program: Int?, notes: List<Note>): Bytes {
+        val events = Bytes().putTrackName(name)
+        if (program != null) events.put(0, 0xC0 or channel, program)
         // 「鳴らす」「止める」を時刻順に並べ替えてから、差分の時刻で書く。
         data class Event(val tick: Int, val on: Boolean, val midi: Int, val velocity: Int)
         val ordered = notes
@@ -226,64 +268,37 @@ object MidiExporter {
                 )
             }
             // 同じ時刻なら「止める」を先に書く。同じ音が重なったときに切れ残らない。
-            .sortedWith(compareBy({ it.tick }, { it.on }))
+            .sortedBy { it.tick * 2 + if (it.on) 1 else 0 }
 
         var last = 0
         for (event in ordered) {
-            events += variableLength(event.tick - last)
-            events += ((if (event.on) 0x90 else 0x80) or channel).toByte()
-            events += event.midi.coerceIn(0, 127).toByte()
-            events += event.velocity.coerceIn(0, 127).toByte()
+            events.putLength(event.tick - last)
+            events.put((if (event.on) 0x90 else 0x80) or channel)
+            events.put(event.midi.coerceIn(0, 127))
+            events.put(event.velocity.coerceIn(0, 127))
             last = event.tick
         }
-        events += endOfTrack()
-        return events.toByteArray()
+        return events.putEndOfTrack()
     }
 
-    private fun trackName(name: String): List<Byte> {
-        val bytes = name.encodeToByteArray().take(127)
-        return listOf<Byte>(0, 0xFF.toByte(), 0x03) + variableLength(bytes.size) + bytes
+    private fun Bytes.putTrackName(name: String): Bytes {
+        val bytes = name.encodeToByteArray()
+        val count = minOf(bytes.size, 127)
+        return put(0, 0xFF, 0x03).putLength(count).put(bytes, count)
     }
 
-    private fun endOfTrack(): List<Byte> = listOf(0, 0xFF.toByte(), 0x2F, 0x00)
+    private fun Bytes.putEndOfTrack(): Bytes = put(0, 0xFF, 0x2F, 0x00)
 
-    /** SMF の可変長数値。7 ビットずつ、続きがあれば最上位ビットを立てる。 */
-    private fun variableLength(value: Int): List<Byte> {
-        val safe = value.coerceAtLeast(0)
-        val out = ArrayDeque<Byte>()
-        out.addFirst((safe and 0x7F).toByte())
-        var rest = safe shr 7
-        while (rest > 0) {
-            out.addFirst(((rest and 0x7F) or 0x80).toByte())
-            rest = rest shr 7
-        }
-        return out.toList()
-    }
-
-    private fun file(tracks: List<ByteArray>): ByteArray {
-        val out = mutableListOf<Byte>()
-        out += "MThd".encodeToByteArray().toList()
-        out += intBytes(6)
-        out += shortBytes(1) // フォーマット 1（パートごとにトラックを分ける）
-        out += shortBytes(tracks.size)
-        out += shortBytes(TICKS_PER_QUARTER)
-        for (track in tracks) {
-            out += "MTrk".encodeToByteArray().toList()
-            out += intBytes(track.size)
-            out += track.toList()
-        }
+    private fun file(tracks: List<Bytes>): ByteArray {
+        val out = Bytes()
+            .put("MThd".encodeToByteArray())
+            .putInt(6)
+            .putShort(1) // フォーマット 1（パートごとにトラックを分ける）
+            .putShort(tracks.size)
+            .putShort(TICKS_PER_QUARTER)
+        for (track in tracks) out.put("MTrk".encodeToByteArray()).putInt(track.size).put(track)
         return out.toByteArray()
     }
-
-    private fun intBytes(value: Int): List<Byte> = listOf(
-        ((value shr 24) and 0xFF).toByte(),
-        ((value shr 16) and 0xFF).toByte(),
-        ((value shr 8) and 0xFF).toByte(),
-        (value and 0xFF).toByte(),
-    )
-
-    private fun shortBytes(value: Int): List<Byte> =
-        listOf(((value shr 8) and 0xFF).toByte(), (value and 0xFF).toByte())
 
     private const val BASS_MAX_STEPS = 4
     private const val LEAD_MAX_STEPS = 4

@@ -28,9 +28,18 @@ object SongEditor {
     /**
      * 中身のあるパターンの番号。1 つも無ければ [fallback]（ふつうは今開いているもの）。
      * 「全パターン」に書き換えるとき、空のパターンまで埋めないための線引き。
+     * チェーン再生で回すのも、この並び。
      */
     fun usedPatterns(song: Song, fallback: Int): List<Int> =
         song.patterns.indices.filter { !song.pattern(it).isEmpty() }.ifEmpty { listOf(fallback) }
+
+    /** チェーン再生の並びの "A→B→C" のような表示。長くなりすぎたら省略する。 */
+    fun chainLabel(song: Song, chain: List<Int>): String =
+        if (chain.size <= 5) {
+            chain.joinToString("→") { song.pattern(it).name }
+        } else {
+            chain.take(4).joinToString("→") { song.pattern(it).name } + "→…"
+        }
 
     /**
      * 曲に出てくるコード。曲構成があればそこから、無ければパターンの試聴コードから。
