@@ -94,6 +94,25 @@ class LeadDynamicsTest {
     }
 
     @Test
+    fun `a bar added by lengthening the pattern keeps the strengths of the bar it copies`() {
+        val short = Pattern.empty("A")
+            .withBarCount(2)
+            .withLead(0, 0, 72)
+            .withLead(1, 4, 74)
+            .cycleLeadLevel(0, 0)
+            .cycleLeadLevel(1, 4)
+            .cycleLeadLevel(1, 4)
+        val long = short.withBarCount(4)
+
+        assertEquals(Pattern.Level.ACCENT, long.leadLevelAt(0, 0))
+        assertEquals(Pattern.Level.GHOST, long.leadLevelAt(1, 4))
+        assertEquals("写した小節の強さが落ちている", Pattern.Level.ACCENT, long.leadLevelAt(2, 0))
+        assertEquals("写した小節の強さが落ちている", Pattern.Level.GHOST, long.leadLevelAt(3, 4))
+        // 縮めれば元どおり。余った小節の強さを引きずらない。
+        assertEquals(short, long.withBarCount(2))
+    }
+
+    @Test
     fun `clearing one bar clears its strengths too`() {
         val pattern = Pattern.empty("A")
             .withBarCount(2)

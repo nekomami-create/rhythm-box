@@ -452,14 +452,13 @@ data class Pattern(
         val target = count.coerceIn(1, MAX_BARS)
         if (target == barCount && target == gridCount && target == leadBarCount) return this
         val grids = List(target) { gridAt(it) }
-        val bars = leadBars
         return copy(
             rows = grids[0].rows,
             accents = grids[0].accents,
             ghosts = grids[0].ghosts,
             chords = grids[0].chords,
             extraBars = grids.drop(1),
-        ).withLeads(List(target) { bars[it.mod(bars.size)] })
+        ).withLeadsRepeated(target)
     }
 
     /**
@@ -773,6 +772,18 @@ data class Pattern(
             leadAccents = compact(List(fixed.size) { leadMaskAt(leadAccents, it) and played[it] }),
             leadGhosts = compact(List(fixed.size) { leadMaskAt(leadGhosts, it) and played[it] }),
         )
+    }
+
+    /**
+     * 旋律だけを [count] 小節ぶんにする。足りないぶんは今ある小節を順に写す。
+     * 強弱も音と一緒に写す（[withLeads] は音しか知らないので、写した小節の強弱が落ちる）。
+     */
+    fun withLeadsRepeated(count: Int): Pattern {
+        val bars = leadBars
+        if (count == bars.size) return withLeads(bars)
+        fun repeated(masks: List<Int>) = List(count) { leadMaskAt(masks, it.mod(bars.size)) }
+        return copy(leadAccents = repeated(leadAccents), leadGhosts = repeated(leadGhosts))
+            .withLeads(List(count) { bars[it.mod(bars.size)] })
     }
 
     /** [bar] 回目の小節の音だけ消す。 */
