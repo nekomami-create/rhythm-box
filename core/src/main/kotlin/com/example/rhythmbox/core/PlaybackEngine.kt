@@ -507,21 +507,6 @@ class PlaybackEngine(
         return (limited * framesPerStep(bpm) * GATE_RATIO).toLong()
     }
 
-    /**
-     * その打点の揺らぎを引く番号。位置から決めるので、ループしても並びがずれない。
-     *
-     * 走る数え上げで引くと、1 周ぶんの打点数が表の長さの倍数でないかぎり
-     * 周ごとに表がずれる。同じ打ち込みなのに 1 周目と 2 周目でドラムの高さが
-     * 変わって聞こえるので、鳴らした回数ではなく鳴る場所から引く。
-     * （和音の分散を [chordHitIndex] で数えているのと同じ理屈。）
-     *
-     * 声部ぶんずらすのは、同じステップのキックとスネアが揃って高く（低く）
-     * なるのを避けるため。[VOICE_SPREAD] は表の長さと互いに素なので、
-     * 声部が違えば必ず違うところを引く。
-     */
-    private fun jitterAt(bar: Int, step: Int, voice: Int): Int =
-        bar * STEPS_PER_BAR + step + voice * VOICE_SPREAD
-
     private fun triggerDrum(voice: Int, velocity: Float = 1f, jitter: Int = 0) {
         val group = chokeGroups[voice]
         var slot = -1
@@ -922,6 +907,28 @@ class PlaybackEngine(
         private val PITCH_JITTER = doubleArrayOf(
             1.000, 1.012, 0.991, 1.005, 0.982, 1.018, 0.996,
         )
+
+        /**
+         * その打点の揺らぎを引く番号。位置から決めるので、ループしても並びがずれない。
+         *
+         * 走る数え上げで引くと、1 周ぶんの打点数が表の長さの倍数でないかぎり
+         * 周ごとに表がずれる。同じ打ち込みなのに 1 周目と 2 周目でドラムの高さが
+         * 変わって聞こえるので、鳴らした回数ではなく鳴る場所から引く。
+         * （和音の分散を [chordHitIndex] で数えているのと同じ理屈。）
+         *
+         * 声部ぶんずらすのは、同じステップのキックとスネアが揃って高く（低く）
+         * なるのを避けるため。[VOICE_SPREAD] は表の長さと互いに素なので、
+         * 声部が違えば必ず違うところを引く。
+         */
+        private fun jitterAt(bar: Int, step: Int, voice: Int): Int =
+            bar * STEPS_PER_BAR + step + voice * VOICE_SPREAD
+
+        /**
+         * 打ち込みの再生で、その打点のドラムを読み出す速さ。
+         * 本体を通さずに鳴らす Web 版が、同じ揺らぎを掛けるために使う。
+         */
+        fun drumRateAt(bar: Int, step: Int, voice: Int): Double =
+            PITCH_JITTER[jitterAt(bar, step, voice).mod(PITCH_JITTER.size)]
 
         /** 声部ごとに揺らぎをずらす幅。[PITCH_JITTER] の長さと互いに素にしてある。 */
         private const val VOICE_SPREAD = 3

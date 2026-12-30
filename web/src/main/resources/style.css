@@ -411,8 +411,84 @@ audio {
   padding: 10px 16px;
 }
 
-.button-row .hidden {
+.button-row .hidden,
+.mix-field.hidden {
   display: none;
+}
+
+/* 中身が長いので、閉じるボタンは上に残す。 */
+.mix-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: -14px -14px 0;
+  padding: 10px 14px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.mix-header button {
+  padding: 8px 14px;
+}
+
+.mix-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.mix-field select {
+  margin-left: auto;
+}
+
+.mix-field output {
+  flex: 0 0 56px;
+  text-align: right;
+}
+
+.mix-field input[type="range"],
+.mix-track input[type="range"] {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.mix-track {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+}
+
+.mix-track select {
+  flex: 0 0 84px;
+}
+
+.mix-sub {
+  margin: 0 0 8px 20px;
+  padding-left: 12px;
+  border-left: 2px solid var(--border);
+}
+
+#mixer-dialog .button-row button {
+  flex: 1 1 0;
+  padding: 10px 8px;
+  font-size: 13px;
+}
+
+.mix-track .seq-mute[aria-pressed="true"] {
+  color: var(--muted);
+  text-decoration: line-through;
+  background: var(--border);
 }
 
 .seq-row.muted .seq-cell {
@@ -444,8 +520,13 @@ audio {
     font-size: 19px;
   }
 
-  #screen-pattern .button-row button {
-    padding: 9px 20px;
+  #screen-pattern > .button-row button {
+    padding: 9px 14px;
+    white-space: nowrap;
+  }
+
+  #screen-pattern > .button-row {
+    gap: 8px;
   }
 
   .seq-grid {

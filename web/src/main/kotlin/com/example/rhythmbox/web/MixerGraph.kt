@@ -1,0 +1,168 @@
+package com.example.rhythmbox.web
+
+import com.example.rhythmbox.core.PlaybackEngine
+import com.example.rhythmbox.core.Reverb
+import com.example.rhythmbox.core.RoomSize
+import com.example.rhythmbox.core.Song
+import com.example.rhythmbox.core.TRACK_COUNT
+import com.example.rhythmbox.core.panLeft
+import com.example.rhythmbox.core.panRight
+import kotlinx.browser.window
+import org.khronos.webgl.Float32Array
+import org.khronos.webgl.set
+
+/**
+ * ミキサーの音の通り道。[PlaybackEngine.render] と同じ順（トラックの音量と
+ * 定位 → 残響 → 抑え）を、ネイティブのノードで組む。
+ *
+ * 音量・定位・ミュート・残響の量はノードの値を動かすだけなので、
+ * 再生中につまみを回しても音の計算は走らない。
+ */
+internal class MixerGraph(private val ctx: dynamic) {
+    private class Track(val input: dynamic, val left: dynamic, val right: dynamic)
+
+    private val bus = gain(1.0)
+
+    /** 残響の量。応答は右端（1.0）で作ってあるので、つまみの値がそのまま倍率になる。 */
+    private val wet = gain(0.0)
+    private val tracks: List<Track>
+
+    private val rooms = mutableMapOf<RoomSize, dynamic>()
+    private val roomsInProgress = mutableSetOf<RoomSize>()
+    private var connectedRoom: RoomSize? = null
+    private var wantedRoom: RoomSize? = null
+
+    init {
+        val limiter = ctx.createWaveShaper()
+        limiter.curve = limiterCurve()
+        val toLimiter = gain(1.0 / LIMITER_RANGE)
+        bus.connect(toLimiter)
+        wet.connect(toLimiter)
+        toLimiter.connect(limiter)
+        limiter.connect(ctx.destination)
+
+        tracks = List(TRACK_COUNT) {
+            val input = gain(1.0)
+            val splitter = ctx.createChannelSplitter(2)
+            val merger = ctx.createChannelMerger(2)
+            val left = ctx.createGain()
+            val right = ctx.createGain()
+            left.gain.value = 0.0
+            right.gain.value = 0.0
+            input.connect(splitter)
+            splitter.connect(left, 0)
+            splitter.connect(right, 1)
+            left.connect(merger, 0, 0)
+            right.connect(merger, 0, 1)
+            merger.connect(bus)
+            Track(input, left, right)
+        }
+    }
+
+    /** [track] の音をつなぐ先。 */
+    fun input(track: Int): dynamic = tracks[track].input
+
+    /** 音量・定位・ミュート・残響を [song] に合わせる。 */
+    fun apply(song: Song) {
+        tracks.forEachIndexed { index, track ->
+            val setting = song.track(index)
+            val level = if (setting.muted) 0f else song.masterVolume * setting.volume
+            glide(track.left.gain, level * panLeft(setting.pan))
+            glide(track.right.gain, level * panRight(setting.pan))
+        }
+        glide(wet.gain, song.reverb.coerceIn(0f, 1f))
+        wantedRoom = if (song.reverb > 0f) song.roomSize else null
+        connectRoom()
+    }
+
+    /** 望みの広さにつなぎ替える。応答がまだ無ければ、できてからつなぐ。 */
+    private fun connectRoom() {
+        val wanted = wantedRoom
+        if (wanted == connectedRoom) return
+        if (wanted != null && wanted !in rooms) {
+            prepareRoom(wanted)
+            return
+        }
+        val old = connectedRoom
+        if (old != null) {
+            bus.disconnect(rooms[old])
+            rooms[old].disconnect()
+        }
+        if (wanted != null) {
+            bus.connect(rooms[wanted])
+            rooms[wanted].connect(wet)
+        }
+        connectedRoom = wanted
+    }
+
+    /**
+     * [Reverb] に 1 サンプルの衝撃を通して応答を録り、畳み込みに使う。
+     * [Reverb] は線形で時間によって変わらないので、これで本家と同じ残響になる。
+     *
+     * 再生中にも呼ばれるので、音の時刻合わせを邪魔しないよう小分けにする。
+     */
+    private fun prepareRoom(room: RoomSize) {
+        if (!roomsInProgress.add(room)) return
+        val rate = (ctx.sampleRate as Number).toInt()
+        val samples = FloatArray((room.tailSeconds * rate).toInt() * 2)
+        samples[0] = 1f
+        samples[1] = 1f
+        val reverb = Reverb(rate)
+        var done = 0
+        fun work() {
+            val count = minOf(REVERB_CHUNK, samples.size / 2 - done)
+            reverb.process(samples, done, count, 1f, room)
+            done += count
+            if (done < samples.size / 2) {
+                window.setTimeout(::work, 0)
+                return
+            }
+            // 乾いた音は別の道で足すので、応答からは抜く。
+            samples[0] -= 1f
+            samples[1] -= 1f
+            val convolver = ctx.createConvolver()
+            convolver.normalize = false
+            convolver.buffer = toAudioBuffer(ctx, samples, rate, channels = 2)
+            rooms[room] = convolver
+            connectRoom()
+        }
+        work()
+    }
+
+    /** 左右 2 チャンネルに固定した GainNode（モノラルの音は両側に同じものが入る）。 */
+    private fun gain(value: Double): dynamic {
+        val node = ctx.createGain()
+        node.channelCount = 2
+        node.channelCountMode = "explicit"
+        node.gain.value = value
+        return node
+    }
+
+    /** つまみを動かしたときに段差の雑音が出ないよう、ごく短い時間で近づける。 */
+    private fun glide(param: dynamic, value: Float) {
+        param.setTargetAtTime(value, ctx.currentTime, GLIDE_SECONDS)
+    }
+
+    /**
+     * [PlaybackEngine.limit] の形をした抑え。WaveShaper は -1..1 の入力しか
+     * 受けないので、[LIMITER_RANGE] で割ってから通す。
+     *
+     * 本家は左右の大きいほうに合わせて両方を抑えるが、これは左右別々。
+     * 違いが出るのは、片側に振った音が大きすぎて抑えられているときだけ。
+     */
+    private fun limiterCurve(): Float32Array {
+        val curve = Float32Array(LIMITER_POINTS)
+        val middle = (LIMITER_POINTS - 1) / 2
+        for (i in 0 until LIMITER_POINTS) {
+            curve[i] = PlaybackEngine.limit((i - middle).toFloat() / middle * LIMITER_RANGE)
+        }
+        return curve
+    }
+
+    private companion object {
+        const val GLIDE_SECONDS = 0.01
+        const val REVERB_CHUNK = 4096
+        const val LIMITER_RANGE = 8
+        const val LIMITER_POINTS = 8193
+    }
+}

@@ -2,7 +2,6 @@ package com.example.rhythmbox.web
 
 import com.example.rhythmbox.core.Bar
 import com.example.rhythmbox.core.Bassline
-import com.example.rhythmbox.core.BassStyle
 import com.example.rhythmbox.core.CHORD_SLOTS
 import com.example.rhythmbox.core.Chord
 import com.example.rhythmbox.core.ChordQuality
@@ -21,6 +20,7 @@ import com.example.rhythmbox.core.SongEditor
 import com.example.rhythmbox.core.STEPS_PER_BAR
 import com.example.rhythmbox.core.ToneSynth
 import com.example.rhythmbox.core.Voice
+import com.example.rhythmbox.core.Voicing
 import com.example.rhythmbox.core.chordSlotOf
 import com.example.rhythmbox.core.chordStepOf
 import kotlinx.browser.document
@@ -37,22 +37,16 @@ import kotlin.random.Random
  * 「パターン」画面（Android 版の Sequencer 画面に相当）。段階的に機能を
  * 増やしている途中で、今はドラム・コード・ベースの打ち込みグリッド、
  * 再生、ランダム生成、強弱・ミュート、パターン A〜H の切り替え、帯での
- * コード配置ができる（第 6 段）。ミキサーはまだ無い。
+ * コード配置、ミキサーが使える（第 7 段）。
  *
  * 切り替えは本家と同じく、再生中でもその場で行い、再生位置は引き継ぐ。
- * 打ち込みとコードはパターンごと、ベースの動き方とミュートは全パターン共通。
+ * 打ち込みとコードはパターンごと、ミキサーの設定は全パターン共通。
  *
  * 強弱は右クリックか長押しでマスごとに 普通→強→弱→普通 と
- * 巡回する（[Pattern.cycleLevelAt]、本家の長押しと同じ）。ドラムは
- * トリガー時に [Pattern.Level.gain] 倍の GainNode をかけるだけで済むので
- * 事前計算は不要。コード・ベースは音量が鳴る音そのものに焼き込まれて
- * いる（[PlaybackEngine.renderSingleTone] の velocity 引数）ので、強弱を
- * 変えたときも [recomputeTonalBuffers] で再計算する。
+ * 巡回する（[Pattern.cycleLevelAt]、本家の長押しと同じ）。
  *
- * ミュートは行ごとのボタンで切り替える、画面の中だけの状態（本家の
- * Song.tracks のような曲全体の設定ではない簡略版）。ミュート中の行は
- * ステップ毎のコールバックでトリガーをスキップするだけで、打ち込み自体は
- * 消さない。
+ * 音量・定位・ミュート・残響は [MixerGraph] のノードが受け持つ。ミュート中も
+ * 音は流し続けて出口で絞るので、解除したら途中からでもすぐ聞こえる（本家と同じ）。
  *
  * ランダム生成は [SongEditor.drawRhythm]（本家と同じ、曲の状態に依存しない
  * 関数）をそのまま使う。ドラムだけでなく CHD/BAS 行の打点も作られ、
@@ -61,28 +55,26 @@ import kotlin.random.Random
  * コードはパターンごとの和音が基本で、帯（8 分音符ごとの枠）に置くと、
  * そこから次に置いた枠か小節の終わりまで差し替わる。何がいつ鳴るかは
  * 本家と同じ [PlaybackPlan] に決めさせる。帯は「何の和音か」だけを決め、
- * いつ鳴るかは CHD 行の打点のまま。鳴る和音・ベーススタイル・CHD/BAS 行の
- * 打ち込み・BPM を変えたら [recomputeTonalBuffers] で音を作り直す。
+ * いつ鳴るかは CHD 行の打点のまま。
  *
- * 鑑賞モードと違って決まった長さ（1 小節）のループなので、先読みや
- * バックグラウンドでの用意は不要。ドラムの音源は声部ごとに 1 回だけ
- * ネイティブ AudioBuffer に変換して使い回す。コード・ベースは「鍵を
- * 押している長さ」だけ計算し（鑑賞モードの詰まり修正と同じ理由で、
- * ADSR のリリースの尾は計算しない。終わりは短いフェードで）、打ち込みや
- * コード選択が変わるたびに**再生中のコールバックの外**（クリックや
- * change イベントのハンドラ）で再計算しておく。ステップごとの
- * コールバックは「もう計算済みのものを鳴らす」だけに専念させてある。
+ * 決まった長さ（1 小節）のループなので、鑑賞モードのような先読みは不要。
+ * 鳴らす音（[ToneNote]）は、打ち込みや設定を変えたときに**再生中の
+ * コールバックの外**で用意しておき（[prepareNotes]）、ステップごとの
+ * コールバックは用意済みのものを鳴らすだけに専念させる。
  */
 object SequencerScreen {
     private const val LONG_PRESS_MS = 450
 
-    /** 試聴の長さ（1 拍）。長くすると計算が重くなり、再生中の音が遅れる。 */
-    private const val PREVIEW_STEPS = 4
+    /** 試聴の長さ（秒）。 */
+    private const val PREVIEW_SECONDS = 0.6
+
+    /** 試聴を予約する先（秒）。今すぐにすると、準備のあいだに頭が欠けることがある。 */
+    private const val PREVIEW_DELAY_SECONDS = 0.02
+
+    /** 停止したとき、伸びている和音とベースを消すまでの速さ（秒）。 */
+    private const val STOP_FADE_SECONDS = 0.08
 
     private val sampleRate = PlaybackEngine.DEFAULT_SAMPLE_RATE
-    private val drumClips by lazy { DrumSynth.renderAll(sampleRate, DrumKit.NORMAL) }
-    private val chordTimbre by lazy { ToneSynth.timbre(Instrument.CHORD) }
-    private val bassTimbre by lazy { ToneSynth.timbre(Instrument.BASS) }
 
     private val qualityChoices = listOf(
         ChordQuality.MAJOR to "メジャー",
@@ -108,19 +100,28 @@ object SequencerScreen {
         get() = patternChords[selected]
         set(value) { patternChords[selected] = value }
 
-    private var bassStyle = BassStyle.ROOT
     private var bpm = 120
 
     private var ctx: dynamic = null
     private var transport: dynamic = null
     private var scheduleId: dynamic = null
-    private var nativeDrumBuffers: List<dynamic>? = null
+    private var graph: MixerGraph? = null
+    private var tones: TonePlayer? = null
+
+    /** 変換済みのドラム。もう一方のキットは、選ばれてから少しずつ用意する。 */
+    private val drumKits = mutableMapOf<DrumKit, List<dynamic>>()
     private val tonal = MutableList(Song.PATTERN_COUNT) { TonalNotes(emptyMap(), emptyMap()) }
-    private val toneCache = mutableMapOf<String, dynamic>()
+
+    /** 止め合う組ごとに、最後に鳴らしたドラム。 */
+    private val ringingDrums = mutableMapOf<Voice, dynamic>()
+
+    /** 今回の再生の和音とベースが通る所。停止したらここを絞る。 */
+    private var chordOut: dynamic = null
+    private var bassOut: dynamic = null
     private var playing = false
     private var absoluteStep = 0
-    private val mutedRows = mutableSetOf<Int>()
 
+    private val rowViews = mutableMapOf<Int, Pair<HTMLElement, HTMLButtonElement>>()
     private lateinit var cells: List<List<HTMLElement>>
     private lateinit var tabs: List<HTMLButtonElement>
     private lateinit var chordSlots: List<HTMLElement>
@@ -141,12 +142,9 @@ object SequencerScreen {
             muteButton.type = "button"
             muteButton.textContent = label
             muteButton.setAttribute("aria-label", "$label をミュート")
-            muteButton.setAttribute("aria-pressed", "false")
-            muteButton.addEventListener("click", {
-                if (!mutedRows.add(row)) mutedRows.remove(row)
-                muteButton.setAttribute("aria-pressed", (row in mutedRows).toString())
-                rowDiv.classList.toggle("muted", row in mutedRows)
-            })
+            // 行の番号は、ミキサーのトラック番号と同じ並び（コードとベースはドラムの後ろ）。
+            muteButton.addEventListener("click", { MixerDialog.toggleMute(row) })
+            rowViews[row] = rowDiv to muteButton
             rowDiv.appendChild(muteButton)
 
             val rowCells = mutableListOf<HTMLElement>()
@@ -191,8 +189,6 @@ object SequencerScreen {
         chordRootSelect.setOptions(Chord.ROOT_NAMES.mapIndexed { i, n -> i.toString() to n })
         val chordQualitySelect = byId<HTMLSelectElement>("seq-chord-quality")
         chordQualitySelect.setOptions(qualityChoices.map { (q, label) -> q.name to label })
-        val bassStyleSelect = byId<HTMLSelectElement>("seq-bass-style")
-        bassStyleSelect.setOptions(BassStyle.entries.map { it.name to it.label })
 
         fun showSelectedPattern() {
             chordRootSelect.value = chord.root.toString()
@@ -218,14 +214,21 @@ object SequencerScreen {
         fun onChordChange() {
             chord = Chord(root = chordRootSelect.value.toInt(), quality = ChordQuality.valueOf(chordQualitySelect.value))
             redrawChords()
-            recomputeTonalBuffers()
+            prepareNotes()
         }
         chordRootSelect.addEventListener("change", { onChordChange() })
         chordQualitySelect.addEventListener("change", { onChordChange() })
-        bassStyleSelect.addEventListener("change", {
-            bassStyle = BassStyle.valueOf(bassStyleSelect.value)
-            recomputeAllTonalBuffers()
-        })
+        MixerDialog.init(
+            onLevels = {
+                redrawMutes()
+                graph?.apply(MixerDialog.song)
+            },
+            onSound = {
+                prepareAllNotes()
+                if (ctx != null) prepareKit(MixerDialog.song.drumKit)
+            },
+        )
+        redrawMutes()
 
         val styleSelect = byId<HTMLSelectElement>("seq-rhythm-style")
         styleSelect.setOptions(listOf("auto" to "おまかせ") + RhythmStyle.entries.map { it.name to it.label })
@@ -253,7 +256,7 @@ object SequencerScreen {
             bpm = bpmInput.value.toIntOrNull() ?: 120
             val t = transport
             if (t != null) t.bpm.value = bpm
-            recomputeAllTonalBuffers()
+            prepareAllNotes()
         })
     }
 
@@ -325,14 +328,29 @@ object SequencerScreen {
 
     private fun onChordsPlaced() {
         redrawChords()
-        recomputeTonalBuffers()
+        prepareNotes()
     }
 
     private fun previewChord(chord: Chord) {
         withAudio {
-            val notes = chord.voicing().map { tone(Instrument.CHORD, chordTimbre, it, PREVIEW_STEPS, 1f) }
-            val now = ctx.currentTime as Double
-            for (note in notes) playTone(note, now)
+            val mix = MixerDialog.song
+            val timbre = timbreOf(Instrument.CHORD)
+            // 前の和音が無いので転回形は選び直さず、低いルートだけ設定に合わせる（本家と同じ）。
+            val low = mix.chordVoicing.lowRoot && !mix.chordStyle.chipArpeggio
+            val voicing = (if (low) listOf(Voicing.lowRoot(chord)) else emptyList()) + chord.voicing()
+            val gate = (sampleRate * PREVIEW_SECONDS).toLong()
+            val player = tones!!
+            val notes = voicing.map { player.note(Instrument.CHORD, it, timbre, gate, 1f) }
+            val start = (ctx.currentTime as Double) + PREVIEW_DELAY_SECONDS
+            for (note in notes) player.play(note, start, graph!!.input(ROW_CHORD))
+        }
+    }
+
+    private fun redrawMutes() {
+        for ((row, view) in rowViews) {
+            val muted = MixerDialog.isMuted(row)
+            view.first.classList.toggle("muted", muted)
+            view.second.setAttribute("aria-pressed", muted.toString())
         }
     }
 
@@ -351,7 +369,7 @@ object SequencerScreen {
 
     private fun onPatternEdited() {
         redrawTabs()
-        recomputeTonalBuffers()
+        prepareNotes()
     }
 
     private fun redrawTabs() {
@@ -384,67 +402,88 @@ object SequencerScreen {
         return classes.toString()
     }
 
-    /** 終わり際に短いフェードをかけて再生する（ぶつ切りのクリック音を防ぐ）。 */
-    private fun playTone(buffer: dynamic, time: Double) {
-        val localCtx = ctx
-        val source = localCtx.createBufferSource()
+    /**
+     * ドラムを 1 発鳴らす。本家と同じく、打点の位置で高さをわずかに揺らし、
+     * 同じ音色の前の音は止める（ハイハットはクローズドとオープンで止め合う）。
+     */
+    private fun playDrum(buffer: dynamic, voice: Voice, step: Int, time: Double, destination: dynamic) {
+        val source = ctx.createBufferSource()
         source.buffer = buffer
-        val gain = localCtx.createGain()
-        val duration = (buffer.length as Int).toDouble() / sampleRate
-        val fadeSeconds = 0.03
-        val fadeStart = time + (duration - fadeSeconds).coerceAtLeast(0.0)
-        gain.gain.setValueAtTime(1.0, time)
-        gain.gain.setValueAtTime(1.0, fadeStart)
-        gain.gain.linearRampToValueAtTime(0.0, time + duration)
-        source.connect(gain)
-        gain.connect(localCtx.destination)
+        source.playbackRate.value = PlaybackEngine.drumRateAt(0, step, voice.ordinal)
+        val gainNode = ctx.createGain()
+        gainNode.gain.value = pattern.levelAt(voice.ordinal, step).gain
+        source.connect(gainNode)
+        gainNode.connect(destination)
+        val group = if (voice == Voice.OPEN_HAT) Voice.CLOSED_HAT else voice
+        val previous = ringingDrums[group]
+        if (previous != null) previous.stop(time)
         source.start(time)
+        ringingDrums[group] = source
     }
 
-    /** ドラムのように短い音を、強弱の倍率だけかけて再生する。 */
-    private fun playWithGain(buffer: dynamic, time: Double, gain: Float) {
-        val localCtx = ctx
-        val source = localCtx.createBufferSource()
-        source.buffer = buffer
-        val gainNode = localCtx.createGain()
-        gainNode.gain.setValueAtTime(gain, time)
-        source.connect(gainNode)
-        gainNode.connect(localCtx.destination)
-        source.start(time)
+    /**
+     * [kit] を 1 音色ずつ用意する。再生中にキットを替えても音が途切れないよう
+     * 小分けにして、揃うまでは今までのキットで鳴らし続ける。
+     */
+    private fun prepareKit(kit: DrumKit) {
+        if (kit in drumKits) return
+        val buffers = mutableListOf<dynamic>()
+        fun next() {
+            buffers.add(drumBuffer(kit, Voice.entries[buffers.size]))
+            if (buffers.size < Voice.entries.size) window.setTimeout(::next, 0) else drumKits[kit] = buffers
+        }
+        next()
     }
+
+    private fun drumBuffer(kit: DrumKit, voice: Voice): dynamic =
+        toAudioBuffer(ctx, DrumSynth.render(voice, sampleRate, kit), sampleRate, channels = 1)
 
     /** 1 パターンぶんの、ステップごとに鳴らすコードとベースの音。 */
-    private class TonalNotes(val chord: Map<Int, List<dynamic>>, val bass: Map<Int, dynamic>)
+    private class TonalNotes(val chord: Map<Int, List<ToneNote>>, val bass: Map<Int, ToneNote>)
 
-    /**
-     * 選んでいるパターンの CHD/BAS の音を作り直す。同じ音は [toneCache] から
-     * 使い回すので、実際に計算するのは変わった音だけ。ctx が無い
-     * （まだ一度も再生していない）間は何もしない。
-     */
-    private fun recomputeTonalBuffers() {
-        if (ctx != null) tonal[selected] = renderTonal(selected)
+    /** 選んでいるパターンの CHD/BAS を用意し直す。まだ音を出せない間は何もしない。 */
+    private fun prepareNotes() {
+        if (ctx != null) tonal[selected] = notesOf(selected)
     }
 
     /**
-     * 全パターンぶんを作り直す（再生開始時と、全パターンに効く設定の変更時）。
+     * 全パターンぶんを用意し直す（再生開始時と、全パターンに効く設定の変更時）。
      * 先に用意しておくことで、再生中の A〜H 切り替えでは計算が走らない。
      */
-    private fun recomputeAllTonalBuffers() {
+    private fun prepareAllNotes() {
         if (ctx == null) return
-        toneCache.clear()
-        for (index in patterns.indices) tonal[index] = renderTonal(index)
+        for (index in patterns.indices) tonal[index] = notesOf(index)
     }
 
-    private fun renderTonal(index: Int): TonalNotes {
+    /** 「伸び」を反映した音色。 */
+    private fun timbreOf(instrument: Instrument): ToneSynth.Timbre {
+        val mix = MixerDialog.song
+        return with(ToneSynth) { timbre(instrument, set = mix.soundSet).withHold(mix.track(instrument.trackIndex).hold) }
+    }
+
+    /** 何を鳴らすかは [PlaybackEngine] の fireStep と同じ決め方。 */
+    private fun notesOf(index: Int): TonalNotes {
+        val mix = MixerDialog.song
+        val player = tones!!
         val pattern = patterns[index]
         val plan = planOf(index)
-        val chordNotes = mutableMapOf<Int, List<dynamic>>()
-        val bassNotes = mutableMapOf<Int, dynamic>()
+        val chordTimbre = timbreOf(Instrument.CHORD)
+        val bassTimbre = timbreOf(Instrument.BASS)
+        val chordNotes = mutableMapOf<Int, List<ToneNote>>()
+        val bassNotes = mutableMapOf<Int, ToneNote>()
         for (step in 0 until STEPS_PER_BAR) {
             if (pattern.isOn(ROW_CHORD, step)) {
-                val steps = pattern.nextHit(ROW_CHORD, step) - step
+                val gate = PlaybackEngine.holdFrames(
+                    pattern.nextHit(ROW_CHORD, step) - step, chordTimbre.maxGateSteps, bpm, sampleRate,
+                )
                 val velocity = pattern.levelAt(ROW_CHORD, step).gain
-                chordNotes[step] = plan.chordAt(0, step).voicing().map { tone(Instrument.CHORD, chordTimbre, it, steps, velocity) }
+                val voicing = voicingAt(plan, step)
+                chordNotes[step] = if (mix.chordStyle.chipArpeggio) {
+                    listOf(player.arpeggio(voicing, mix.arpeggioSpeed.ticks, chordTimbre, gate, velocity))
+                } else {
+                    mix.chordStyle.notesAt(voicing, pattern.hitIndex(ROW_CHORD, step))
+                        .map { player.note(Instrument.CHORD, it, chordTimbre, gate, velocity) }
+                }
             }
             if (pattern.isOn(ROW_BASS, step)) {
                 val nextHit = pattern.nextHit(ROW_BASS, step)
@@ -453,25 +492,33 @@ object SequencerScreen {
                     next = plan.nextChordAt(0, step),
                     hitIndex = pattern.hitIndex(ROW_BASS, step),
                     last = nextHit >= plan.nextChangeStepAt(0, step),
-                    style = bassStyle,
+                    style = mix.bassStyle,
                 )
-                bassNotes[step] = tone(Instrument.BASS, bassTimbre, midi, nextHit - step, pattern.levelAt(ROW_BASS, step).gain)
+                val gate = PlaybackEngine.holdFrames(nextHit - step, bassTimbre.maxGateSteps, bpm, sampleRate)
+                bassNotes[step] =
+                    player.note(Instrument.BASS, midi, bassTimbre, gate, pattern.levelAt(ROW_BASS, step).gain)
             }
         }
         return TonalNotes(chordNotes, bassNotes)
     }
 
-    private fun tone(instrument: Instrument, timbre: ToneSynth.Timbre, midi: Int, steps: Int, velocity: Float): dynamic {
-        val gate = PlaybackEngine.holdFrames(steps, timbre.maxGateSteps, bpm, sampleRate)
-        return toneCache.getOrPut("$instrument/$midi/$gate/$velocity") {
-            toAudioBuffer(ctx, PlaybackEngine.renderSingleTone(instrument, midi, gate, 0, sampleRate, timbre, velocity), sampleRate, channels = 2)
-        }
+    /** 「積み方」を反映した和音の音。高速アルペジオには低いルートを足さない（本家と同じ）。 */
+    private fun voicingAt(plan: PlaybackPlan, step: Int): List<Int> {
+        val mix = MixerDialog.song
+        val chord = plan.chordAt(0, step)
+        val notes = if (mix.chordVoicing.smooth) plan.voicingAt(0, step) else chord.voicing()
+        if (!mix.chordVoicing.lowRoot || mix.chordStyle.chipArpeggio) return notes
+        return listOf(Voicing.lowRoot(chord)) + notes
     }
 
     /** 音を出せる状態にしてから [block] を呼ぶ（ブラウザは操作を受けるまで音を出せない）。 */
     private fun withAudio(block: () -> Unit) {
         Tone.start().then({
-            ctx = Tone.getContext().rawContext
+            if (ctx == null) {
+                ctx = Tone.getContext().rawContext
+                tones = TonePlayer(ctx, sampleRate)
+                graph = MixerGraph(ctx).also { it.apply(MixerDialog.song) }
+            }
             block()
         })
     }
@@ -481,27 +528,31 @@ object SequencerScreen {
         withAudio {
             val t = Tone.getTransport()
             transport = t
-            val cached = nativeDrumBuffers
-            val natives = cached ?: drumClips.map { toAudioBuffer(ctx, it, sampleRate, channels = 1) }.also { nativeDrumBuffers = it }
-            recomputeAllTonalBuffers()
+            var kit = MixerDialog.song.drumKit
+            if (kit !in drumKits) drumKits[kit] = Voice.entries.map { drumBuffer(kit, it) }
+            prepareAllNotes()
+            val mixer = graph!!
+            val player = tones!!
+            chordOut = ctx.createGain()
+            chordOut.connect(mixer.input(ROW_CHORD))
+            bassOut = ctx.createGain()
+            bassOut.connect(mixer.input(ROW_BASS))
             t.bpm.value = bpm
             absoluteStep = 0
 
             scheduleId = t.scheduleRepeat({ time: Double ->
                 val step = absoluteStep % STEPS_PER_BAR
-                // パターンは毎ステップ最新の状態を読む。ドラムは先読みも事前変換も
-                // 不要（固定長ループならではの単純さ）。コード・ベースはここでは
-                // 何も計算せず、クリック時に用意済みのバッファを鳴らすだけ。
+                // パターンは毎ステップ最新の状態を読む。ここでは何も計算せず、
+                // 用意済みのものを鳴らすだけ。
+                if (MixerDialog.song.drumKit in drumKits) kit = MixerDialog.song.drumKit
+                val drums = drumKits.getValue(kit)
                 for (voice in Voice.entries) {
-                    if (pattern.isOn(voice.ordinal, step) && voice.ordinal !in mutedRows) {
-                        playWithGain(natives[voice.ordinal], time, pattern.levelAt(voice.ordinal, step).gain)
+                    if (pattern.isOn(voice.ordinal, step)) {
+                        playDrum(drums[voice.ordinal], voice, step, time, mixer.input(voice.ordinal))
                     }
                 }
-                if (ROW_CHORD !in mutedRows) tonal[selected].chord[step]?.forEach { playTone(it, time) }
-                if (ROW_BASS !in mutedRows) {
-                    val bassBuffer = tonal[selected].bass[step]
-                    if (bassBuffer != null) playTone(bassBuffer, time)
-                }
+                tonal[selected].chord[step]?.forEach { player.play(it, time, chordOut) }
+                tonal[selected].bass[step]?.let { player.play(it, time, bassOut) }
                 highlightStep(step)
                 absoluteStep++
                 Unit
@@ -526,6 +577,7 @@ object SequencerScreen {
             val id = scheduleId
             if (id != null) t.clear(id)
             t.stop()
+            for (out in listOf(chordOut, bassOut)) out.gain.setTargetAtTime(0.0, ctx.currentTime, STOP_FADE_SECONDS)
         }
         for (row in cells) {
             for (cell in row) cell.classList.remove("playing")

@@ -57,6 +57,7 @@
     <div class="button-row">
       <button id="seq-toggle" class="primary" type="button">再生</button>
       <button id="seq-randomize" class="secondary" type="button">ランダム</button>
+      <button id="seq-mixer" class="secondary" type="button">ミキサー</button>
     </div>
     <div class="seq-grid">
       <div id="seq-chords" class="seq-row"><span class="seq-band-label">コード</span></div>
@@ -66,14 +67,14 @@
       <label>テンポ<input id="seq-bpm" type="number" min="40" max="240" value="120" /></label>
       <label>基本のコード（ルート）<select id="seq-chord-root"></select></label>
       <label>基本のコード（種類）<select id="seq-chord-quality"></select></label>
-      <label>ベースの動き<select id="seq-bass-style"></select></label>
       <label>ランダムのスタイル<select id="seq-rhythm-style"></select></label>
     </div>
     <p class="hint">
       マスをタップでオン・オフ、長押し（パソコンは右クリック）で強さ（普通→強→弱→普通）が
       変わります。行の名前をタップするとミュートできます。A〜H は再生中でも切り替えられます。
       「コード」の帯をタップすると、その位置から和音を変えられます（長押しか右クリックで
-      外す）。和音が鳴るのは CHD の行を打った所です。
+      外す）。和音が鳴るのは CHD の行を打った所です。音量や音色、ベースの動きは
+      「ミキサー」で変えられます。
     </p>
     <dialog id="chord-dialog" class="chord-dialog" aria-labelledby="chord-title">
       <div class="chord-body">
@@ -90,6 +91,37 @@
           <button id="chord-ok" class="primary" type="button">決定</button>
           <button id="chord-remove" class="secondary" type="button">外す</button>
           <button id="chord-cancel" class="secondary" type="button">キャンセル</button>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="mixer-dialog" class="chord-dialog" aria-labelledby="mixer-title">
+      <div class="chord-body">
+        <div class="mix-header">
+          <h3 id="mixer-title">ミキサー</h3>
+          <button id="mix-close" class="secondary" type="button">閉じる</button>
+        </div>
+        <p class="chord-heading">音の作り方</p>
+        <div class="mix-fields">
+          <label class="mix-field">音源<select id="mix-sound-set"></select></label>
+          <label class="mix-field">ドラム<select id="mix-drum-kit"></select></label>
+          <label class="mix-field">残響<input id="mix-reverb" type="range" min="0" max="100" /><output id="mix-reverb-label"></output></label>
+          <label id="mix-room-field" class="mix-field">広さ<select id="mix-room"></select></label>
+        </div>
+        <p class="chord-heading">トラック（名前でミュート・音量・定位）</p>
+        <div id="mix-tracks"></div>
+        <div id="mix-chord" class="mix-fields mix-sub">
+          <label class="mix-field">伸び<input id="mix-chord-hold" type="range" min="0" max="100" /><output id="mix-chord-hold-label"></output></label>
+          <label class="mix-field">弾き方<select id="mix-chord-style"></select></label>
+          <label id="mix-arp-field" class="mix-field">速さ<select id="mix-arp-speed"></select></label>
+          <label class="mix-field">積み方<select id="mix-voicing"></select></label>
+        </div>
+        <div id="mix-bass" class="mix-fields mix-sub">
+          <label class="mix-field">伸び<input id="mix-bass-hold" type="range" min="0" max="100" /><output id="mix-bass-hold-label"></output></label>
+          <label class="mix-field">動き<select id="seq-bass-style"></select></label>
+        </div>
+        <div class="button-row">
+          <button id="mix-unmute" class="secondary" type="button">全ミュート解除</button>
+          <button id="mix-centre" class="secondary" type="button">全定位を中央に</button>
         </div>
       </div>
     </dialog>
