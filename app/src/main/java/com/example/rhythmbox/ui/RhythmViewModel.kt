@@ -8,7 +8,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.rhythmbox.AppContainer
 import com.example.rhythmbox.core.Appreciation
 import com.example.rhythmbox.core.ArpeggioSpeed
-import com.example.rhythmbox.core.ArrangementStep
 import com.example.rhythmbox.core.BassStyle
 import com.example.rhythmbox.core.CHANNELS
 import com.example.rhythmbox.core.Chord
@@ -25,6 +24,7 @@ import com.example.rhythmbox.core.DrumKit
 import com.example.rhythmbox.core.EngineConfig
 import com.example.rhythmbox.core.GameScene
 import com.example.rhythmbox.core.Genre
+import com.example.rhythmbox.core.GenreOptions
 import com.example.rhythmbox.core.Instrument
 import com.example.rhythmbox.core.MelodyDensity
 import com.example.rhythmbox.core.MelodyGenerator
@@ -37,7 +37,6 @@ import com.example.rhythmbox.core.PadRecorder
 import com.example.rhythmbox.core.Pattern
 import com.example.rhythmbox.core.RoomSize
 import com.example.rhythmbox.core.Voice
-import com.example.rhythmbox.core.PatternGenerator
 import com.example.rhythmbox.core.PlaybackPlan
 import com.example.rhythmbox.core.ROW_BASS
 import com.example.rhythmbox.core.ROW_CHORD
@@ -71,16 +70,6 @@ import kotlin.random.Random
  * A→B→C… と 1 小節ずつ繋げたループ、[SONG] は曲構成の通し再生。
  */
 enum class PlayMode { PATTERN, CHAIN, SONG }
-
-/** ジャンルを当てはめるときに、どこまで書き換えるか。 */
-data class GenreOptions(
-    val tempo: Boolean = true,
-    val chords: Boolean = true,
-    val rhythm: Boolean = true,
-    val melody: Boolean = false,
-    /** 音色。チップ音源のジャンルでだけ意味がある。 */
-    val sound: Boolean = true,
-)
 
 /** 音声ファイルに書き出す範囲。 */
 enum class ExportScope(val label: String) {
@@ -1394,74 +1383,13 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
         syncEngine()
     }
 
-    /**
-     * 当てはめる中身。場面を持つジャンルは、選ばれていなければ 1 つ引く。
-     * 「おまかせ」でゲーム音楽が出たときも、どれかの場面にはなる。
-     */
-
-    /**
-     * ジャンルのプリセットを当てはめる。
-     * テンポ・コード進行・リズム・旋律をまとめて設定するので、
-     * ドラムの型だけを変えるより「そのジャンルらしく」なる。
-     */
+    /** 開いているパターンと曲構成に、ジャンルの中身を当てはめる（[SongEditor.withGenre]）。 */
     fun applyGenre(genre: Genre, scene: GameScene?, options: GenreOptions) {
-        val state = _uiState.value
-        val index = state.selectedPattern
+        val index = _uiState.value.selectedPattern
         val recipe = SongEditor.recipeFor(genre, scene, Random)
-        // 進行の型が音階を決めているなら、そちらに合わせて解決する。
-        // 主音は曲のまま残すので、同じ音を中心にしたまま雰囲気だけが変わる。
-        val progression = recipe.pickProgression(Random)
-        val key = progression.keyFor(detectedKey())
+        val key = detectedKey()
         snapshotForUndo()
-        repository.updateCurrentSong { song ->
-            var next = song
-            if (options.tempo) {
-                next = next.copy(bpm = recipe.pickBpm(Random))
-            }
-            if (options.sound) {
-                next = SongEditor.withChipSound(next, recipe)
-            }
-            if (options.chords) {
-                // 使った音階を曲の調として残す。残さないとコードから推定し直され、
-                // 次に旋律を作るときに違う音階で書かれてしまう。
-                next = next.copy(key = key)
-                // 曲構成がまだ無いときは、進行の長さぶんの構成を作ってから埋める。
-                val arrangement = next.arrangement.ifEmpty {
-                    listOf(ArrangementStep(index, progression.degrees.size.coerceAtMost(8)))
-                }
-                val bars = arrangement.sumOf { it.repeat }
-                val chords = progression.fill(key, bars)
-                var barIndex = 0
-                next = next.copy(
-                    arrangement = arrangement.map { step ->
-                        step.copy(chords = List(step.repeat) { chords.getOrElse(barIndex++) { Chord() } })
-                    },
-                )
-                // パターン単体で鳴らしたときも進行の頭の響きになるように合わせる。
-                chords.firstOrNull()?.let { next = next.withPatternChord(index, it) }
-            }
-            if (options.rhythm) {
-                val generated = PatternGenerator.generate(
-                    style = recipe.pickRhythm(Random),
-                    random = Random,
-                    name = next.pattern(index).name,
-                )
-                next = next.withPattern(
-                    index,
-                    SongEditor.withGrooveEverywhere(next.pattern(index), generated),
-                )
-            }
-            if (options.melody) {
-                val lead = MelodyGenerator.generate(
-                    chord = next.patternChord(index),
-                    key = key,
-                    random = Random,
-                    density = recipe.melodyDensity,
-                )
-                next = next.withPattern(index, next.pattern(index).withLeads(listOf(lead)))
-            }
-            next
-        }
+        repository.updateCurrentSong { SongEditor.withGenre(it, index, recipe, options, key, Random) }
     }
 
     // --- 音量・テンポ -------------------------------------------------------

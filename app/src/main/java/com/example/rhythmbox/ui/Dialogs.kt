@@ -62,6 +62,7 @@ import com.example.rhythmbox.core.ChordVoicing
 import com.example.rhythmbox.core.DrumKit
 import com.example.rhythmbox.core.GameScene
 import com.example.rhythmbox.core.Genre
+import com.example.rhythmbox.core.GenreOptions
 import com.example.rhythmbox.core.Instrument
 import com.example.rhythmbox.core.Pattern
 import com.example.rhythmbox.core.MusicKey

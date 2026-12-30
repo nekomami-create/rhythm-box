@@ -1,6 +1,7 @@
 package com.example.rhythmbox.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -282,5 +283,72 @@ class SongEditorTest {
     @Test
     fun `a genre without scenes uses its own contents`() {
         assertEquals(Genre.ROCK.recipe(), SongEditor.recipeFor(Genre.ROCK, null, Random(6)))
+    }
+
+    // --- ジャンルを当てはめる ---
+
+    private fun only(
+        tempo: Boolean = false, chords: Boolean = false, rhythm: Boolean = false, melody: Boolean = false, sound: Boolean = false,
+    ) = GenreOptions(tempo, chords, rhythm, melody, sound)
+
+    private val genreSong = Song.newSong("g", "g", 1L).let { song ->
+        song.withPattern(0, song.pattern(0).withBarCount(4).withChordAt(1, 0, Chord(6)))
+            .copy(arrangement = listOf(ArrangementStep(0, 4), ArrangementStep(1, 4)))
+    }
+
+    @Test
+    fun `a genre rewrites only what was asked for`() {
+        for (genre in Genre.entries) for (seed in 0..4) {
+            fun apply(options: GenreOptions) = Random(seed).let { random ->
+                SongEditor.withGenre(genreSong, 0, SongEditor.recipeFor(genre, null, random), options, MusicKey(2), random)
+            }
+            assertEquals(genreSong, apply(only()))
+            val tempo = apply(only(tempo = true))
+            assertEquals(genreSong, tempo.copy(bpm = genreSong.bpm))
+            val rhythm = apply(only(rhythm = true))
+            assertEquals(genreSong, rhythm.withPattern(0, genreSong.pattern(0)))
+            assertEquals(genreSong.pattern(0).chords, rhythm.pattern(0).chords)
+            assertTrue((0 until 4).all { rhythm.pattern(0).at(it).rowAt(0) == rhythm.pattern(0).at(0).rowAt(0) })
+            val melody = apply(only(melody = true))
+            assertEquals(genreSong, melody.withPattern(0, genreSong.pattern(0)))
+            assertEquals(4, melody.pattern(0).leadBars.size)
+            val sound = apply(only(sound = true))
+            assertEquals(genreSong, sound.copy(soundSet = genreSong.soundSet, drumKit = genreSong.drumKit, leadVoice = genreSong.leadVoice))
+        }
+    }
+
+    @Test
+    fun `the progression of a genre is what the whole song plays`() {
+        for (genre in Genre.entries) for (seed in 0..9) {
+            val random = Random(seed)
+            val recipe = SongEditor.recipeFor(genre, null, random)
+            val song = SongEditor.withGenre(genreSong, 0, recipe, only(chords = true), MusicKey(2), random)
+            val plan = PlaybackPlan.arrangement(song)
+            val heard = List(plan.barCount) { plan.chordAt(it) }
+            assertTrue("$genre", recipe.progressions.any { it.fill(it.keyFor(MusicKey(2)), 8) == heard })
+            assertEquals(2, song.key!!.tonic)
+            assertFalse(song.pattern(0).hasChords)
+        }
+    }
+
+    @Test
+    fun `a genre makes an arrangement when there is none`() {
+        val song = SongEditor.withGenre(
+            genreSong.copy(arrangement = emptyList()), 2, Genre.JPOP.recipe(), GenreOptions(), MusicKey(0), Random(1),
+        )
+        assertEquals(listOf(2), song.arrangement.map { it.patternIndex })
+        assertTrue(song.totalBars() in 1..8)
+        assertEquals(song.arrangement[0].chords[0], song.patternChord(2))
+    }
+
+    @Test
+    fun `a melody without the progression keeps to the song's own key`() {
+        val major = setOf(0, 2, 4, 5, 7, 9, 11)
+        val plain = Song.newSong("g", "g", 1L).copy(arrangement = listOf(ArrangementStep(0, 4, List(4) { Chord(0) })))
+        for (seed in 0..19) {
+            val song = SongEditor.withGenre(plain, 0, Genre.HARD_ROCK.recipe(), only(melody = true), MusicKey(0, Scale.MAJOR), Random(seed))
+            val notes = song.pattern(0).leadBars.flatten().filter { Pattern.isNote(it) }
+            assertTrue("$notes", notes.isNotEmpty() && notes.all { it.mod(12) in major })
+        }
     }
 }

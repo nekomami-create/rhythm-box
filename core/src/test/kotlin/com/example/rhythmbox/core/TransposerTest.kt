@@ -89,4 +89,29 @@ class TransposerTest {
         assertEquals(Pattern.TIE, moved.pattern(0).leadAt(0, 1))
         assertEquals(2, moved.pattern(0).tieRun(0, 0))
     }
+
+    @Test
+    fun `chords placed inside a pattern and on the pads move too`() {
+        val pattern = Pattern.empty("A").withBarCount(2)
+            .withChordAt(0, 8, Chord(9, ChordQuality.MINOR)).withChordAt(1, 0, Chord(5, bass = 9))
+        val song = Song("s", "test").withPattern(0, pattern).copy(chordPads = listOf(Chord(11, ChordQuality.SEVENTH)))
+        val moved = Transposer.transpose(song, 3)
+
+        val plan = PlaybackPlan.single(moved, 0)
+        assertEquals(Chord(0, ChordQuality.MINOR), plan.chordAt(0, 8))
+        assertEquals(Chord(8, bass = 0), plan.chordAt(1, 0))
+        assertEquals(listOf(Chord(2, ChordQuality.SEVENTH)), moved.chordPads)
+        assertEquals(song, Transposer.transpose(moved, -3))
+    }
+
+    @Test
+    fun `a melody too wide to fold as a whole still stays in range`() {
+        val song = songWithLead(62, 74, 81)
+        for (shift in -Transposer.MAX_SHIFT..Transposer.MAX_SHIFT) {
+            val notes = Transposer.transpose(song, shift).pattern(0).leadBars.flatten().filter { Pattern.isNote(it) }
+            assertTrue("$shift: $notes", notes.all { it in 60..84 })
+            // 高さの名前（C や D）は、折り返しても指定どおり動いている。
+            assertEquals(listOf(62, 74, 81).map { (it + shift).mod(12) }, notes.map { it.mod(12) })
+        }
+    }
 }

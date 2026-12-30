@@ -2,6 +2,17 @@ package com.example.rhythmbox.core
 
 import kotlin.random.Random
 
+/** ジャンルを当てはめるときに、どこまで書き換えるか（[SongEditor.withGenre]）。 */
+data class GenreOptions(
+    val tempo: Boolean = true,
+    val chords: Boolean = true,
+    val rhythm: Boolean = true,
+    /** 書いたメロディが不意に消えないよう、既定では触らない。 */
+    val melody: Boolean = false,
+    /** 音色。チップ音源のジャンルでだけ意味がある。 */
+    val sound: Boolean = true,
+)
+
 /**
  * 曲を書き換える操作のうち、画面の状態に依存しないもの。
  *
@@ -200,6 +211,65 @@ object SongEditor {
                 leadVoice = recipe.leadVoice,
             )
         }
+
+    /**
+     * [patternIndex] を開いている曲に、ジャンルの中身を当てはめる。
+     *
+     * テンポ・コード進行・リズム・旋律をまとめて決めるので、ドラムの型だけを
+     * 変えるより「そのジャンルらしく」なる。どれを書き換えるかは [options]。
+     * コード進行は曲構成に敷き、リズムと旋律は [patternIndex] にだけ書く。
+     */
+    fun withGenre(
+        song: Song,
+        patternIndex: Int,
+        recipe: GenreRecipe,
+        options: GenreOptions,
+        key: MusicKey,
+        random: Random,
+    ): Song {
+        var next = song
+        if (options.tempo) next = next.copy(bpm = recipe.pickBpm(random))
+        if (options.sound) next = withChipSound(next, recipe)
+        var melodyKey = key
+        if (options.chords) {
+            // 進行の型が音階を決めているなら、そちらに合わせて解決する。
+            // 主音は曲のまま残すので、同じ音を中心にしたまま雰囲気だけが変わる。
+            val progression = recipe.pickProgression(random)
+            melodyKey = progression.keyFor(key)
+            // 曲構成がまだ無いときは、進行の長さぶんの構成を作ってから埋める。
+            val arrangement = next.arrangement.ifEmpty {
+                listOf(ArrangementStep(patternIndex, progression.degrees.size.coerceAtMost(8)))
+            }
+            val chords = progression.fill(melodyKey, arrangement.sumOf { it.repeat })
+            // 使った音階を曲の調として残す。残さないとコードから推定し直され、
+            // 次に旋律を作るときに違う音階で書かれてしまう。
+            next = withChordsPerBar(next.copy(key = melodyKey, arrangement = arrangement), chords)
+            // 前に置いたコードは曲構成より優先して鳴る。残すと、当てはめた進行が聞こえない。
+            for (index in arrangement.map { it.patternIndex }.distinct() + patternIndex) {
+                next = next.withPattern(index, next.pattern(index).withoutChords())
+            }
+            // 曲構成に無いパターンを単体で鳴らしたときも、進行の頭の響きになるように。
+            chords.firstOrNull()?.let { next = next.withPatternChord(patternIndex, it) }
+        }
+        if (options.rhythm) {
+            val current = next.pattern(patternIndex)
+            val groove = PatternGenerator.generate(recipe.pickRhythm(random), random, current.name)
+            next = next.withPattern(patternIndex, withGrooveEverywhere(current, groove))
+        }
+        if (options.melody) {
+            // 小節ごとに、そこで実際に鳴る和音へ合わせる。
+            val plan = PlaybackPlan.single(next, patternIndex)
+            val leads = MelodyGenerator.generateBars(
+                chords = List(plan.barCount) { plan.chordAt(it) },
+                key = melodyKey,
+                random = random,
+                density = recipe.melodyDensity,
+            )
+            // 前の旋律に付けた強弱が新しい音に残らないよう、消してから書く。
+            next = next.withPattern(patternIndex, next.pattern(patternIndex).withLeads(emptyList()).withLeads(leads))
+        }
+        return next
+    }
 
     /**
      * 当てはめる中身。場面を持つジャンルは、選ばれていなければ 1 つ引く。
