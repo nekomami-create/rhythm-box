@@ -1,14 +1,11 @@
 package com.example.rhythmbox.web
 
-import com.example.rhythmbox.core.Chord
 import com.example.rhythmbox.core.DrumKit
 import com.example.rhythmbox.core.DrumSynth
 import com.example.rhythmbox.core.Genre
-import com.example.rhythmbox.core.MusicKey
 import com.example.rhythmbox.core.Pattern
 import com.example.rhythmbox.core.PlaybackEngine
 import com.example.rhythmbox.core.STEPS_PER_BAR
-import com.example.rhythmbox.core.Scale
 import kotlinx.browser.document
 import kotlinx.browser.window
 import org.w3c.dom.CanvasRenderingContext2D
@@ -24,7 +21,7 @@ import org.w3c.dom.HTMLSelectElement
  * （[LiveAppreciation] が [com.example.rhythmbox.core.Appreciation.Stream] を
  * 伸ばし続けながら、Tone.js の Transport で正確なタイミングで鳴らす）。
  * 曲という単位が無いので、MP3 書き出しはこの画面には無い
- * （曲構成の画面にはある）。
+ * （曲構成の画面にはある）。選べるのはジャンルだけ（本家と同じ）。
  */
 object AppreciationScreen {
     private val sampleRate = PlaybackEngine.DEFAULT_SAMPLE_RATE
@@ -38,19 +35,6 @@ object AppreciationScreen {
         val genreSelect = byId<HTMLSelectElement>("appr-genre")
         genreSelect.setOptions(listOf("auto" to "おまかせ") + Genre.entries.map { it.name to it.label })
 
-        val rootSelect = byId<HTMLSelectElement>("appr-key-root")
-        rootSelect.setOptions(listOf("auto" to "おまかせ") + Chord.ROOT_NAMES.mapIndexed { i, n -> i.toString() to n })
-
-        val scaleSelect = byId<HTMLSelectElement>("appr-key-scale")
-        scaleSelect.setOptions(
-            listOf(
-                "major" to "メジャー",
-                "minor" to "マイナー",
-                "dorian" to "ドリアン",
-                "mixolydian" to "ミクソリディアン",
-            ),
-        )
-
         val button = byId<HTMLButtonElement>("appr-generate")
         val status = byId<HTMLElement>("appr-status")
         val result = byId<HTMLElement>("appr-result")
@@ -61,19 +45,21 @@ object AppreciationScreen {
         button.onclick = {
             val current = engine
             if (current == null) {
+                // 時計（Transport）は 1 つなので、曲と同時には鳴らせない（本家と同じ）。
+                SequencerScreen.stop()
                 button.disabled = true
                 status.textContent = "準備しています…"
                 window.setTimeout({
                     try {
                         val genre = genreSelect.value.takeUnless { it == "auto" }?.let { Genre.valueOf(it) }
-                        val key = if (rootSelect.value == "auto") {
-                            null
-                        } else {
-                            MusicKey(rootSelect.value.toInt(), scaleOf(scaleSelect.value))
-                        }
-                        val live = LiveAppreciation(genre, key, drumSamples, chipDrumSamples, sampleRate)
+                        // 調は本家と同じく選ばせない。場面ごとに移り変わる。
+                        val live = LiveAppreciation(genre, null, drumSamples, chipDrumSamples, sampleRate)
                         engine = live
-                        live.start {
+                        live.start start@{
+                            if (engine !== live) {
+                                live.stop()
+                                return@start
+                            }
                             status.textContent = "再生中。止めるまで終わりなく続きます。"
                             result.classList.remove("hidden")
                             button.textContent = "停止"
@@ -87,21 +73,21 @@ object AppreciationScreen {
                     }
                 }, 10)
             } else {
-                current.stop()
-                engine = null
-                stopVisualizer()
-                status.textContent = "停止しました。"
-                result.classList.add("hidden")
-                button.textContent = "開始"
+                stop()
             }
         }
     }
 
-    private fun scaleOf(value: String): Scale = when (value) {
-        "minor" -> Scale.NATURAL_MINOR
-        "dorian" -> Scale.DORIAN
-        "mixolydian" -> Scale.MIXOLYDIAN
-        else -> Scale.MAJOR
+    fun stop() {
+        val current = engine ?: return
+        current.stop()
+        engine = null
+        stopVisualizer()
+        byId<HTMLElement>("appr-status").textContent = "停止しました。"
+        byId<HTMLElement>("appr-result").classList.add("hidden")
+        val button = byId<HTMLButtonElement>("appr-generate")
+        button.textContent = "開始"
+        button.disabled = false
     }
 
     // --- ビジュアライザ（LeadTrailVisualizer の簡易版） ---------------------

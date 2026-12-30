@@ -50,8 +50,6 @@ object SongStore {
     /** まだ書いていない曲。 */
     private val unsaved = mutableSetOf<String>()
 
-    /** すべてブラウザに書けているか。 */
-    val saved: Boolean get() = unsaved.isEmpty()
     private var timer: Int? = null
 
     fun load() {

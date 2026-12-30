@@ -25,10 +25,12 @@ object SongsDialog {
     fun init() {
         dialog = byId("songs-dialog")
         nameInput = byId("song-name")
-        byId<HTMLButtonElement>("seq-song").onclick = {
-            message("")
-            render()
-            dialog.asDynamic().showModal()
+        for (button in all("song-name")) {
+            button.onclick = {
+                message("")
+                render()
+                dialog.asDynamic().showModal()
+            }
         }
         byId<HTMLButtonElement>("songs-close").onclick = { dialog.asDynamic().close() }
         // 中身は子要素が覆っているので、dialog 自身へのクリックは枠の外（背景）だけ。
@@ -77,23 +79,29 @@ object SongsDialog {
 
         SongStore.onStatus = { status ->
             val failed = status == SongStore.Status.FAILED
-            val label = byId<HTMLElement>("seq-save-status")
-            label.textContent = if (failed) "保存できません" else "保存済み"
-            label.classList.toggle("error", failed)
-            label.title = if (failed) "ブラウザの保存容量がいっぱいか、保存が禁止されています。" else ""
+            for (label in all("save-status")) {
+                label.textContent = if (failed) "保存できません" else "保存済み"
+                label.classList.toggle("error", failed)
+                label.title = if (failed) "ブラウザの保存容量がいっぱいか、保存が禁止されています。" else ""
+            }
         }
         if (SongStore.unreadable > 0) {
-            val label = byId<HTMLElement>("seq-save-status")
-            label.textContent = "読めない曲が ${SongStore.unreadable} 件"
-            label.classList.add("error")
+            for (label in all("save-status")) {
+                label.textContent = "読めない曲が ${SongStore.unreadable} 件"
+                label.classList.add("error")
+            }
         }
         showName()
     }
 
-    /** パターン画面の上に、開いている曲の名前を出す。 */
+    /** 画面の上に、開いている曲の名前を出す。 */
     fun showName() {
-        byId<HTMLElement>("seq-song").textContent = SongStore.song.name
+        for (button in all("song-name")) button.textContent = SongStore.song.name
     }
+
+    /** 曲名と保存の知らせは、曲を編集する画面のどれにもある。 */
+    private fun all(className: String): List<HTMLElement> =
+        document.querySelectorAll(".$className").let { found -> List(found.length) { found.item(it) as HTMLElement } }
 
     private fun importSong(text: String) {
         val library = SongStore.read(text)

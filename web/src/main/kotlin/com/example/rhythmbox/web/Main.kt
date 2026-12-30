@@ -18,8 +18,9 @@ fun main() {
 
         AppreciationScreen.init()
         SongStore.load()
-        SongScreen.init()
         ChordPicker.init()
+        PatternPicker.init()
+        SongScreen.init()
         SequencerScreen.init()
         SongsDialog.init()
         HelpContent.render()

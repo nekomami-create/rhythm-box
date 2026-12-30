@@ -2,21 +2,17 @@ package com.example.rhythmbox.web
 
 import com.example.rhythmbox.core.Chord
 import com.example.rhythmbox.core.ChordPads
-import com.example.rhythmbox.core.ChordSuggester
 import com.example.rhythmbox.core.Instrument
 import com.example.rhythmbox.core.MusicKey
 import com.example.rhythmbox.core.Pattern
 import com.example.rhythmbox.core.ROW_BASS
 import com.example.rhythmbox.core.ROW_CHORD
-import com.example.rhythmbox.core.Scale
 import com.example.rhythmbox.core.Song
-import com.example.rhythmbox.core.SongEditor
 import com.example.rhythmbox.core.Voice
 import kotlinx.browser.document
 import kotlinx.browser.window
 import org.w3c.dom.HTMLButtonElement
 import org.w3c.dom.HTMLElement
-import org.w3c.dom.HTMLSelectElement
 import org.w3c.dom.events.Event
 import org.w3c.dom.pointerevents.PointerEvent
 
@@ -64,6 +60,9 @@ internal class PadPanel(private val host: Host) {
     /** 並べ直しが要るかを見るための、前に並べたときの中身。 */
     private var shown: List<Any> = emptyList()
     private var key = MusicKey(0)
+    private val keyPicker = KeyPicker("pad-key-root", "pad-key-scale") { picked ->
+        host.changeSong(false) { it.copy(key = picked) }
+    }
 
     init {
         for ((id, value) in listOf("pad-drum" to false, "pad-chord" to true)) {
@@ -83,18 +82,6 @@ internal class PadPanel(private val host: Host) {
         byId<HTMLButtonElement>("pad-reset").onclick = {
             host.changeSong(true) { it.copy(chordPads = emptyList()) }
         }
-
-        val root = byId<HTMLSelectElement>("pad-key-root")
-        val scale = byId<HTMLSelectElement>("pad-key-scale")
-        scale.setOptions(Scale.entries.map { it.name to it.label })
-        root.addEventListener("change", {
-            val picked = root.value.toIntOrNull()?.let { MusicKey(it, Scale.valueOf(scale.value)) }
-            host.changeSong(false) { it.copy(key = picked) }
-        })
-        scale.addEventListener("change", {
-            val picked = MusicKey(key.tonic.mod(12), Scale.valueOf(scale.value))
-            host.changeSong(false) { it.copy(key = picked) }
-        })
     }
 
     private fun toggle(id: String, flip: () -> Boolean) {
@@ -124,7 +111,7 @@ internal class PadPanel(private val host: Host) {
         byId<HTMLElement>("pad-reset").classList.toggle("hidden", alone)
         byId<HTMLButtonElement>("pad-reset").disabled = song.chordPads.isEmpty()
         byId<HTMLElement>("pad-clear").textContent = if (chordMode) "コードを消す" else "打ち込みを消す"
-        drawKey(song)
+        keyPicker.draw(song)
 
         val message = byId<HTMLElement>("pad-message")
         message.classList.toggle("recording", recording)
@@ -143,16 +130,6 @@ internal class PadPanel(private val host: Host) {
         grid.innerHTML = ""
         pads = if (chordMode) chordPads(alone) else rowPads()
         for (pad in pads) grid.appendChild(pad.view)
-    }
-
-    private fun drawKey(song: Song) {
-        val root = byId<HTMLSelectElement>("pad-key-root")
-        val auto = ChordSuggester.detectKey(SongEditor.chords(song))
-        root.setOptions(
-            listOf("" to "自動 ${auto.name}") + Chord.ROOT_NAMES.mapIndexed { index, name -> index.toString() to name },
-            selectedValue = song.key?.tonic?.mod(12)?.toString() ?: "",
-        )
-        byId<HTMLSelectElement>("pad-key-scale").value = key.scale.name
     }
 
     private fun rowPads(): List<Pad> {
