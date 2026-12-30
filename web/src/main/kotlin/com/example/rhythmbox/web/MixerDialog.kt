@@ -73,6 +73,7 @@ object MixerDialog {
         choice("mix-arp-speed", ArpeggioSpeed.entries, { it.arpeggioSpeed }, { it.label }) { sound(song.copy(arpeggioSpeed = it)) }
         choice("seq-bass-style", BassStyle.entries, { it.bassStyle }, { it.label }) { sound(song.copy(bassStyle = it)) }
 
+        slider("seq-swing", { it.swing }, ::swingLabel, onInput = { levels(song.copy(swing = it)) })
         slider("mix-reverb", { it.reverb }, ::reverbLabel, onInput = { levels(song.copy(reverb = it)) })
         for ((id, instrument) in listOf("mix-chord-hold" to Instrument.CHORD, "mix-bass-hold" to Instrument.BASS)) {
             val track = instrument.trackIndex
@@ -192,6 +193,14 @@ object MixerDialog {
         amount < 0.6f -> "標準"
         amount < 0.85f -> "深め"
         else -> "たっぷり"
+    }
+
+    /** ハネのつまみの位置を言葉にする（本家と同じ区切り）。 */
+    private fun swingLabel(swing: Float): String = when {
+        swing < 0.04f -> "まっすぐ"
+        swing < 0.5f -> "軽く"
+        swing < 0.8f -> "三連"
+        else -> "強め"
     }
 
     private fun holdLabel(hold: Float): String = when {

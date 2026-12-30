@@ -23,6 +23,7 @@ import com.example.rhythmbox.core.Voice
 import com.example.rhythmbox.core.Voicing
 import com.example.rhythmbox.core.chordSlotOf
 import com.example.rhythmbox.core.chordStepOf
+import com.example.rhythmbox.core.secondsPerStep
 import kotlinx.browser.document
 import kotlinx.browser.window
 import org.w3c.dom.HTMLButtonElement
@@ -38,7 +39,7 @@ import kotlin.random.Random
  * 増やしている途中で、今はドラム・コード・ベースの打ち込みグリッド、
  * 再生、ランダム生成、強弱・ミュート、パターン A〜H の切り替え、帯での
  * コード配置、ミキサー、曲の保存、複数小節のパターン、進行の一括配置、
- * 元に戻す、が使える（第 10 段）。
+ * 元に戻す、クリア、コピー、ハネが使える（第 11 段）。
  *
  * 打ち込み・和音・テンポ・ミキサーの設定は、すべて [SongStore] の開いている曲に
  * 直接書く。変えれば勝手に保存される。
@@ -320,6 +321,13 @@ object SequencerScreen {
         }
 
         byId<HTMLButtonElement>("seq-undo").onclick = { undo() }
+        byId<HTMLButtonElement>("seq-clear-bar").onclick = {
+            pattern = pattern.withRhythmAt(bar, Pattern.empty(pattern.name))
+            onEdited()
+            redrawGrid()
+        }
+        byId<HTMLButtonElement>("seq-clear").onclick = { clearPattern() }
+        initCopy()
 
         val button = byId<HTMLButtonElement>("seq-toggle")
         val bpmInput = byId<HTMLInputElement>("seq-bpm")
@@ -407,6 +415,68 @@ object SequencerScreen {
     private fun resize(count: Int) {
         pattern = pattern.withBarCount(count)
         bar = bar.coerceAtMost(count - 1)
+        onEdited()
+        redrawGrid()
+    }
+
+    /** 打ち込みを消して 1 小節に戻す。リードも消えるが、ここでは見えないので先に知らせる。 */
+    private fun clearPattern() {
+        val question = "パターン ${pattern.name} には、この画面に出ないリードも入っています。一緒に消しますか？"
+        if (pattern.leadNoteCount() > 0 && !window.confirm(question)) return
+        pattern = pattern.cleared()
+        bar = 0
+        onEdited()
+        redrawGrid()
+    }
+
+    private fun initCopy() {
+        val dialog = byId<HTMLElement>("copy-dialog")
+        val targets = byId<HTMLElement>("copy-targets")
+        byId<HTMLButtonElement>("seq-copy").onclick = {
+            byId<HTMLElement>("copy-title").textContent = "パターン ${pattern.name} のコピー先"
+            targets.innerHTML = ""
+            patterns.forEachIndexed { index, item ->
+                val button = document.createElement("button") as HTMLButtonElement
+                button.type = "button"
+                button.className = "seq-tab" + (if (item.isEmpty()) "" else " filled")
+                button.textContent = item.name
+                button.disabled = index == selected
+                button.onclick = {
+                    dialog.asDynamic().close()
+                    copyTo(index)
+                }
+                targets.appendChild(button)
+            }
+            dialog.asDynamic().showModal()
+        }
+        byId<HTMLButtonElement>("copy-cancel").onclick = { dialog.asDynamic().close() }
+        // 中身は子要素が覆っているので、dialog 自身へのクリックは枠の外（背景）だけ。
+        dialog.addEventListener("click", { e: Event -> if (e.target == dialog) dialog.asDynamic().close() })
+    }
+
+    /**
+     * 選んでいるパターンを [target] へ写して、写した先を開く。
+     *
+     * 本家が写すのはパターンの和音までで、曲構成の和音で鳴っているパターンは、写した先で
+     * 響きが変わる。ここでは、写した先で違う和音になる小節の頭にコードを置いて揃える。
+     */
+    private fun copyTo(target: Int) {
+        val source = pattern
+        val chords = plan.bars.map { it.chord }
+        // 「戻す」で開くのは、変わったほう（写した先）。
+        selected = target
+        bar = 0
+        edit { song ->
+            val copied = song
+                .withPattern(target, source.copy(name = song.pattern(target).name))
+                .withPatternChord(target, chords.first())
+            val there = PlaybackPlan.single(copied, target).bars.map { it.chord }
+            val matched = chords.indices.fold(copied.pattern(target)) { acc, at ->
+                val same = there[at] == chords[at] || acc.chordSlotAt(at, 0) != null
+                if (same) acc else acc.withChordAt(at, 0, chords[at])
+            }
+            copied.withPattern(target, matched)
+        }
         onEdited()
         redrawGrid()
     }
@@ -579,6 +649,7 @@ object SequencerScreen {
         byId<HTMLElement>("seq-bars").classList.toggle("many", count > 4)
         byId<HTMLButtonElement>("seq-bar-add").disabled = count >= Pattern.MAX_BARS
         byId<HTMLButtonElement>("seq-bar-remove").disabled = count <= 1
+        byId<HTMLElement>("seq-clear-bar").classList.toggle("hidden", count <= 1)
         val button = byId<HTMLButtonElement>("seq-follow")
         button.classList.toggle("hidden", count <= 1)
         button.setAttribute("aria-pressed", following.toString())
@@ -755,7 +826,10 @@ object SequencerScreen {
             bassOut.connect(mixer.input(ROW_BASS))
             t.bpm.value = bpm
 
-            scheduleId = t.scheduleRepeat({ time: Double ->
+            scheduleId = t.scheduleRepeat({ beat: Double ->
+                // ハネは、裏の 16 分を後ろへずらすだけ。拍の刻みそのものは動かさない。
+                val late = if (playStep % 2 == 0) 0.0 else PlaybackEngine.swingFactor(MixerDialog.song.swing, 0) - 1.0
+                val time = beat + late * secondsPerStep(bpm)
                 // 毎ステップ最新の状態を読む。ここでは何も計算せず、用意済みのものを
                 // 鳴らすだけ。短いパターンに切り替えたら頭の小節へ戻る。
                 val bars = prepared[selected]

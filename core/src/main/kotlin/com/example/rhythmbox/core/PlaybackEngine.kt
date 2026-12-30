@@ -448,16 +448,6 @@ class PlaybackEngine(
     }
 
     /**
-     * ハネ。表の 16 分を少し長く、裏を同じだけ短くする。
-     * 2 つで元の長さに戻るので、テンポは変わらないまま裏だけが後ろにずれる。
-     */
-    private fun swingFactor(swing: Float, step: Int): Double {
-        if (swing <= 0f) return 1.0
-        val shift = swing.coerceIn(0f, 1f) * MAX_SWING_SHIFT
-        return if (step % 2 == 0) 1.0 + shift else 1.0 - shift
-    }
-
-    /**
      * その小節で、このステップが何回目のコードかを数える。
      * 状態を持たずに数えるので、ループしても分散の並びがずれない。
      */
@@ -922,6 +912,16 @@ class PlaybackEngine(
          */
         private fun jitterAt(bar: Int, step: Int, voice: Int): Int =
             bar * STEPS_PER_BAR + step + voice * VOICE_SPREAD
+
+        /**
+         * ハネ。表の 16 分を少し長く、裏を同じだけ短くする。
+         * 2 つで元の長さに戻るので、テンポは変わらないまま裏だけが後ろにずれる。
+         */
+        fun swingFactor(swing: Float, step: Int): Double {
+            if (swing <= 0f) return 1.0
+            val shift = swing.coerceIn(0f, 1f) * MAX_SWING_SHIFT
+            return if (step % 2 == 0) 1.0 + shift else 1.0 - shift
+        }
 
         /**
          * 打ち込みの再生で、その打点のドラムを読み出す速さ。

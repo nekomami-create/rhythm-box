@@ -414,6 +414,29 @@ audio {
   border-color: var(--accent);
 }
 
+.seq-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 14px;
+}
+
+.seq-tools button {
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.copy-targets {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.copy-targets button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
 .chord-dialog {
   width: min(440px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);
@@ -513,6 +536,7 @@ audio {
 
 .button-row .hidden,
 .seq-bars .hidden,
+.seq-tools .hidden,
 .mix-field.hidden {
   display: none;
 }

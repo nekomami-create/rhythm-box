@@ -126,11 +126,8 @@ object SongsDialog {
 
     /** Android 版で作った曲のうち、この画面ではまだ鳴らせないものを知らせる。 */
     private fun missingParts(song: Song): String {
-        val parts = buildList {
-            if (song.patterns.any { it.leadNoteCount() > 0 }) add("リード")
-            if (song.swing > 0f) add("ハネ")
-        }
-        return if (parts.isEmpty()) "" else "${parts.joinToString("・")}は、この画面ではまだ鳴りません（データは残っています）。"
+        if (song.patterns.all { it.leadNoteCount() == 0 }) return ""
+        return "リードは、この画面ではまだ鳴りません（データは残っています）。"
     }
 
     private fun render() {

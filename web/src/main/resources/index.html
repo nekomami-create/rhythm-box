@@ -73,8 +73,14 @@
       <div id="seq-chords" class="seq-row"><span class="seq-band-label">コード</span></div>
       <div id="seq-grid"></div>
     </div>
+    <div class="seq-tools">
+      <button id="seq-clear-bar" class="secondary" type="button">この小節を消す</button>
+      <button id="seq-clear" class="secondary" type="button">パターンを空にする</button>
+      <button id="seq-copy" class="secondary" type="button">コピー</button>
+    </div>
     <div class="form-row">
       <label>テンポ<input id="seq-bpm" type="number" min="40" max="240" /></label>
+      <label><span>ハネ：<output id="seq-swing-label"></output></span><input id="seq-swing" type="range" min="0" max="100" /></label>
       <label><span id="seq-chord-label">基本のコード</span><select id="seq-chord-root"></select></label>
       <label>コードの種類<select id="seq-chord-quality"></select></label>
       <label>ランダムのスタイル<select id="seq-rhythm-style"></select></label>
@@ -119,6 +125,16 @@
         </div>
         <div class="button-row">
           <button id="chord-clear-all" class="secondary" type="button">このパターンに置いたコードをすべて外す</button>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="copy-dialog" class="chord-dialog" aria-labelledby="copy-title">
+      <div class="chord-body">
+        <h3 id="copy-title"></h3>
+        <p class="chord-heading">打ち込みと和音を写して、写した先を開きます。枠の付いたパターンには中身があり、置き換わります。</p>
+        <div id="copy-targets" class="copy-targets"></div>
+        <div class="button-row">
+          <button id="copy-cancel" class="secondary" type="button">キャンセル</button>
         </div>
       </div>
     </dialog>
