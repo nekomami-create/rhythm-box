@@ -1,14 +1,18 @@
 package com.example.rhythmbox.web
 
+import com.example.rhythmbox.core.Bar
 import com.example.rhythmbox.core.Bassline
 import com.example.rhythmbox.core.BassStyle
+import com.example.rhythmbox.core.CHORD_SLOTS
 import com.example.rhythmbox.core.Chord
 import com.example.rhythmbox.core.ChordQuality
+import com.example.rhythmbox.core.ChordSuggester
 import com.example.rhythmbox.core.DrumKit
 import com.example.rhythmbox.core.DrumSynth
 import com.example.rhythmbox.core.Instrument
 import com.example.rhythmbox.core.Pattern
 import com.example.rhythmbox.core.PlaybackEngine
+import com.example.rhythmbox.core.PlaybackPlan
 import com.example.rhythmbox.core.RhythmStyle
 import com.example.rhythmbox.core.ROW_BASS
 import com.example.rhythmbox.core.ROW_CHORD
@@ -17,6 +21,8 @@ import com.example.rhythmbox.core.SongEditor
 import com.example.rhythmbox.core.STEPS_PER_BAR
 import com.example.rhythmbox.core.ToneSynth
 import com.example.rhythmbox.core.Voice
+import com.example.rhythmbox.core.chordSlotOf
+import com.example.rhythmbox.core.chordStepOf
 import kotlinx.browser.document
 import kotlinx.browser.window
 import org.khronos.webgl.Float32Array
@@ -32,8 +38,8 @@ import kotlin.random.Random
 /**
  * 「パターン」画面（Android 版の Sequencer 画面に相当）。段階的に機能を
  * 増やしている途中で、今はドラム・コード・ベースの打ち込みグリッド、
- * 再生、ランダム生成、強弱・ミュート、パターン A〜H の切り替えができる
- * （第 5 段）。コードを打ち込みの中で帯に配置する機能、ミキサーはまだ無い。
+ * 再生、ランダム生成、強弱・ミュート、パターン A〜H の切り替え、帯での
+ * コード配置ができる（第 6 段）。ミキサーはまだ無い。
  *
  * 切り替えは本家と同じく、再生中でもその場で行い、再生位置は引き継ぐ。
  * 打ち込みとコードはパターンごと、ベースの動き方とミュートは全パターン共通。
@@ -54,10 +60,11 @@ import kotlin.random.Random
  * 関数）をそのまま使う。ドラムだけでなく CHD/BAS 行の打点も作られ、
  * [Pattern.withRhythmOf] が全行をまとめて置き換える。
  *
- * コードはこの画面では「1 小節につき 1 種類」という単純化をしている
- * （本物の帯での配置はまだ無い）。鳴る和音・ベーススタイルを変えたときと、
- * CHD/BAS 行の打ち込みを変えたとき、BPM を変えたときに
- * [recomputeTonalBuffers] で該当ステップぶんの音を再計算する。
+ * コードはパターンごとの和音が基本で、帯（8 分音符ごとの枠）に置くと、
+ * そこから次に置いた枠か小節の終わりまで差し替わる。何がいつ鳴るかは
+ * 本家と同じ [PlaybackPlan] に決めさせる。帯は「何の和音か」だけを決め、
+ * いつ鳴るかは CHD 行の打点のまま。鳴る和音・ベーススタイル・CHD/BAS 行の
+ * 打ち込み・BPM を変えたら [recomputeTonalBuffers] で音を作り直す。
  *
  * 鑑賞モードと違って決まった長さ（1 小節）のループなので、先読みや
  * バックグラウンドでの用意は不要。ドラムの音源は声部ごとに 1 回だけ
@@ -70,6 +77,9 @@ import kotlin.random.Random
  */
 object SequencerScreen {
     private const val LONG_PRESS_MS = 450
+
+    /** 試聴の長さ（1 拍）。長くすると計算が重くなり、再生中の音が遅れる。 */
+    private const val PREVIEW_STEPS = 4
 
     private val sampleRate = PlaybackEngine.DEFAULT_SAMPLE_RATE
     private val drumClips by lazy { DrumSynth.renderAll(sampleRate, DrumKit.NORMAL) }
@@ -115,6 +125,7 @@ object SequencerScreen {
 
     private lateinit var cells: List<List<HTMLElement>>
     private lateinit var tabs: List<HTMLButtonElement>
+    private lateinit var chordSlots: List<HTMLElement>
 
     /** グリッドの行。ドラムのあとにコード・ベースが並ぶ（Android 版の stepRows と同じ順）。 */
     private val rows: List<Pair<Int, String>> =
@@ -165,6 +176,19 @@ object SequencerScreen {
         }
         cells = builtRows
 
+        val band = byId<HTMLElement>("seq-chords")
+        chordSlots = List(CHORD_SLOTS) { slot ->
+            val cell = document.createElement("button") as HTMLButtonElement
+            cell.type = "button"
+            bindCell(
+                cell,
+                onTap = { openChordPicker(slot) },
+                onLongPress = { removeChord(slot) },
+            )
+            band.appendChild(cell)
+            cell
+        }
+
         val chordRootSelect = byId<HTMLSelectElement>("seq-chord-root")
         chordRootSelect.setOptions(Chord.ROOT_NAMES.mapIndexed { i, n -> i.toString() to n })
         val chordQualitySelect = byId<HTMLSelectElement>("seq-chord-quality")
@@ -177,6 +201,7 @@ object SequencerScreen {
             chordQualitySelect.value = chord.quality.name
             redrawGrid()
             redrawTabs()
+            redrawChords()
         }
         val tabBar = byId<HTMLElement>("seq-patterns")
         tabs = patterns.mapIndexed { index, item ->
@@ -194,6 +219,7 @@ object SequencerScreen {
 
         fun onChordChange() {
             chord = Chord(root = chordRootSelect.value.toInt(), quality = ChordQuality.valueOf(chordQualitySelect.value))
+            redrawChords()
             recomputeTonalBuffers()
         }
         chordRootSelect.addEventListener("change", { onChordChange() })
@@ -268,6 +294,61 @@ object SequencerScreen {
             if (!longPressed) onTap()
             longPressed = false
         })
+    }
+
+    /** 1 小節ループとして見た再生プラン。どのステップで何の和音が鳴るかを引く。 */
+    private fun planOf(index: Int) = PlaybackPlan(patterns, listOf(Bar(index, patternChords[index])))
+
+    private fun openChordPicker(slot: Int) {
+        val step = chordStepOf(slot)
+        val plan = planOf(selected)
+        val placed = pattern.chordSlotAt(0, slot)
+        val before = if (step > 0) plan.chordAt(0, step - 1) else null
+        val key = ChordSuggester.detectKey(patternChords)
+        ChordPicker.open(
+            title = "${slot / 2 + 1} 拍目" + (if (slot % 2 == 1) "の裏" else ""),
+            suggestionTitle = (before?.let { "${it.name} のつぎに合うコード" } ?: "このキーでよく使うコード") + "（${key.name}）",
+            current = placed ?: plan.chordAt(0, step),
+            removable = placed != null,
+            suggestions = ChordSuggester.suggest(before, key),
+            onPreview = ::previewChord,
+            onPick = {
+                pattern = pattern.withChordAt(0, step, it)
+                onChordsPlaced()
+            },
+            onRemove = { removeChord(slot) },
+        )
+    }
+
+    private fun removeChord(slot: Int) {
+        pattern = pattern.withoutChordAt(0, chordStepOf(slot))
+        onChordsPlaced()
+    }
+
+    private fun onChordsPlaced() {
+        redrawChords()
+        recomputeTonalBuffers()
+    }
+
+    private fun previewChord(chord: Chord) {
+        withAudio {
+            val notes = chord.voicing().map { tone(Instrument.CHORD, chordTimbre, it, PREVIEW_STEPS, 1f) }
+            val now = ctx.currentTime as Double
+            for (note in notes) playTone(note, now)
+        }
+    }
+
+    /** 帯を描き直す。置いていない枠には、そこで実際に鳴る和音を薄く出す。 */
+    private fun redrawChords() {
+        val plan = planOf(selected)
+        chordSlots.forEachIndexed { slot, cell ->
+            val placed = pattern.chordSlotAt(0, slot)
+            val name = (placed ?: plan.chordAt(0, chordStepOf(slot))).name
+            cell.className = "seq-chord" + (if (slot % 2 == 0) " beat" else "") + (if (placed != null) " on" else "") +
+                (if (name.length > 4) " long" else "")
+            cell.textContent = name
+            cell.title = name
+        }
     }
 
     private fun onPatternEdited() {
@@ -372,20 +453,25 @@ object SequencerScreen {
 
     private fun renderTonal(index: Int): TonalNotes {
         val pattern = patterns[index]
-        val chord = patternChords[index]
+        val plan = planOf(index)
         val chordNotes = mutableMapOf<Int, List<dynamic>>()
         val bassNotes = mutableMapOf<Int, dynamic>()
         for (step in 0 until STEPS_PER_BAR) {
             if (pattern.isOn(ROW_CHORD, step)) {
                 val steps = pattern.nextHit(ROW_CHORD, step) - step
                 val velocity = pattern.levelAt(ROW_CHORD, step).gain
-                chordNotes[step] = chord.voicing().map { tone(Instrument.CHORD, chordTimbre, it, steps, velocity) }
+                chordNotes[step] = plan.chordAt(0, step).voicing().map { tone(Instrument.CHORD, chordTimbre, it, steps, velocity) }
             }
             if (pattern.isOn(ROW_BASS, step)) {
-                val steps = pattern.nextHit(ROW_BASS, step) - step
-                val hitIndex = pattern.hitIndex(ROW_BASS, step)
-                val midi = Bassline.noteAt(chord = chord, next = chord, hitIndex = hitIndex, last = false, style = bassStyle)
-                bassNotes[step] = tone(Instrument.BASS, bassTimbre, midi, steps, pattern.levelAt(ROW_BASS, step).gain)
+                val nextHit = pattern.nextHit(ROW_BASS, step)
+                val midi = Bassline.noteAt(
+                    chord = plan.chordAt(0, step),
+                    next = plan.nextChordAt(0, step),
+                    hitIndex = pattern.hitIndex(ROW_BASS, step),
+                    last = nextHit >= plan.nextChangeStepAt(0, step),
+                    style = bassStyle,
+                )
+                bassNotes[step] = tone(Instrument.BASS, bassTimbre, midi, nextHit - step, pattern.levelAt(ROW_BASS, step).gain)
             }
         }
         return TonalNotes(chordNotes, bassNotes)
@@ -398,12 +484,19 @@ object SequencerScreen {
         }
     }
 
+    /** 音を出せる状態にしてから [block] を呼ぶ（ブラウザは操作を受けるまで音を出せない）。 */
+    private fun withAudio(block: () -> Unit) {
+        Tone.start().then({
+            ctx = Tone.getContext().rawContext
+            block()
+        })
+    }
+
     private fun startPlayback() {
         playing = true
-        Tone.start().then({
+        withAudio {
             val t = Tone.getTransport()
             transport = t
-            ctx = Tone.getContext().rawContext
             val cached = nativeDrumBuffers
             val natives = cached ?: drumClips.map { toAudioBuffer(ctx, it, sampleRate) }.also { nativeDrumBuffers = it }
             recomputeAllTonalBuffers()
@@ -430,8 +523,7 @@ object SequencerScreen {
                 Unit
             }, "16n")
             t.start()
-            Unit
-        })
+        }
     }
 
     private fun highlightStep(step: Int) {
@@ -440,6 +532,7 @@ object SequencerScreen {
                 row[s].classList.toggle("playing", s == step)
             }
         }
+        chordSlots.forEachIndexed { slot, cell -> cell.classList.toggle("playing", slot == chordSlotOf(step)) }
     }
 
     private fun stopPlayback() {
@@ -453,5 +546,6 @@ object SequencerScreen {
         for (row in cells) {
             for (cell in row) cell.classList.remove("playing")
         }
+        for (cell in chordSlots) cell.classList.remove("playing")
     }
 }

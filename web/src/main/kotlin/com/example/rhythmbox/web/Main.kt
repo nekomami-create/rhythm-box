@@ -18,6 +18,7 @@ fun main() {
 
         SongScreen.init()
         AppreciationScreen.init()
+        ChordPicker.init()
         SequencerScreen.init()
         HelpContent.render()
         Unit

@@ -58,19 +58,41 @@
       <button id="seq-toggle" class="primary" type="button">再生</button>
       <button id="seq-randomize" class="secondary" type="button">ランダム</button>
     </div>
-    <div id="seq-grid" class="seq-grid"></div>
+    <div class="seq-grid">
+      <div id="seq-chords" class="seq-row"><span class="seq-band-label">コード</span></div>
+      <div id="seq-grid"></div>
+    </div>
     <div class="form-row">
       <label>テンポ<input id="seq-bpm" type="number" min="40" max="240" value="120" /></label>
-      <label>コード（ルート）<select id="seq-chord-root"></select></label>
-      <label>コード（種類）<select id="seq-chord-quality"></select></label>
+      <label>基本のコード（ルート）<select id="seq-chord-root"></select></label>
+      <label>基本のコード（種類）<select id="seq-chord-quality"></select></label>
       <label>ベースの動き<select id="seq-bass-style"></select></label>
       <label>ランダムのスタイル<select id="seq-rhythm-style"></select></label>
     </div>
     <p class="hint">
       マスをタップでオン・オフ、長押し（パソコンは右クリック）で強さ（普通→強→弱→普通）が
       変わります。行の名前をタップするとミュートできます。A〜H は再生中でも切り替えられます。
-      コードはパターンごとに 1 種類です。
+      「コード」の帯をタップすると、その位置から和音を変えられます（長押しか右クリックで
+      外す）。和音が鳴るのは CHD の行を打った所です。
     </p>
+    <dialog id="chord-dialog" class="chord-dialog" aria-labelledby="chord-title">
+      <div class="chord-body">
+        <h3><span id="chord-title"></span> <span id="chord-name" class="chip"></span></h3>
+        <p id="chord-suggest-title" class="chord-heading"></p>
+        <div id="chord-suggestions" class="chord-chips"></div>
+        <p class="chord-heading">ルート</p>
+        <div id="chord-roots" class="chord-chips six"></div>
+        <p class="chord-heading">種類</p>
+        <div id="chord-qualities" class="chord-chips six"></div>
+        <p class="chord-heading">ベース音（分数コード）</p>
+        <div id="chord-basses" class="chord-chips six"></div>
+        <div class="button-row">
+          <button id="chord-ok" class="primary" type="button">決定</button>
+          <button id="chord-remove" class="secondary" type="button">外す</button>
+          <button id="chord-cancel" class="secondary" type="button">キャンセル</button>
+        </div>
+      </div>
+    </dialog>
   </section>
 
   <section id="screen-help" class="screen">
