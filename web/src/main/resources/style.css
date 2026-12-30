@@ -200,45 +200,86 @@ audio {
   font-size: 13px;
 }
 
-.seq-grid {
-  margin-top: 16px;
-  overflow-x: auto;
+.seq-patterns {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 6px;
+  margin-bottom: 12px;
 }
 
+.seq-tab {
+  min-width: 0;
+  height: 40px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.seq-tab.filled {
+  border-color: var(--accent-dim);
+}
+
+.seq-tab.active {
+  background: var(--accent);
+  color: #0d1510;
+}
+
+.seq-grid {
+  margin-top: 16px;
+}
+
+/* 16 マスで行の幅を等分する。横スクロールさせず、スマホの縦画面にも収める。 */
 .seq-row {
   display: flex;
-  align-items: center;
+  gap: 3px;
   margin-bottom: 4px;
 }
 
-.seq-label {
-  width: 56px;
-  flex: 0 0 auto;
-  font-size: 12px;
+.seq-mute {
+  flex: 0 0 48px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
   color: var(--muted);
-  text-align: right;
-  padding-right: 8px;
-  user-select: none;
+  font-size: 12px;
+  cursor: pointer;
 }
 
-.seq-label.melodic {
+.seq-mute.melodic {
   color: var(--accent);
   font-weight: 600;
 }
 
+.seq-row.muted .seq-mute {
+  color: var(--muted);
+  text-decoration: line-through;
+  background: var(--border);
+}
+
 .seq-cell {
-  width: 26px;
-  height: 26px;
-  margin-right: 4px;
-  border-radius: 6px;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 34px;
+  border-radius: 5px;
   background: var(--panel);
   border: 2px solid transparent;
   cursor: pointer;
-  flex: 0 0 auto;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
 }
 
 .seq-cell.beat {
   background: var(--border);
+  margin-left: 3px;
 }
 
 .seq-cell.on {
@@ -265,31 +306,62 @@ audio {
   opacity: 0.35;
 }
 
-.seq-mute {
-  width: 22px;
-  height: 22px;
-  flex: 0 0 auto;
-  margin-right: 8px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  background: none;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1;
-  cursor: pointer;
-}
+@media (max-width: 480px) {
+  header {
+    padding: 10px 8px 0;
+  }
 
-.seq-mute.active {
-  background: var(--accent);
-  color: var(--bg);
-  border-color: var(--accent);
-}
+  h1 {
+    margin-bottom: 4px;
+    font-size: 20px;
+  }
 
-/* セルは行の 3 番目の子（1 番目はラベル、2 番目はミュートボタン）から
-   始まるので、4 拍ごとの区切り（元の打ち込みグリッドの見た目に合わせた
-   間隔）はここでずれる。 */
-.seq-cell:nth-child(4n+2) {
-  margin-right: 10px;
+  .nav-btn {
+    flex: 1 1 auto;
+    padding: 10px 4px;
+    white-space: nowrap;
+  }
+
+  main {
+    padding: 12px 8px 40px;
+  }
+
+  h2 {
+    margin-bottom: 10px;
+    font-size: 19px;
+  }
+
+  #screen-pattern .button-row button {
+    padding: 9px 20px;
+  }
+
+  .seq-grid {
+    margin-top: 12px;
+  }
+
+  /* 16px 未満だと iOS Safari が入力時に画面を拡大し、グリッドがはみ出す。 */
+  select,
+  input[type="number"] {
+    font-size: 16px;
+  }
+
+  .seq-row {
+    gap: 2px;
+  }
+
+  .seq-mute {
+    flex-basis: 34px;
+    font-size: 11px;
+  }
+
+  .seq-cell {
+    border-width: 1px;
+    border-radius: 4px;
+  }
+
+  .seq-cell.beat {
+    margin-left: 2px;
+  }
 }
 
 #help-content h3 {
