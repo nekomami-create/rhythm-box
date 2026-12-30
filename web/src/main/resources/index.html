@@ -13,6 +13,7 @@
     <button data-screen="song" class="nav-btn active" type="button">曲構成</button>
     <button data-screen="appreciate" class="nav-btn" type="button">鑑賞モード</button>
     <button data-screen="pattern" class="nav-btn" type="button">パターン</button>
+    <button data-screen="lead" class="nav-btn" type="button">リード</button>
     <button data-screen="help" class="nav-btn" type="button">ヘルプ</button>
   </nav>
 </header>
@@ -53,14 +54,15 @@
 
   <section id="screen-pattern" class="screen">
     <div class="seq-title">
-      <h2>パターン</h2>
+      <h2 id="seq-heading">パターン</h2>
       <span id="seq-save-status" class="save-status" role="status"></span>
       <button id="seq-song" class="secondary" type="button" title="曲の一覧・保存"></button>
     </div>
     <div id="seq-patterns" class="seq-patterns"></div>
     <div class="button-row">
       <button id="seq-toggle" class="primary" type="button">再生</button>
-      <button id="seq-randomize" class="secondary" type="button">ランダム</button>
+      <button id="seq-randomize" class="secondary for-rhythm" type="button">ランダム</button>
+      <button id="lead-randomize" class="secondary for-lead" type="button">ランダム</button>
       <button id="seq-mixer" class="secondary" type="button">ミキサー</button>
       <button id="seq-undo" class="secondary" type="button" title="打ち込みと和音の変更を 1 手戻す">戻す</button>
     </div>
@@ -71,9 +73,24 @@
     </div>
     <div class="seq-grid">
       <div id="seq-chords" class="seq-row"><span class="seq-band-label">コード</span></div>
-      <div id="seq-grid"></div>
+      <div id="seq-grid" class="for-rhythm"></div>
+      <div class="for-lead">
+        <div id="lead-head" class="lead-head">
+          <button id="lead-mute" class="seq-mute melodic" type="button" aria-label="リードをミュート"></button>
+          <p class="lead-legend">青＝和音の音<br /><span id="lead-key"></span></p>
+          <label>長押し<select id="lead-hold">
+            <option value="stretch">伸ばす</option>
+            <option value="level">強弱</option>
+          </select></label>
+        </div>
+        <div id="lead-roll" class="lead-roll"></div>
+      </div>
     </div>
-    <div class="seq-tools">
+    <div class="seq-tools for-lead">
+      <button id="lead-clear-bar" class="secondary" type="button">この小節の音を消す</button>
+      <button id="lead-clear" class="secondary" type="button">旋律をすべて消す</button>
+    </div>
+    <div class="seq-tools for-rhythm">
       <button id="seq-clear-bar" class="secondary" type="button">この小節を消す</button>
       <button id="seq-clear" class="secondary" type="button">パターンを空にする</button>
       <button id="seq-copy" class="secondary" type="button">コピー</button>
@@ -83,13 +100,24 @@
       <label><span>ハネ：<output id="seq-swing-label"></output></span><input id="seq-swing" type="range" min="0" max="100" /></label>
       <label><span id="seq-chord-label">基本のコード</span><select id="seq-chord-root"></select></label>
       <label>コードの種類<select id="seq-chord-quality"></select></label>
-      <label>ランダムのスタイル<select id="seq-rhythm-style"></select></label>
-      <label>ランダムの範囲<select id="seq-rhythm-scope">
+      <label class="for-lead">ランダムの範囲<select id="lead-scope">
+        <option value="pattern">このパターン</option>
+        <option value="bar">この小節</option>
+        <option value="all">中身のある全パターン</option>
+      </select></label>
+      <label class="for-rhythm">ランダムのスタイル<select id="seq-rhythm-style"></select></label>
+      <label class="for-rhythm">ランダムの範囲<select id="seq-rhythm-scope">
         <option value="pattern">このパターン</option>
         <option value="bar">この小節</option>
       </select></label>
     </div>
-    <p class="hint">
+    <p class="hint for-lead">
+      縦が音の高さ、横が 16 ステップです。マスをタップで音を置き、同じマスをもう一度タップで消します。
+      音を長くするには、伸ばしたい所までを長押し（パソコンは右クリック）します。音の頭を長押しすると
+      元の長さに戻ります。左の鍵盤をタップすると、その音を試聴できます。「ランダム」で、和音に合う
+      旋律を作れます。音色や揺れは「ミキサー」の LED で変えられます。
+    </p>
+    <p class="hint for-rhythm">
       マスをタップでオン・オフ、長押し（パソコンは右クリック）で強さ（普通→強→弱→普通）が
       変わります。行の名前をタップするとミュートできます。A〜H は再生中でも切り替えられます。
       譜面のすぐ上の番号が小節で、＋ と − でパターンの長さ（1〜8 小節）を変えられます。
@@ -131,7 +159,7 @@
     <dialog id="copy-dialog" class="chord-dialog" aria-labelledby="copy-title">
       <div class="chord-body">
         <h3 id="copy-title"></h3>
-        <p class="chord-heading">打ち込みと和音を写して、写した先を開きます。枠の付いたパターンには中身があり、置き換わります。</p>
+        <p class="chord-heading">打ち込み・和音・リードを写して、写した先を開きます。枠の付いたパターンには中身があり、置き換わります。</p>
         <div id="copy-targets" class="copy-targets"></div>
         <div class="button-row">
           <button id="copy-cancel" class="secondary" type="button">キャンセル</button>
@@ -186,6 +214,11 @@
         <div id="mix-bass" class="mix-fields mix-sub">
           <label class="mix-field">伸び<input id="mix-bass-hold" type="range" min="0" max="100" /><output id="mix-bass-hold-label"></output></label>
           <label class="mix-field">動き<select id="seq-bass-style"></select></label>
+        </div>
+        <div id="mix-lead" class="mix-fields mix-sub">
+          <label class="mix-field">伸び<input id="mix-lead-hold" type="range" min="0" max="100" /><output id="mix-lead-hold-label"></output></label>
+          <label class="mix-field">揺れ<input id="mix-vibrato" type="range" min="0" max="100" /><output id="mix-vibrato-label"></output></label>
+          <label class="mix-field">音色<select id="mix-lead-voice"></select></label>
         </div>
         <div class="button-row">
           <button id="mix-unmute" class="secondary" type="button">全ミュート解除</button>

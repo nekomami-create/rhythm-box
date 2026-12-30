@@ -106,7 +106,7 @@ object SongsDialog {
             return
         }
         SongStore.add(library.songs.first())
-        message("「${SongStore.song.name}」を読み込みました。" + missingParts(SongStore.song))
+        message("「${SongStore.song.name}」を読み込みました。")
         render()
     }
 
@@ -122,12 +122,6 @@ object SongsDialog {
         SongStore.restore(library)
         message("${library.songs.size} 曲を戻しました。")
         render()
-    }
-
-    /** Android 版で作った曲のうち、この画面ではまだ鳴らせないものを知らせる。 */
-    private fun missingParts(song: Song): String {
-        if (song.patterns.all { it.leadNoteCount() == 0 }) return ""
-        return "リードは、この画面ではまだ鳴りません（データは残っています）。"
     }
 
     private fun render() {

@@ -9,6 +9,7 @@ import com.example.rhythmbox.core.Instrument
 import com.example.rhythmbox.core.RoomSize
 import com.example.rhythmbox.core.Song
 import com.example.rhythmbox.core.SoundSet
+import com.example.rhythmbox.core.ToneSynth
 import com.example.rhythmbox.core.TrackSetting
 import com.example.rhythmbox.core.Voice
 import kotlinx.browser.document
@@ -23,8 +24,7 @@ import kotlin.math.roundToInt
 /**
  * ミキサー（Android 版の MixerDialog に相当）。全パターン共通の音の設定を持つ。
  *
- * 設定は [SongStore] の開いている曲に入る。リードの行は、パターン画面にリードが
- * まだ無いので出していない。
+ * 設定は [SongStore] の開いている曲に入る。
  */
 object MixerDialog {
     val song: Song get() = SongStore.song
@@ -39,7 +39,7 @@ object MixerDialog {
 
     private val tracks: List<Pair<Int, String>> =
         Voice.entries.map { it.ordinal to it.shortLabel } +
-            listOf(Instrument.CHORD, Instrument.BASS).map { it.trackIndex to it.shortLabel }
+            Instrument.entries.map { it.trackIndex to it.shortLabel }
 
     private val rows = mutableMapOf<Int, TrackRow>()
 
@@ -63,6 +63,7 @@ object MixerDialog {
             // その行だけの設定は、HTML に書いてあるものを行の下へ移す。
             if (track == Instrument.CHORD.trackIndex) list.appendChild(byId<HTMLElement>("mix-chord"))
             if (track == Instrument.BASS.trackIndex) list.appendChild(byId<HTMLElement>("mix-bass"))
+            if (track == Instrument.LEAD.trackIndex) list.appendChild(byId<HTMLElement>("mix-lead"))
         }
 
         choice("mix-sound-set", SoundSet.entries, { it.soundSet }, { it.label }) { sound(song.copy(soundSet = it)) }
@@ -72,10 +73,17 @@ object MixerDialog {
         choice("mix-voicing", ChordVoicing.entries, { it.chordVoicing }, { it.label }) { sound(song.copy(chordVoicing = it)) }
         choice("mix-arp-speed", ArpeggioSpeed.entries, { it.arpeggioSpeed }, { it.label }) { sound(song.copy(arpeggioSpeed = it)) }
         choice("seq-bass-style", BassStyle.entries, { it.bassStyle }, { it.label }) { sound(song.copy(bassStyle = it)) }
+        choice("mix-lead-voice", ToneSynth.LeadVoice.entries, { it.leadVoice }, { it.label }) { sound(song.copy(leadVoice = it)) }
 
         slider("seq-swing", { it.swing }, ::swingLabel, onInput = { levels(song.copy(swing = it)) })
         slider("mix-reverb", { it.reverb }, ::reverbLabel, onInput = { levels(song.copy(reverb = it)) })
-        for ((id, instrument) in listOf("mix-chord-hold" to Instrument.CHORD, "mix-bass-hold" to Instrument.BASS)) {
+        slider("mix-vibrato", { it.leadVibrato }, ::vibratoLabel, onChange = { sound(song.copy(leadVibrato = it)) })
+        val holds = listOf(
+            "mix-chord-hold" to Instrument.CHORD,
+            "mix-bass-hold" to Instrument.BASS,
+            "mix-lead-hold" to Instrument.LEAD,
+        )
+        for ((id, instrument) in holds) {
             val track = instrument.trackIndex
             slider(id, { it.track(track).hold }, ::holdLabel, onChange = { sound(song.withTrack(track, song.track(track).copy(hold = it))) })
         }
@@ -201,6 +209,14 @@ object MixerDialog {
         swing < 0.5f -> "軽く"
         swing < 0.8f -> "三連"
         else -> "強め"
+    }
+
+    /** 揺れのつまみの位置を言葉にする（本家と同じ区切り）。 */
+    private fun vibratoLabel(amount: Float): String = when {
+        amount < 0.05f -> "なし"
+        amount < 0.35f -> "浅め"
+        amount < 0.7f -> "標準"
+        else -> "深め"
     }
 
     private fun holdLabel(hold: Float): String = when {

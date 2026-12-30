@@ -62,7 +62,7 @@ private fun playBuffer(ctx: dynamic, buffer: dynamic, time: Double, sampleRate: 
  * （[com.example.rhythmbox.core.ChordStyle.BLOCK] 固定・スイング無し・
  * メトロノーム無し）の分だけ写したもの。
  */
-private object RealtimeNotes {
+internal object RealtimeNotes {
     data class NoteSpec(
         val absoluteStep: Int,
         val instrument: Instrument,
@@ -150,7 +150,7 @@ private object RealtimeNotes {
      */
     private const val MAX_HOLD_STEPS = STEPS_PER_BAR * 4
 
-    private fun leadHoldFrames(
+    fun leadHoldFrames(
         plan: PlaybackPlan,
         bar: Int,
         step: Int,
