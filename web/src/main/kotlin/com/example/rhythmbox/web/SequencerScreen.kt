@@ -9,8 +9,10 @@ import com.example.rhythmbox.core.DrumSynth
 import com.example.rhythmbox.core.Instrument
 import com.example.rhythmbox.core.Pattern
 import com.example.rhythmbox.core.PlaybackEngine
+import com.example.rhythmbox.core.RhythmStyle
 import com.example.rhythmbox.core.ROW_BASS
 import com.example.rhythmbox.core.ROW_CHORD
+import com.example.rhythmbox.core.SongEditor
 import com.example.rhythmbox.core.STEPS_PER_BAR
 import com.example.rhythmbox.core.ToneSynth
 import com.example.rhythmbox.core.Voice
@@ -21,13 +23,19 @@ import org.w3c.dom.HTMLButtonElement
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLInputElement
 import org.w3c.dom.HTMLSelectElement
+import kotlin.random.Random
 
 /**
  * 「パターン」画面（Android 版の Sequencer 画面に相当）。段階的に機能を
- * 増やしている途中で、今はドラム・コード・ベースの打ち込みグリッドと
- * 再生ができる（第 2 段）。強弱、ミュート、パターン A〜H 切り替え、
- * コードを打ち込みの中で帯に配置する機能、ランダム生成、ミキサーは
- * まだ無い。
+ * 増やしている途中で、今はドラム・コード・ベースの打ち込みグリッド、
+ * 再生、ランダム生成ができる（第 3 段）。強弱、ミュート、パターン A〜H
+ * 切り替え、コードを打ち込みの中で帯に配置する機能、ミキサーはまだ無い。
+ *
+ * ランダム生成は [SongEditor.drawRhythm]（本家と同じ、曲の状態に依存しない
+ * 関数）をそのまま使う。本家と同じく、ドラムの打ち込みだけを置き換える
+ * つもりの操作だが、[Pattern.withRhythmOf] は CHD/BAS 行も含めた全行を
+ * まとめて書き換えるので、置いてあったコード・ベースの打点も一緒に
+ * 消える（本家アプリの「ランダム」ボタンと同じ挙動）。
  *
  * コードはこの画面では「1 小節につき 1 種類」という単純化をしている
  * （本物の帯での配置はまだ無い）。鳴る和音・ベーススタイルを変えたときと、
@@ -126,6 +134,16 @@ object SequencerScreen {
             recomputeTonalBuffers()
         })
 
+        val styleSelect = byId<HTMLSelectElement>("seq-rhythm-style")
+        styleSelect.setOptions(listOf("auto" to "おまかせ") + RhythmStyle.entries.map { it.name to it.label })
+        val randomizeButton = byId<HTMLButtonElement>("seq-randomize")
+        randomizeButton.onclick = {
+            val style = styleSelect.value.takeUnless { it == "auto" }?.let { RhythmStyle.valueOf(it) }
+            pattern = pattern.withRhythmAt(0, SongEditor.drawRhythm(style, pattern.name, Random))
+            redrawGrid()
+            recomputeTonalBuffers()
+        }
+
         val button = byId<HTMLButtonElement>("seq-toggle")
         val bpmInput = byId<HTMLInputElement>("seq-bpm")
         button.onclick = {
@@ -144,6 +162,15 @@ object SequencerScreen {
             if (t != null) t.bpm.value = bpm
             recomputeTonalBuffers()
         })
+    }
+
+    /** パターンの中身をグリッド全体に描き直す（ランダム生成のあとなど）。 */
+    private fun redrawGrid() {
+        for ((row, _) in rows) {
+            for (step in 0 until STEPS_PER_BAR) {
+                cells[row][step].className = seqCellClass(row, step, pattern.isOn(row, step))
+            }
+        }
     }
 
     private fun seqCellClass(row: Int, step: Int, on: Boolean): String {

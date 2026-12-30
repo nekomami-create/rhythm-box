@@ -126,6 +126,21 @@ button.primary:disabled {
   cursor: default;
 }
 
+button.secondary {
+  background: none;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 20px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.button-row {
+  display: flex;
+  gap: 10px;
+}
+
 .status {
   color: var(--muted);
   min-height: 1.4em;
