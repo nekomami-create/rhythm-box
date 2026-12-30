@@ -3,6 +3,7 @@ package com.example.rhythmbox.web
 import com.example.rhythmbox.core.Bassline
 import com.example.rhythmbox.core.CHORD_SLOTS
 import com.example.rhythmbox.core.Chord
+import com.example.rhythmbox.core.ChordProgressions
 import com.example.rhythmbox.core.ChordQuality
 import com.example.rhythmbox.core.ChordSuggester
 import com.example.rhythmbox.core.DrumKit
@@ -36,7 +37,8 @@ import kotlin.random.Random
  * 「パターン」画面（Android 版の Sequencer 画面に相当）。段階的に機能を
  * 増やしている途中で、今はドラム・コード・ベースの打ち込みグリッド、
  * 再生、ランダム生成、強弱・ミュート、パターン A〜H の切り替え、帯での
- * コード配置、ミキサー、曲の保存、複数小節のパターンが使える（第 9 段）。
+ * コード配置、ミキサー、曲の保存、複数小節のパターン、進行の一括配置、
+ * 元に戻す、が使える（第 10 段）。
  *
  * 打ち込み・和音・テンポ・ミキサーの設定は、すべて [SongStore] の開いている曲に
  * 直接書く。変えれば勝手に保存される。
@@ -62,6 +64,9 @@ import kotlin.random.Random
  * グリッドと帯には、パターンの中の 1 小節（[bar]）だけを出す。再生中は鳴って
  * いる小節に付いていき、自分で小節を選ぶか何かを書き換えたら、そこに留まる。
  *
+ * 打ち込み・和音・小節の変更は [edit] を通し、1 手ずつ戻せる。本家は曲ごと
+ * 巻き戻すが、ここではミキサーやテンポを巻き込まない。
+ *
  * 決まった長さ（1〜8 小節）のループなので、鑑賞モードのような先読みは不要。
  * 鳴らす音（[ToneNote]）は、打ち込みや設定を変えたときに**再生中の
  * コールバックの外**で用意しておき（[prepareNotes]）、ステップごとの
@@ -70,11 +75,14 @@ import kotlin.random.Random
 object SequencerScreen {
     private const val LONG_PRESS_MS = 450
 
+    /** 何手まで戻せるか。変えていない部分は使い回されるので、多くても場所を取らない。 */
+    private const val MAX_UNDO = 100
+
     /** 試聴の長さ（秒）。 */
     private const val PREVIEW_SECONDS = 0.6
 
     /** 試聴を予約する先（秒）。今すぐにすると、準備のあいだに頭が欠けることがある。 */
-    private const val PREVIEW_DELAY_SECONDS = 0.02
+    private const val PREVIEW_DELAY_SECONDS = 0.04
 
     /** 停止したとき、伸びている和音とベースを消すまでの速さ（秒）。 */
     private const val STOP_FADE_SECONDS = 0.08
@@ -106,7 +114,7 @@ object SequencerScreen {
     /** 選んでいるパターン。 */
     private var pattern: Pattern
         get() = patterns[selected]
-        set(value) = SongStore.update { it.withPattern(selected, value) }
+        set(value) = edit { it.withPattern(selected, value) }
 
     /**
      * 帯に何も置いていないときに、この小節で鳴る和音。
@@ -116,7 +124,7 @@ object SequencerScreen {
      */
     private var chord: Chord
         get() = plan.barAt(bar).chord
-        set(value) = SongStore.update { song ->
+        set(value) = edit { song ->
             val block = blockOf(song)
             if (block == null) {
                 song.withPatternChord(selected, value)
@@ -131,6 +139,38 @@ object SequencerScreen {
 
     /** 選んでいるパターンの和音を決めている、曲構成のブロック（[PlaybackPlan.single] と同じ選び方）。 */
     private fun blockOf(song: Song) = song.arrangement.firstOrNull { it.patternIndex == selected }
+
+    /** 書き換える前の曲と、そのとき開いていた所。 */
+    private class Snapshot(val song: Song, val selected: Int, val bar: Int)
+
+    private val undoStack = ArrayDeque<Snapshot>()
+
+    /** 選んでいるパターンの中身か和音を書き換える。何も変わらなければ、戻す対象にもしない。 */
+    private fun edit(change: (Song) -> Song) {
+        val before = SongStore.song
+        val after = change(before)
+        if (withContentOf(before, after) == before) return
+        undoStack.addLast(Snapshot(before, selected, bar))
+        if (undoStack.size > MAX_UNDO) undoStack.removeFirst()
+        SongStore.update { after }
+    }
+
+    /** 1 手戻して、変わった所を開く。 */
+    private fun undo() {
+        val last = undoStack.removeLastOrNull() ?: return
+        SongStore.update { withContentOf(it, last.song) }
+        selected = last.selected
+        bar = last.bar
+        onEdited()
+        redrawGrid()
+    }
+
+    /** [song] の打ち込みと和音だけを [source] のものにする（音の設定と曲名はそのまま）。 */
+    private fun withContentOf(song: Song, source: Song): Song = song.copy(
+        patterns = source.patterns,
+        patternChords = source.patternChords,
+        arrangement = source.arrangement,
+    )
 
     private val bpm: Int get() = SongStore.song.bpm
 
@@ -274,10 +314,12 @@ object SequencerScreen {
         randomizeButton.onclick = {
             val style = styleSelect.value.takeUnless { it == "auto" }?.let { RhythmStyle.valueOf(it) }
             val target = bar.takeIf { scopeSelect.value == "bar" }
-            SongStore.update { SongEditor.withGeneratedRhythm(it, listOf(selected), target, style, Random) }
+            edit { SongEditor.withGeneratedRhythm(it, listOf(selected), target, style, Random) }
             onEdited()
             redrawGrid()
         }
+
+        byId<HTMLButtonElement>("seq-undo").onclick = { undo() }
 
         val button = byId<HTMLButtonElement>("seq-toggle")
         val bpmInput = byId<HTMLInputElement>("seq-bpm")
@@ -298,9 +340,14 @@ object SequencerScreen {
             if (playing) stopPlayback()
             selected = 0
             bar = 0
+            undoStack.clear()
             showSong()
         }
-        SongStore.onChangedElsewhere = { showSong() }
+        SongStore.onChangedElsewhere = {
+            // 戻すと、別のタブでの変更まで消してしまう。
+            undoStack.clear()
+            showSong()
+        }
         showSong()
     }
 
@@ -358,11 +405,7 @@ object SequencerScreen {
     }
 
     private fun resize(count: Int) {
-        val next = pattern.withBarCount(count)
-        // 「＋」で同じものが戻ってくるなら消えて困るものは無い。違うときだけ確かめる。
-        val loses = count < pattern.barCount && next.withBarCount(pattern.barCount) != pattern
-        if (loses && !window.confirm("${count + 1} 小節目を消します。元には戻せません。")) return
-        pattern = next
+        pattern = pattern.withBarCount(count)
         bar = bar.coerceAtMost(count - 1)
         onEdited()
         redrawGrid()
@@ -437,7 +480,32 @@ object SequencerScreen {
                 onEdited()
             },
             onRemove = { removeChord(slot) },
+            progressions = { ChordProgressions.seeds(key) },
+            barsLeft = plan.barCount - bar,
+            onProgression = ::placeProgression,
+            onClearAll = {
+                pattern = pattern.withoutChords()
+                onEdited()
+            }.takeIf { pattern.hasChords },
         )
+    }
+
+    /**
+     * 進行をまるごと置く。[overBars] なら開いている小節から 1 小節に 1 つずつ、
+     * そうでなければ開いている小節の中に等間隔で。通り道に前から置いてあった
+     * コードは外す（残すと、名前どおりの流れに鳴らない。本家と同じ）。
+     */
+    private fun placeProgression(chords: List<Chord>, overBars: Boolean) {
+        pattern = if (overBars) {
+            ChordProgressions.overBars(chords, bar, pattern.barCount).fold(pattern) { acc, at ->
+                acc.withoutChordsAt(at.bar).withChordAt(at.bar, 0, at.chord)
+            }
+        } else {
+            ChordProgressions.spread(chords).fold(pattern.withoutChordsAt(bar)) { acc, at ->
+                acc.withChordAt(bar, chordStepOf(at.slot), at.chord)
+            }
+        }
+        onEdited()
     }
 
     private fun removeChord(slot: Int) {
@@ -523,6 +591,7 @@ object SequencerScreen {
                 (if (!patterns[index].isEmpty()) " filled" else "")
             tab.setAttribute("aria-pressed", (index == selected).toString())
         }
+        byId<HTMLButtonElement>("seq-undo").disabled = undoStack.isEmpty()
     }
 
     /** パターンの中身をグリッド全体に描き直す（ランダム生成や切り替えのあと）。 */

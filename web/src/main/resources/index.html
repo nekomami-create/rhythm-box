@@ -62,6 +62,7 @@
       <button id="seq-toggle" class="primary" type="button">再生</button>
       <button id="seq-randomize" class="secondary" type="button">ランダム</button>
       <button id="seq-mixer" class="secondary" type="button">ミキサー</button>
+      <button id="seq-undo" class="secondary" type="button" title="打ち込みと和音の変更を 1 手戻す">戻す</button>
     </div>
     <div id="seq-bars" class="seq-bars" role="group" aria-label="編集する小節">
       <button id="seq-bar-add" class="seq-bar-tool" type="button" aria-label="小節を増やす" title="小節を増やす">＋</button>
@@ -88,7 +89,7 @@
       譜面のすぐ上の番号が小節で、＋ と − でパターンの長さ（1〜8 小節）を変えられます。
       「コード」の帯をタップすると、その位置から和音を変えられます（長押しか右クリックで
       外す）。和音が鳴るのは CHD の行を打った所です。音量や音色、ベースの動きは
-      「ミキサー」で変えられます。変えた内容は自動で保存されます。右上の曲名から、
+      「ミキサー」で変えられます。打ち込みと和音の変更は「戻す」で取り消せます。変えた内容は自動で保存されます。右上の曲名から、
       曲の切り替えやファイルへの書き出しができます。
     </p>
     <dialog id="chord-dialog" class="chord-dialog" aria-labelledby="chord-title">
@@ -96,6 +97,15 @@
         <h3><span id="chord-title"></span> <span id="chord-name" class="chip"></span></h3>
         <p id="chord-suggest-title" class="chord-heading"></p>
         <div id="chord-suggestions" class="chord-chips"></div>
+        <details id="chord-progressions">
+          <summary class="chord-heading">進行をまるごと置く</summary>
+          <div class="chord-chips two">
+            <button id="progression-bars" class="chord-chip" type="button">小節ごと</button>
+            <button id="progression-one" class="chord-chip" type="button">この小節に</button>
+          </div>
+          <p id="progression-hint" class="chord-heading"></p>
+          <div id="progression-list"></div>
+        </details>
         <p class="chord-heading">ルート</p>
         <div id="chord-roots" class="chord-chips six"></div>
         <p class="chord-heading">種類</p>
@@ -106,6 +116,9 @@
           <button id="chord-ok" class="primary" type="button">決定</button>
           <button id="chord-remove" class="secondary" type="button">外す</button>
           <button id="chord-cancel" class="secondary" type="button">キャンセル</button>
+        </div>
+        <div class="button-row">
+          <button id="chord-clear-all" class="secondary" type="button">このパターンに置いたコードをすべて外す</button>
         </div>
       </div>
     </dialog>

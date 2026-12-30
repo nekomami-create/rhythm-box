@@ -1,6 +1,7 @@
 package com.example.rhythmbox.web
 
 import com.example.rhythmbox.core.Chord
+import com.example.rhythmbox.core.ChordProgressions
 import com.example.rhythmbox.core.ChordQuality
 import com.example.rhythmbox.core.ChordSuggestion
 import kotlinx.browser.document
@@ -16,6 +17,15 @@ object ChordPicker {
     private var onPick: (Chord) -> Unit = {}
     private var onRemove: () -> Unit = {}
 
+    private var drawProgressions: () -> List<ChordProgressions.Seed> = { emptyList() }
+
+    /** 欄を開くまでは空。数が多く、毎回作ると再生中の音が遅れかねない。 */
+    private var progressions: List<ChordProgressions.Seed> = emptyList()
+    private var barsLeft = 1
+    private var overBars = true
+    private var onProgression: (List<Chord>, Boolean) -> Unit = { _, _ -> }
+    private var onClearAll: (() -> Unit)? = null
+
     fun init() {
         val dialog = byId<HTMLElement>("chord-dialog")
         byId<HTMLButtonElement>("chord-ok").onclick = {
@@ -27,11 +37,31 @@ object ChordPicker {
             onRemove()
         }
         byId<HTMLButtonElement>("chord-cancel").onclick = { close() }
+        val section = byId<HTMLElement>("chord-progressions")
+        section.addEventListener("toggle", {
+            if (section.hasAttribute("open") && progressions.isEmpty()) {
+                progressions = drawProgressions()
+                renderProgressions()
+            }
+        })
+        byId<HTMLButtonElement>("chord-clear-all").onclick = {
+            close()
+            onClearAll?.invoke()
+        }
+        for ((id, value) in listOf("progression-bars" to true, "progression-one" to false)) {
+            byId<HTMLButtonElement>(id).onclick = {
+                overBars = value
+                renderProgressions()
+            }
+        }
         // 中身は子要素が覆っているので、dialog 自身へのクリックは枠の外（背景）だけ。
         dialog.addEventListener("click", { e: Event -> if (e.target == dialog) close() })
     }
 
-    /** [removable] は、その枠にすでにコードが置いてあるか。 */
+    /**
+     * [removable] は、その枠にすでにコードが置いてあるか。[barsLeft] は、開いている
+     * 小節からパターンの終わりまでの小節数。[onClearAll] は、置いたコードが無ければ null。
+     */
     fun open(
         title: String,
         suggestionTitle: String,
@@ -41,12 +71,26 @@ object ChordPicker {
         onPreview: (Chord) -> Unit,
         onPick: (Chord) -> Unit,
         onRemove: () -> Unit,
+        progressions: () -> List<ChordProgressions.Seed>,
+        barsLeft: Int,
+        onProgression: (chords: List<Chord>, overBars: Boolean) -> Unit,
+        onClearAll: (() -> Unit)?,
     ) {
         chord = current
         this.suggestions = suggestions
         this.onPreview = onPreview
         this.onPick = onPick
         this.onRemove = onRemove
+        drawProgressions = progressions
+        this.progressions = emptyList()
+        this.barsLeft = barsLeft
+        this.onProgression = onProgression
+        this.onClearAll = onClearAll
+        // 本来の読み方は小節ごと。1 小節しか入らないなら、進行にならないので小節の中へ。
+        overBars = barsLeft > 1
+        byId<HTMLElement>("chord-progressions").removeAttribute("open")
+        byId<HTMLElement>("chord-clear-all").classList.toggle("hidden", onClearAll == null)
+        renderProgressions()
         byId<HTMLElement>("chord-title").textContent = title
         byId<HTMLElement>("chord-suggest-title").textContent = suggestionTitle
         byId<HTMLElement>("chord-remove").classList.toggle("hidden", !removable)
@@ -89,6 +133,41 @@ object ChordPicker {
             listOf(Triple("なし", chord.bass == null, chord.copy(bass = null))) +
                 basses.map { Triple(Chord.ROOT_NAMES[it], chord.bass == it, chord.copy(bass = it)) },
         )
+    }
+
+    private fun renderProgressions() {
+        for ((id, value) in listOf("progression-bars" to true, "progression-one" to false)) {
+            val button = byId<HTMLElement>(id)
+            button.classList.toggle("active", overBars == value)
+            button.setAttribute("aria-pressed", (overBars == value).toString())
+        }
+        byId<HTMLElement>("progression-hint").textContent = when {
+            !overBars -> "この小節に、1 拍に 1 つずつ置きます。鳴るのは CHD の行を打った所です。"
+            barsLeft < ChordProgressions.BARS ->
+                "この小節から、1 小節に 1 つずつ置きます。残りが $barsLeft 小節なので、（ ）のコードは入りません。" +
+                    "「＋」で小節を増やすと入ります。"
+            else -> "この小節から、1 小節に 1 つずつ置きます。"
+        }
+        val list = byId<HTMLElement>("progression-list")
+        list.innerHTML = ""
+        for (seed in progressions) {
+            val button = document.createElement("button") as HTMLButtonElement
+            button.type = "button"
+            button.className = "progression"
+            val name = document.createElement("small") as HTMLElement
+            name.textContent = seed.name
+            val chords = document.createElement("span") as HTMLElement
+            chords.textContent = seed.chords
+                .mapIndexed { index, chord -> if (overBars && index >= barsLeft) "(${chord.name})" else chord.name }
+                .joinToString(" - ")
+            button.appendChild(name)
+            button.appendChild(chords)
+            button.onclick = {
+                close()
+                onProgression(seed.chords, overBars)
+            }
+            list.appendChild(button)
+        }
     }
 
     /** [options] は、表示名・選択中か・押したときのコード。 */
