@@ -127,7 +127,6 @@ object SongsDialog {
     /** Android 版で作った曲のうち、この画面ではまだ鳴らせないものを知らせる。 */
     private fun missingParts(song: Song): String {
         val parts = buildList {
-            if (song.patterns.any { it.barCount > 1 }) add("2 小節目以降")
             if (song.patterns.any { it.leadNoteCount() > 0 }) add("リード")
             if (song.swing > 0f) add("ハネ")
         }

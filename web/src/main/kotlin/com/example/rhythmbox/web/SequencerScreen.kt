@@ -1,6 +1,5 @@
 package com.example.rhythmbox.web
 
-import com.example.rhythmbox.core.Bar
 import com.example.rhythmbox.core.Bassline
 import com.example.rhythmbox.core.CHORD_SLOTS
 import com.example.rhythmbox.core.Chord
@@ -37,7 +36,7 @@ import kotlin.random.Random
  * 「パターン」画面（Android 版の Sequencer 画面に相当）。段階的に機能を
  * 増やしている途中で、今はドラム・コード・ベースの打ち込みグリッド、
  * 再生、ランダム生成、強弱・ミュート、パターン A〜H の切り替え、帯での
- * コード配置、ミキサー、曲の保存が使える（第 8 段）。
+ * コード配置、ミキサー、曲の保存、複数小節のパターンが使える（第 9 段）。
  *
  * 打ち込み・和音・テンポ・ミキサーの設定は、すべて [SongStore] の開いている曲に
  * 直接書く。変えれば勝手に保存される。
@@ -60,7 +59,10 @@ import kotlin.random.Random
  * 本家と同じ [PlaybackPlan] に決めさせる。帯は「何の和音か」だけを決め、
  * いつ鳴るかは CHD 行の打点のまま。
  *
- * 決まった長さ（1 小節）のループなので、鑑賞モードのような先読みは不要。
+ * グリッドと帯には、パターンの中の 1 小節（[bar]）だけを出す。再生中は鳴って
+ * いる小節に付いていき、自分で小節を選ぶか何かを書き換えたら、そこに留まる。
+ *
+ * 決まった長さ（1〜8 小節）のループなので、鑑賞モードのような先読みは不要。
  * 鳴らす音（[ToneNote]）は、打ち込みや設定を変えたときに**再生中の
  * コールバックの外**で用意しておき（[prepareNotes]）、ステップごとの
  * コールバックは用意済みのものを鳴らすだけに専念させる。
@@ -93,18 +95,42 @@ object SequencerScreen {
     }
 
     private val patterns: List<Pattern> get() = SongStore.song.patterns
-    private val patternChords: List<Chord> get() = SongStore.song.patternChords
     private var selected = 0
+
+    /** グリッドに出している、パターンの中の小節。 */
+    private var bar = 0
+
+    /** 選んでいるパターンの再生プラン。どの小節のどこで何の和音が鳴るかを引く。 */
+    private var plan = PlaybackPlan(emptyList(), emptyList())
 
     /** 選んでいるパターン。 */
     private var pattern: Pattern
         get() = patterns[selected]
         set(value) = SongStore.update { it.withPattern(selected, value) }
 
-    /** 選んでいるパターンの和音。 */
+    /**
+     * 帯に何も置いていないときに、この小節で鳴る和音。
+     *
+     * 本家と同じく、曲構成で使っているパターンならそのブロックの小節ごとの和音、
+     * 使っていなければパターンの和音（全小節で共通）になる。
+     */
     private var chord: Chord
-        get() = patternChords[selected]
-        set(value) = SongStore.update { it.withPatternChord(selected, value) }
+        get() = plan.barAt(bar).chord
+        set(value) = SongStore.update { song ->
+            val block = blockOf(song)
+            if (block == null) {
+                song.withPatternChord(selected, value)
+            } else {
+                val fallback = song.patternChord(selected)
+                // ブロックより長いパターンでも小節ごとに変えられるよう、足りないぶんを埋めておく。
+                val size = maxOf(block.repeat, block.chords.size, pattern.barCount)
+                val chords = List(size) { if (it == bar) value else block.chordAt(it, fallback) }
+                song.copy(arrangement = song.arrangement.map { if (it === block) it.copy(chords = chords) else it })
+            }
+        }
+
+    /** 選んでいるパターンの和音を決めている、曲構成のブロック（[PlaybackPlan.single] と同じ選び方）。 */
+    private fun blockOf(song: Song) = song.arrangement.firstOrNull { it.patternIndex == selected }
 
     private val bpm: Int get() = SongStore.song.bpm
 
@@ -116,7 +142,9 @@ object SequencerScreen {
 
     /** 変換済みのドラム。もう一方のキットは、選ばれてから少しずつ用意する。 */
     private val drumKits = mutableMapOf<DrumKit, List<dynamic>>()
-    private val tonal = MutableList(Song.PATTERN_COUNT) { TonalNotes(emptyMap(), emptyMap()) }
+
+    /** パターンごとに、小節の順で並べた用意済みの音。 */
+    private val prepared = MutableList(Song.PATTERN_COUNT) { emptyList<BarNotes>() }
 
     /** 止め合う組ごとに、最後に鳴らしたドラム。 */
     private val ringingDrums = mutableMapOf<Voice, dynamic>()
@@ -125,12 +153,24 @@ object SequencerScreen {
     private var chordOut: dynamic = null
     private var bassOut: dynamic = null
     private var playing = false
-    private var absoluteStep = 0
+    private var playBar = 0
+    private var playStep = 0
+
+    /** 鳴っている小節を画面に出し続けるか（本人の設定）。 */
+    private var follow = true
+
+    /** 自分で小節を選んだか書き換えたので、次に再生するまで付いていかない。 */
+    private var followSuspended = false
+    private val following get() = follow && !followSuspended
+
+    /** マスを押している最中。指の下で小節が入れ替わらないようにする。 */
+    private var pressing = false
 
     private val rowViews = mutableMapOf<Int, Pair<HTMLElement, HTMLButtonElement>>()
     private lateinit var cells: List<List<HTMLElement>>
     private lateinit var tabs: List<HTMLButtonElement>
     private lateinit var chordSlots: List<HTMLElement>
+    private lateinit var barTabs: List<HTMLButtonElement>
 
     /** グリッドの行。ドラムのあとにコード・ベースが並ぶ（Android 版の stepRows と同じ順）。 */
     private val rows: List<Pair<Int, String>> =
@@ -156,18 +196,17 @@ object SequencerScreen {
             val rowCells = mutableListOf<HTMLElement>()
             for (step in 0 until STEPS_PER_BAR) {
                 val cell = document.createElement("div") as HTMLElement
-                cell.className = seqCellClass(row, step)
                 bindCell(
                     cell,
                     onTap = {
-                        pattern = pattern.toggleAt(0, row, step)
-                        cell.className = seqCellClass(row, step)
-                        onPatternEdited()
+                        pattern = pattern.toggleAt(bar, row, step)
+                        cell.className = seqCellClass(pattern.at(bar), row, step)
+                        onEdited()
                     },
                     onLongPress = {
-                        pattern = pattern.cycleLevelAt(0, row, step)
-                        cell.className = seqCellClass(row, step)
-                        onPatternEdited()
+                        pattern = pattern.cycleLevelAt(bar, row, step)
+                        cell.className = seqCellClass(pattern.at(bar), row, step)
+                        onEdited()
                     },
                 )
                 rowDiv.appendChild(cell)
@@ -203,16 +242,17 @@ object SequencerScreen {
             tab.textContent = item.name
             tab.addEventListener("click", {
                 selected = index
+                bar = 0
                 showSelectedPattern()
             })
             tabBar.appendChild(tab)
             tab
         }
+        initBars()
 
         fun onChordChange() {
             chord = Chord(root = chordRootSelect.value.toInt(), quality = ChordQuality.valueOf(chordQualitySelect.value))
-            redrawChords()
-            prepareNotes()
+            onEdited()
         }
         chordRootSelect.addEventListener("change", { onChordChange() })
         chordQualitySelect.addEventListener("change", { onChordChange() })
@@ -229,12 +269,14 @@ object SequencerScreen {
 
         val styleSelect = byId<HTMLSelectElement>("seq-rhythm-style")
         styleSelect.setOptions(listOf("auto" to "おまかせ") + RhythmStyle.entries.map { it.name to it.label })
+        val scopeSelect = byId<HTMLSelectElement>("seq-rhythm-scope")
         val randomizeButton = byId<HTMLButtonElement>("seq-randomize")
         randomizeButton.onclick = {
             val style = styleSelect.value.takeUnless { it == "auto" }?.let { RhythmStyle.valueOf(it) }
-            pattern = pattern.withRhythmAt(0, SongEditor.drawRhythm(style, pattern.name, Random))
+            val target = bar.takeIf { scopeSelect.value == "bar" }
+            SongStore.update { SongEditor.withGeneratedRhythm(it, listOf(selected), target, style, Random) }
+            onEdited()
             redrawGrid()
-            onPatternEdited()
         }
 
         val button = byId<HTMLButtonElement>("seq-toggle")
@@ -255,6 +297,7 @@ object SequencerScreen {
         SongStore.onOpened = {
             if (playing) stopPlayback()
             selected = 0
+            bar = 0
             showSong()
         }
         SongStore.onChangedElsewhere = { showSong() }
@@ -276,11 +319,57 @@ object SequencerScreen {
     }
 
     private fun showSelectedPattern() {
-        byId<HTMLSelectElement>("seq-chord-root").value = chord.root.toString()
-        byId<HTMLSelectElement>("seq-chord-quality").value = chord.quality.name
-        redrawGrid()
+        plan = PlaybackPlan.single(SongStore.song, selected)
         redrawTabs()
+        showBar(bar)
+    }
+
+    /** パターンの [index] 小節目を画面に出す。 */
+    private fun showBar(index: Int) {
+        bar = index.coerceIn(0, plan.barCount - 1)
+        redrawGrid()
+        redrawBars()
         redrawChords()
+    }
+
+    /** 小節を選ぶ帯。＋ / − がパターンの長さそのものを変える。 */
+    private fun initBars() {
+        val bars = byId<HTMLElement>("seq-bars")
+        val more = byId<HTMLButtonElement>("seq-bar-add")
+        barTabs = List(Pattern.MAX_BARS) { index ->
+            val tab = document.createElement("button") as HTMLButtonElement
+            tab.type = "button"
+            tab.appendChild(document.createElement("span").also { it.textContent = "${index + 1}" })
+            tab.appendChild(document.createElement("small"))
+            tab.addEventListener("click", {
+                suspendFollow()
+                showBar(index)
+            })
+            bars.insertBefore(tab, more)
+            tab
+        }
+        more.onclick = { resize(pattern.barCount + 1) }
+        byId<HTMLButtonElement>("seq-bar-remove").onclick = { resize(pattern.barCount - 1) }
+        byId<HTMLButtonElement>("seq-follow").onclick = {
+            follow = !following
+            followSuspended = false
+            redrawBars()
+        }
+    }
+
+    private fun resize(count: Int) {
+        val next = pattern.withBarCount(count)
+        // 「＋」で同じものが戻ってくるなら消えて困るものは無い。違うときだけ確かめる。
+        val loses = count < pattern.barCount && next.withBarCount(pattern.barCount) != pattern
+        if (loses && !window.confirm("${count + 1} 小節目を消します。元には戻せません。")) return
+        pattern = next
+        bar = bar.coerceAtMost(count - 1)
+        onEdited()
+        redrawGrid()
+    }
+
+    private fun suspendFollow() {
+        if (playing) followSuspended = true
     }
 
     /**
@@ -297,6 +386,7 @@ object SequencerScreen {
         }
         cell.addEventListener("pointerdown", { e: Event ->
             cancelTimer()
+            pressing = true
             touch = (e as PointerEvent).pointerType != "mouse"
             longPressed = false
             if (touch) {
@@ -308,7 +398,10 @@ object SequencerScreen {
         })
         // 縦スクロールが始まると pointercancel、指がマスから外れると pointerleave が来る。
         for (type in listOf("pointerup", "pointercancel", "pointerleave")) {
-            cell.addEventListener(type, { cancelTimer() })
+            cell.addEventListener(type, {
+                pressing = false
+                cancelTimer()
+            })
         }
         cell.addEventListener("contextmenu", { e: Event ->
             e.preventDefault()
@@ -320,38 +413,36 @@ object SequencerScreen {
         })
     }
 
-    /** 1 小節ループとして見た再生プラン。どのステップで何の和音が鳴るかを引く。 */
-    private fun planOf(index: Int) = PlaybackPlan(patterns, listOf(Bar(index, patternChords[index])))
-
     private fun openChordPicker(slot: Int) {
+        // 選んでいる間に、画面の小節が先へ進まないようにする。
+        suspendFollow()
+        redrawBars()
         val step = chordStepOf(slot)
-        val plan = planOf(selected)
-        val placed = pattern.chordSlotAt(0, slot)
-        val before = if (step > 0) plan.chordAt(0, step - 1) else null
-        val key = ChordSuggester.detectKey(patternChords)
+        val placed = pattern.chordSlotAt(bar, slot)
+        val before = when {
+            step > 0 -> plan.chordAt(bar, step - 1)
+            bar > 0 -> plan.chordAt(bar - 1, STEPS_PER_BAR - 1)
+            else -> null
+        }
+        val key = SongStore.song.key ?: ChordSuggester.detectKey(SongEditor.chords(SongStore.song))
         ChordPicker.open(
-            title = "${slot / 2 + 1} 拍目" + (if (slot % 2 == 1) "の裏" else ""),
+            title = (if (plan.barCount > 1) "${bar + 1} 小節目・" else "") + "${slot / 2 + 1} 拍目" + (if (slot % 2 == 1) "の裏" else ""),
             suggestionTitle = (before?.let { "${it.name} のつぎに合うコード" } ?: "このキーでよく使うコード") + "（${key.name}）",
-            current = placed ?: plan.chordAt(0, step),
+            current = placed ?: plan.chordAt(bar, step),
             removable = placed != null,
             suggestions = ChordSuggester.suggest(before, key),
             onPreview = ::previewChord,
             onPick = {
-                pattern = pattern.withChordAt(0, step, it)
-                onChordsPlaced()
+                pattern = pattern.withChordAt(bar, step, it)
+                onEdited()
             },
             onRemove = { removeChord(slot) },
         )
     }
 
     private fun removeChord(slot: Int) {
-        pattern = pattern.withoutChordAt(0, chordStepOf(slot))
-        onChordsPlaced()
-    }
-
-    private fun onChordsPlaced() {
-        redrawChords()
-        prepareNotes()
+        pattern = pattern.withoutChordAt(bar, chordStepOf(slot))
+        onEdited()
     }
 
     private fun previewChord(chord: Chord) {
@@ -379,10 +470,13 @@ object SequencerScreen {
 
     /** 帯を描き直す。置いていない枠には、そこで実際に鳴る和音を薄く出す。 */
     private fun redrawChords() {
-        val plan = planOf(selected)
+        val perBar = plan.barCount > 1 && blockOf(SongStore.song) != null
+        byId<HTMLElement>("seq-chord-label").textContent = if (perBar) "${bar + 1} 小節目のコード" else "基本のコード"
+        byId<HTMLSelectElement>("seq-chord-root").value = chord.root.toString()
+        byId<HTMLSelectElement>("seq-chord-quality").value = chord.quality.name
         chordSlots.forEachIndexed { slot, cell ->
-            val placed = pattern.chordSlotAt(0, slot)
-            val name = (placed ?: plan.chordAt(0, chordStepOf(slot))).name
+            val placed = pattern.chordSlotAt(bar, slot)
+            val name = (placed ?: plan.chordAt(bar, chordStepOf(slot))).name
             cell.className = "seq-chord" + (if (slot % 2 == 0) " beat" else "") + (if (placed != null) " on" else "") +
                 (if (name.length > 4) " long" else "")
             cell.textContent = name
@@ -390,9 +484,36 @@ object SequencerScreen {
         }
     }
 
-    private fun onPatternEdited() {
+    /** 選んでいるパターンを書き換えたあと。グリッドのマスは、書き換えた側で描き直す。 */
+    private fun onEdited() {
+        suspendFollow()
+        plan = PlaybackPlan.single(SongStore.song, selected)
+        if (ctx != null) prepared[selected] = notesOf(plan)
         redrawTabs()
-        prepareNotes()
+        redrawBars()
+        redrawChords()
+    }
+
+    private fun redrawBars() {
+        val count = plan.barCount
+        barTabs.forEachIndexed { index, tab ->
+            tab.className = "seq-bar" +
+                (if (index >= count) " hidden" else "") +
+                (if (index == bar) " active" else "") +
+                (if (playing && index == playBar) " playing" else "")
+            tab.setAttribute("aria-pressed", (index == bar).toString())
+            if (index < count) {
+                val name = plan.chordAt(index).name
+                tab.lastElementChild!!.textContent = name
+                tab.setAttribute("aria-label", "${index + 1} 小節目（$name）")
+            }
+        }
+        byId<HTMLElement>("seq-bars").classList.toggle("many", count > 4)
+        byId<HTMLButtonElement>("seq-bar-add").disabled = count >= Pattern.MAX_BARS
+        byId<HTMLButtonElement>("seq-bar-remove").disabled = count <= 1
+        val button = byId<HTMLButtonElement>("seq-follow")
+        button.classList.toggle("hidden", count <= 1)
+        button.setAttribute("aria-pressed", following.toString())
     }
 
     private fun redrawTabs() {
@@ -406,16 +527,17 @@ object SequencerScreen {
 
     /** パターンの中身をグリッド全体に描き直す（ランダム生成や切り替えのあと）。 */
     private fun redrawGrid() {
+        val grid = pattern.at(bar)
         for ((row, _) in rows) {
             for (step in 0 until STEPS_PER_BAR) {
-                cells[row][step].className = seqCellClass(row, step)
+                cells[row][step].className = seqCellClass(grid, row, step)
             }
         }
     }
 
-    private fun seqCellClass(row: Int, step: Int): String {
-        val on = pattern.isOn(row, step)
-        val level = pattern.levelAt(row, step)
+    private fun seqCellClass(grid: Pattern, row: Int, step: Int): String {
+        val on = grid.isOn(row, step)
+        val level = grid.levelAt(row, step)
         val classes = StringBuilder("seq-cell")
         if (step % 4 == 0) classes.append(" beat")
         if (row >= ROW_CHORD) classes.append(" melodic")
@@ -429,12 +551,12 @@ object SequencerScreen {
      * ドラムを 1 発鳴らす。本家と同じく、打点の位置で高さをわずかに揺らし、
      * 同じ音色の前の音は止める（ハイハットはクローズドとオープンで止め合う）。
      */
-    private fun playDrum(buffer: dynamic, voice: Voice, step: Int, time: Double, destination: dynamic) {
+    private fun playDrum(buffer: dynamic, grid: Pattern, voice: Voice, time: Double, destination: dynamic) {
         val source = ctx.createBufferSource()
         source.buffer = buffer
-        source.playbackRate.value = PlaybackEngine.drumRateAt(0, step, voice.ordinal)
+        source.playbackRate.value = PlaybackEngine.drumRateAt(playBar, playStep, voice.ordinal)
         val gainNode = ctx.createGain()
-        gainNode.gain.value = pattern.levelAt(voice.ordinal, step).gain
+        gainNode.gain.value = grid.levelAt(voice.ordinal, playStep).gain
         source.connect(gainNode)
         gainNode.connect(destination)
         val group = if (voice == Voice.OPEN_HAT) Voice.CLOSED_HAT else voice
@@ -461,13 +583,8 @@ object SequencerScreen {
     private fun drumBuffer(kit: DrumKit, voice: Voice): dynamic =
         toAudioBuffer(ctx, DrumSynth.render(voice, sampleRate, kit), sampleRate, channels = 1)
 
-    /** 1 パターンぶんの、ステップごとに鳴らすコードとベースの音。 */
-    private class TonalNotes(val chord: Map<Int, List<ToneNote>>, val bass: Map<Int, ToneNote>)
-
-    /** 選んでいるパターンの CHD/BAS を用意し直す。まだ音を出せない間は何もしない。 */
-    private fun prepareNotes() {
-        if (ctx != null) tonal[selected] = notesOf(selected)
-    }
+    /** 1 小節ぶんの打ち込みと、ステップごとに鳴らすコードとベースの音。 */
+    private class BarNotes(val grid: Pattern, val chord: Map<Int, List<ToneNote>>, val bass: Map<Int, ToneNote>)
 
     /**
      * 全パターンぶんを用意し直す（再生開始時と、全パターンに効く設定の変更時）。
@@ -475,7 +592,7 @@ object SequencerScreen {
      */
     private fun prepareAllNotes() {
         if (ctx == null) return
-        for (index in patterns.indices) tonal[index] = notesOf(index)
+        for (index in patterns.indices) prepared[index] = notesOf(PlaybackPlan.single(SongStore.song, index))
     }
 
     /** 「伸び」を反映した音色。 */
@@ -484,12 +601,13 @@ object SequencerScreen {
         return with(ToneSynth) { timbre(instrument, set = mix.soundSet).withHold(mix.track(instrument.trackIndex).hold) }
     }
 
+    private fun notesOf(plan: PlaybackPlan): List<BarNotes> = List(plan.barCount) { barNotesOf(plan, it) }
+
     /** 何を鳴らすかは [PlaybackEngine] の fireStep と同じ決め方。 */
-    private fun notesOf(index: Int): TonalNotes {
+    private fun barNotesOf(plan: PlaybackPlan, bar: Int): BarNotes {
         val mix = MixerDialog.song
         val player = tones!!
-        val pattern = patterns[index]
-        val plan = planOf(index)
+        val pattern = plan.patternAt(bar)
         val chordTimbre = timbreOf(Instrument.CHORD)
         val bassTimbre = timbreOf(Instrument.BASS)
         val chordNotes = mutableMapOf<Int, List<ToneNote>>()
@@ -500,7 +618,7 @@ object SequencerScreen {
                     pattern.nextHit(ROW_CHORD, step) - step, chordTimbre.maxGateSteps, bpm, sampleRate,
                 )
                 val velocity = pattern.levelAt(ROW_CHORD, step).gain
-                val voicing = voicingAt(plan, step)
+                val voicing = voicingAt(plan, bar, step)
                 chordNotes[step] = if (mix.chordStyle.chipArpeggio) {
                     listOf(player.arpeggio(voicing, mix.arpeggioSpeed.ticks, chordTimbre, gate, velocity))
                 } else {
@@ -511,10 +629,10 @@ object SequencerScreen {
             if (pattern.isOn(ROW_BASS, step)) {
                 val nextHit = pattern.nextHit(ROW_BASS, step)
                 val midi = Bassline.noteAt(
-                    chord = plan.chordAt(0, step),
-                    next = plan.nextChordAt(0, step),
+                    chord = plan.chordAt(bar, step),
+                    next = plan.nextChordAt(bar, step),
                     hitIndex = pattern.hitIndex(ROW_BASS, step),
-                    last = nextHit >= plan.nextChangeStepAt(0, step),
+                    last = nextHit >= plan.nextChangeStepAt(bar, step),
                     style = mix.bassStyle,
                 )
                 val gate = PlaybackEngine.holdFrames(nextHit - step, bassTimbre.maxGateSteps, bpm, sampleRate)
@@ -522,14 +640,14 @@ object SequencerScreen {
                     player.note(Instrument.BASS, midi, bassTimbre, gate, pattern.levelAt(ROW_BASS, step).gain)
             }
         }
-        return TonalNotes(chordNotes, bassNotes)
+        return BarNotes(pattern, chordNotes, bassNotes)
     }
 
     /** 「積み方」を反映した和音の音。高速アルペジオには低いルートを足さない（本家と同じ）。 */
-    private fun voicingAt(plan: PlaybackPlan, step: Int): List<Int> {
+    private fun voicingAt(plan: PlaybackPlan, bar: Int, step: Int): List<Int> {
         val mix = MixerDialog.song
-        val chord = plan.chordAt(0, step)
-        val notes = if (mix.chordVoicing.smooth) plan.voicingAt(0, step) else chord.voicing()
+        val chord = plan.chordAt(bar, step)
+        val notes = if (mix.chordVoicing.smooth) plan.voicingAt(bar, step) else chord.voicing()
         if (!mix.chordVoicing.lowRoot || mix.chordStyle.chipArpeggio) return notes
         return listOf(Voicing.lowRoot(chord)) + notes
     }
@@ -548,7 +666,11 @@ object SequencerScreen {
 
     private fun startPlayback() {
         playing = true
+        followSuspended = false
+        playBar = 0
+        playStep = 0
         byId<HTMLElement>("seq-toggle").textContent = "停止"
+        redrawBars()
         withAudio {
             if (!playing) return@withAudio
             val t = Tone.getTransport()
@@ -563,36 +685,45 @@ object SequencerScreen {
             bassOut = ctx.createGain()
             bassOut.connect(mixer.input(ROW_BASS))
             t.bpm.value = bpm
-            absoluteStep = 0
 
             scheduleId = t.scheduleRepeat({ time: Double ->
-                val step = absoluteStep % STEPS_PER_BAR
-                // パターンは毎ステップ最新の状態を読む。ここでは何も計算せず、
-                // 用意済みのものを鳴らすだけ。
+                // 毎ステップ最新の状態を読む。ここでは何も計算せず、用意済みのものを
+                // 鳴らすだけ。短いパターンに切り替えたら頭の小節へ戻る。
+                val bars = prepared[selected]
+                if (playBar >= bars.size) playBar = 0
+                val now = bars[playBar]
                 if (MixerDialog.song.drumKit in drumKits) kit = MixerDialog.song.drumKit
                 val drums = drumKits.getValue(kit)
                 for (voice in Voice.entries) {
-                    if (pattern.isOn(voice.ordinal, step)) {
-                        playDrum(drums[voice.ordinal], voice, step, time, mixer.input(voice.ordinal))
+                    if (now.grid.isOn(voice.ordinal, playStep)) {
+                        playDrum(drums[voice.ordinal], now.grid, voice, time, mixer.input(voice.ordinal))
                     }
                 }
-                tonal[selected].chord[step]?.forEach { player.play(it, time, chordOut) }
-                tonal[selected].bass[step]?.let { player.play(it, time, bassOut) }
-                highlightStep(step)
-                absoluteStep++
+                now.chord[playStep]?.forEach { player.play(it, time, chordOut) }
+                now.bass[playStep]?.let { player.play(it, time, bassOut) }
+                showPlayhead()
+                playStep++
+                if (playStep == STEPS_PER_BAR) {
+                    playStep = 0
+                    playBar++
+                }
                 Unit
             }, "16n")
             t.start()
         }
     }
 
-    private fun highlightStep(step: Int) {
+    /** 鳴っている位置を示す。グリッドで光るのは、鳴っている小節を開いているときだけ。 */
+    private fun showPlayhead() {
+        if (following && !pressing && bar != playBar) showBar(playBar)
+        barTabs.forEachIndexed { index, tab -> tab.classList.toggle("playing", index == playBar) }
+        val step = if (bar == playBar) playStep else -1
         for (row in cells) {
             for (s in row.indices) {
                 row[s].classList.toggle("playing", s == step)
             }
         }
-        chordSlots.forEachIndexed { slot, cell -> cell.classList.toggle("playing", slot == chordSlotOf(step)) }
+        chordSlots.forEachIndexed { slot, cell -> cell.classList.toggle("playing", step >= 0 && slot == chordSlotOf(step)) }
     }
 
     private fun stopPlayback() {
@@ -608,6 +739,6 @@ object SequencerScreen {
         for (row in cells) {
             for (cell in row) cell.classList.remove("playing")
         }
-        for (cell in chordSlots) cell.classList.remove("playing")
+        for (cell in chordSlots + barTabs) cell.classList.remove("playing")
     }
 }

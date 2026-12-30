@@ -229,8 +229,72 @@ audio {
   color: #0d1510;
 }
 
-.seq-grid {
+.seq-bars {
+  display: flex;
+  gap: 4px;
   margin-top: 16px;
+}
+
+.seq-bar,
+.seq-bar-tool {
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.seq-bar {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.seq-bar small {
+  margin-left: 6px;
+  color: inherit;
+  font-size: 11px;
+  font-weight: 400;
+  opacity: 0.75;
+}
+
+.seq-bar.active {
+  background: #4a6fb5;
+}
+
+.seq-bar.playing {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.seq-bar-tool {
+  flex: 0 0 36px;
+  background: none;
+}
+
+.seq-bar-tool:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+#seq-follow {
+  flex-basis: 44px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#seq-follow[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.seq-grid {
+  margin-top: 8px;
 }
 
 /* 16 マスで行の幅を等分する。横スクロールさせず、スマホの縦画面にも収める。 */
@@ -412,6 +476,7 @@ audio {
 }
 
 .button-row .hidden,
+.seq-bars .hidden,
 .mix-field.hidden {
   display: none;
 }
@@ -651,8 +716,37 @@ input[type="text"] {
     padding: 4px 10px;
   }
 
+  .seq-bars {
+    gap: 3px;
+    margin-top: 10px;
+  }
+
+  .seq-bar,
+  .seq-bar-tool {
+    height: 30px;
+  }
+
+  .seq-bar-tool {
+    flex-basis: 28px;
+  }
+
+  #seq-follow {
+    flex-basis: 34px;
+    font-size: 11px;
+  }
+
+  .seq-bar small {
+    margin-left: 3px;
+    font-size: 10px;
+  }
+
+  /* 5 小節以上だと和音の名前まで入らない。開いた小節の帯で分かる。 */
+  .seq-bars.many small {
+    display: none;
+  }
+
   .seq-grid {
-    margin-top: 12px;
+    margin-top: 6px;
   }
 
   /* 16px 未満だと iOS Safari が入力時に画面を拡大し、グリッドがはみ出す。 */
@@ -667,7 +761,7 @@ input[type="text"] {
 
   .seq-mute {
     flex-basis: 34px;
-    height: 31px;
+    height: 29px;
     font-size: 11px;
   }
 
@@ -677,7 +771,7 @@ input[type="text"] {
   }
 
   .seq-cell {
-    height: 31px;
+    height: 29px;
     border-width: 1px;
     border-radius: 4px;
   }

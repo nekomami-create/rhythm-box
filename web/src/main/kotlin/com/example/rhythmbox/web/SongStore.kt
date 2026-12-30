@@ -24,6 +24,9 @@ object SongStore {
     private const val CURRENT_KEY = "breakbox.current"
     private const val SAVE_DELAY_MS = 400
 
+    /** これがあれば、保存してある曲の和音は [keepOldChords] を通っている。 */
+    private const val CHORDS_KEY = "breakbox.chords"
+
     enum class Status { SAVED, FAILED }
 
     var library = SongLibrary()
@@ -60,11 +63,17 @@ object SongStore {
                 if (song != null) songs += song else unreadable++
             }
             current = storage[CURRENT_KEY]
+            if (storage[CHORDS_KEY] == null) {
+                for (i in songs.indices) songs[i] = keepOldChords(songs[i])
+                unsaved += songs.map { it.id }
+            }
         } catch (e: dynamic) {
             // 保存が禁止されている。書こうとしたときに知らせる。
         }
         library = if (songs.isEmpty()) firstLibrary() else SongLibrary(songs.sortedByDescending { it.updatedAt }, current)
         song = library.current()!!
+        // 「はじめての曲」だけなら、最初の編集まで何も書かない。
+        if (songs.isNotEmpty()) flush()
 
         // 閉じる・切り替える直前の編集を落とさない。
         window.addEventListener("pagehide", { flush() })
@@ -138,6 +147,7 @@ object SongStore {
                 unsaved -= id
             }
             window.localStorage.setItem(CURRENT_KEY, song.id)
+            window.localStorage.setItem(CHORDS_KEY, "1")
             onStatus(Status.SAVED)
         } catch (e: dynamic) {
             // 容量がいっぱいか、保存が禁止されている。次の編集でまた試す。
@@ -179,6 +189,21 @@ object SongStore {
             song = changed
             onChangedElsewhere()
         }
+    }
+
+    /**
+     * 複数小節に対応する前のこの画面は、パターンの和音だけを鳴らし、曲構成に書いてある
+     * 和音は見ていなかった。その頃に作った曲の響きが変わらないよう、曲構成のほうを
+     * 鳴っていた和音に揃える。曲構成が初期値のままでない曲（Android 版で作った曲）は、
+     * 本来の和音で鳴るようになるので触らない。
+     */
+    private fun keepOldChords(old: Song): Song {
+        if (old.arrangement != Song.newSong("", "").arrangement) return old
+        return old.copy(
+            arrangement = old.arrangement.map { step ->
+                step.copy(chords = List(step.repeat) { old.patternChord(step.patternIndex) })
+            },
+        )
     }
 
     private fun firstLibrary(): SongLibrary {

@@ -63,19 +63,29 @@
       <button id="seq-randomize" class="secondary" type="button">ランダム</button>
       <button id="seq-mixer" class="secondary" type="button">ミキサー</button>
     </div>
+    <div id="seq-bars" class="seq-bars" role="group" aria-label="編集する小節">
+      <button id="seq-bar-add" class="seq-bar-tool" type="button" aria-label="小節を増やす" title="小節を増やす">＋</button>
+      <button id="seq-bar-remove" class="seq-bar-tool" type="button" aria-label="小節を減らす" title="小節を減らす">−</button>
+      <button id="seq-follow" class="seq-bar-tool" type="button" title="再生中、鳴っている小節を表示する">追従</button>
+    </div>
     <div class="seq-grid">
       <div id="seq-chords" class="seq-row"><span class="seq-band-label">コード</span></div>
       <div id="seq-grid"></div>
     </div>
     <div class="form-row">
       <label>テンポ<input id="seq-bpm" type="number" min="40" max="240" /></label>
-      <label>基本のコード（ルート）<select id="seq-chord-root"></select></label>
-      <label>基本のコード（種類）<select id="seq-chord-quality"></select></label>
+      <label><span id="seq-chord-label">基本のコード</span><select id="seq-chord-root"></select></label>
+      <label>コードの種類<select id="seq-chord-quality"></select></label>
       <label>ランダムのスタイル<select id="seq-rhythm-style"></select></label>
+      <label>ランダムの範囲<select id="seq-rhythm-scope">
+        <option value="pattern">このパターン</option>
+        <option value="bar">この小節</option>
+      </select></label>
     </div>
     <p class="hint">
       マスをタップでオン・オフ、長押し（パソコンは右クリック）で強さ（普通→強→弱→普通）が
       変わります。行の名前をタップするとミュートできます。A〜H は再生中でも切り替えられます。
+      譜面のすぐ上の番号が小節で、＋ と − でパターンの長さ（1〜8 小節）を変えられます。
       「コード」の帯をタップすると、その位置から和音を変えられます（長押しか右クリックで
       外す）。和音が鳴るのは CHD の行を打った所です。音量や音色、ベースの動きは
       「ミキサー」で変えられます。変えた内容は自動で保存されます。右上の曲名から、
