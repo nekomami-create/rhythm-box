@@ -639,7 +639,9 @@ class PlaybackEngine(
 
         private var phase = 0.0
         private var phaseStep = 0.0
-        private var gate = 0L
+
+        /** 離鍵までの残りフレーム。1 サンプルごとに数えるので Int（JS では Long がとても遅い）。 */
+        private var gate = 0
         private var stage = Stage.IDLE
         private var attackStep = 0f
         private var decayCoefficient = 0f
@@ -693,7 +695,7 @@ class PlaybackEngine(
             phase = 0.0
             baseStep = frequency / sampleRate
             phaseStep = baseStep
-            gate = gateFrames.coerceAtLeast(1L)
+            gate = gateFrames.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
             stage = Stage.ATTACK
             level = 0f
             // 直接作る波形は倍音の山が高く、そのままだと加算合成より大きく鳴る。
@@ -764,7 +766,7 @@ class PlaybackEngine(
         fun release() {
             if (stage != Stage.IDLE) {
                 stage = Stage.RELEASE
-                gate = 0L
+                gate = 0
             }
         }
 
@@ -843,7 +845,7 @@ class PlaybackEngine(
         private fun advanceEnvelope() {
             if (gate > 0) {
                 gate--
-                if (gate == 0L) stage = Stage.RELEASE
+                if (gate == 0) stage = Stage.RELEASE
             }
             when (stage) {
                 Stage.ATTACK -> {
