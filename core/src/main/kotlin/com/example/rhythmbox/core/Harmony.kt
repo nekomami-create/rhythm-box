@@ -96,9 +96,15 @@ object Harmony {
             !hanging(cycle[start], key) && !hanging(cycle[(start + length - 1).mod(cycle.size)], key)
         }.ifEmpty { listOf(0) }
 
-    /** 借りた和音 [chord] を、[key] にもとからある和音へ戻す。 */
-    fun settled(chord: Chord, key: MusicKey): Chord =
-        if (!borrowed(chord, key)) chord else key.diatonicChords().firstOrNull { it.root == chord.root } ?: chord
+    /**
+     * 借りた和音 [chord] を、[key] にもとからある和音へ戻す。
+     * ♭VII や ♯IV のようにルートごと借りているものは、同じくドミナントへ向かう IV にする。
+     */
+    fun settled(chord: Chord, key: MusicKey): Chord {
+        if (!borrowed(chord, key)) return chord
+        val diatonic = key.diatonicChords()
+        return diatonic.firstOrNull { it.root == chord.root } ?: diatonic[3]
+    }
 
     /** その度数・その三和音に足すべき 7th。三和音でなければ null。 */
     fun seventhFor(degree: Int, quality: ChordQuality): ChordQuality? = when (quality) {

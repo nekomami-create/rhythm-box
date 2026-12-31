@@ -223,7 +223,9 @@ class AppreciationTest {
                 if (firstBar + Appreciation.BLOCK <= plan.barCount) {
                     for (i in 0 until Appreciation.BLOCK) {
                         val chord = plan.chordAt(firstBar + i, 0)
-                        val diatonic = homeKey.degreeOf(chord) != null
+                        // IV から V へ半音で上がる途中の ♯IVdim だけは、音階の外でも元の調の動き。
+                        val rising = chord == Chord((homeKey.tonic + 6).mod(12), ChordQuality.DIMINISHED)
+                        val diatonic = rising || homeKey.degreeOf(chord) != null
                         if (phraseBlock == 2) {
                             if (!diatonic) sawForeignRoot = true
                         } else {
@@ -307,15 +309,14 @@ class AppreciationTest {
 
     @Test
     fun `blocksIntoEra counts up and resets when the scene changes`() {
-        // ジャンルは始まってから変わらないので、ここでは調で「場面が変わったか」を見分ける
-        // （次の場面がたまたま同じ調を引く、ごく小さな確率は許容する）。
+        // 次の場面がたまたま同じ調を引くこともあるので、場面ごとに作り直すレシピで見分ける。
         val stream = Appreciation.Stream(null, null, random = Random(8))
         var previous = stream.status
         assertEquals(1, previous.blocksIntoEra)
         repeat(150) {
             stream.grow()
             val now = stream.status
-            if (now.key == previous.key) {
+            if (now.recipe === previous.recipe) {
                 assertEquals(previous.blocksIntoEra + 1, now.blocksIntoEra)
             } else {
                 assertEquals(1, now.blocksIntoEra)

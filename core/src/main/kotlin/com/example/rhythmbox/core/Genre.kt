@@ -22,6 +22,11 @@ data class ProgressionTemplate(
     val scale: Scale? = null,
     /** 小節の途中で変わる和音。1 拍ごとに変わる進行もここで表す。 */
     val passing: List<Passing> = emptyList(),
+    /**
+     * ルートを音階の音から半音いくつずらすか。[degrees] と対応し、無ければ 0。
+     * 長調の ♭VI や ♯IV のように、音階に無い音から積む和音に使う。
+     */
+    val shifts: List<Int> = emptyList(),
 ) {
     /** [bar] 小節目（0 始まり）の [step] から、[degree] 度の和音に変わる。 */
     data class Passing(val bar: Int, val step: Int, val degree: Int)
@@ -32,7 +37,10 @@ data class ProgressionTemplate(
         return degrees.mapIndexed { index, degree ->
             val chord = diatonic[degree.coerceIn(diatonic.indices)]
             val quality = qualities.getOrNull(index)
-            if (quality != null) chord.copy(quality = quality) else chord
+            chord.copy(
+                root = (chord.root + (shifts.getOrNull(index) ?: 0)).mod(12),
+                quality = quality ?: chord.quality,
+            )
         }
     }
 
@@ -342,6 +350,56 @@ data class ProgressionTemplate(
             scale = Scale.NATURAL_MINOR,
         )
 
+        /**
+         * iv7 - ♭VII7 - ♭IIIM7 - ♭VIM7 - iiø - V7 - i - i。「枯葉」の形。
+         * 5 度ずつ下り続けて、8 小節かけて短調へ着く。
+         */
+        val AUTUMN_LEAVES = ProgressionTemplate(
+            "枯葉進行",
+            listOf(3, 6, 2, 5, 1, 4, 0, 0),
+            listOf(
+                ChordQuality.MINOR_SEVENTH, ChordQuality.SEVENTH, ChordQuality.MAJOR_SEVENTH, ChordQuality.MAJOR_SEVENTH,
+                ChordQuality.HALF_DIMINISHED, ChordQuality.SEVENTH, null, null,
+            ),
+            scale = Scale.NATURAL_MINOR,
+        )
+
+        /** ♭VI - ♭VII - I。短調から借りた 2 つで助走して、長調で開ける。 */
+        val FANFARE = ProgressionTemplate(
+            "♭VI-♭VII-I",
+            listOf(5, 6, 0, 0),
+            listOf(ChordQuality.MAJOR, ChordQuality.MAJOR, null, null),
+            scale = Scale.MAJOR,
+            shifts = listOf(-1, -1, 0, 0),
+        )
+
+        /** IV - ♯IVdim - V - vi。ベースが半音ずつ上がって、vi まで押し上げる。 */
+        val CHROMATIC_RISE = ProgressionTemplate(
+            "IV-♯IVdim-V-vi",
+            listOf(3, 3, 4, 5),
+            listOf(null, ChordQuality.DIMINISHED, null, null),
+            scale = Scale.MAJOR,
+            shifts = listOf(0, 1, 0, 0),
+        )
+
+        /** I - III - IV - iv。明るく持ち上げてから、最後の iv で陰る。 */
+        val MAJOR_TO_MINOR = ProgressionTemplate(
+            "I-III-IV-iv",
+            listOf(0, 2, 3, 3),
+            listOf(null, ChordQuality.MAJOR, null, ChordQuality.MINOR),
+            scale = Scale.MAJOR,
+        )
+
+        /** IVM7 - iii7 - ii7 - IM7。階段を 1 段ずつ下りる。 */
+        val STAIRS = ProgressionTemplate(
+            "IVM7-iii7-ii7-IM7",
+            listOf(3, 2, 1, 0),
+            listOf(
+                ChordQuality.MAJOR_SEVENTH, ChordQuality.MINOR_SEVENTH, ChordQuality.MINOR_SEVENTH, ChordQuality.MAJOR_SEVENTH,
+            ),
+            scale = Scale.MAJOR,
+        )
+
         /** vi - IV - I - ii iii IV V。最後の小節だけ、1 拍ずつ駆け上がって頭へ戻る。 */
         val CLIMB = ProgressionTemplate(
             "駆け上がり進行",
@@ -416,7 +474,7 @@ enum class GameScene(
         "タイトル",
         "堂々と。長調で開ける",
         104..124,
-        listOf(ProgressionTemplate.CANON, ProgressionTemplate.POP_PUNK),
+        listOf(ProgressionTemplate.CANON, ProgressionTemplate.POP_PUNK, ProgressionTemplate.FANFARE),
         MelodyDensity.NORMAL,
         // 丸い矩形波。飾らずに旋律を出す。
         ToneSynth.LeadVoice.PULSE_50,
@@ -516,6 +574,8 @@ enum class Genre(
             ProgressionTemplate.GET_WILD,
             ProgressionTemplate.CLIMB,
             ProgressionTemplate.RUSTY_NAIL,
+            ProgressionTemplate.FANFARE,
+            ProgressionTemplate.MAJOR_TO_MINOR,
         ),
         MelodyDensity.NORMAL,
         bassStyle = BassStyle.FIFTH,
@@ -562,6 +622,7 @@ enum class Genre(
             ProgressionTemplate.DESCENT,
             ProgressionTemplate.RUSTY_NAIL,
             ProgressionTemplate.HANA,
+            ProgressionTemplate.CHROMATIC_RISE,
         ),
         MelodyDensity.NORMAL,
         seventhChance = 0.25,
@@ -580,6 +641,8 @@ enum class Genre(
             // 短調のツーファイブ。ゆっくりだと導音の効き目がよく見える。
             ProgressionTemplate.MINOR_TWO_FIVE,
             ProgressionTemplate.DESCENT,
+            ProgressionTemplate.AUTUMN_LEAVES,
+            ProgressionTemplate.MAJOR_TO_MINOR,
         ),
         MelodyDensity.SPARSE,
         seventhChance = 0.45,
@@ -597,6 +660,8 @@ enum class Genre(
             ProgressionTemplate.TWO_FIVE_ONE,
             ProgressionTemplate.TURNAROUND,
             ProgressionTemplate.HANA,
+            ProgressionTemplate.AUTUMN_LEAVES,
+            ProgressionTemplate.STAIRS,
         ),
         MelodyDensity.BUSY,
         seventhChance = 0.7,
@@ -613,6 +678,7 @@ enum class Genre(
             ProgressionTemplate.FIFTIES,
             ProgressionTemplate.CITY_LOOP,
             ProgressionTemplate.GET_WILD,
+            ProgressionTemplate.STAIRS,
         ),
         MelodyDensity.NORMAL,
         seventhChance = 0.15,
@@ -634,6 +700,7 @@ enum class Genre(
             ProgressionTemplate.YUKI_INTRO,
             ProgressionTemplate.YUKI_CHORUS,
             ProgressionTemplate.CLIMB,
+            ProgressionTemplate.FANFARE,
         ),
         MelodyDensity.BUSY,
         // 少しだけ色を付ける。素の三和音だと、速さのわりに平たく聞こえる。
@@ -670,6 +737,8 @@ enum class Genre(
             ProgressionTemplate.CLIMB,
             ProgressionTemplate.DESCENT,
             ProgressionTemplate.HANA,
+            ProgressionTemplate.AUTUMN_LEAVES,
+            ProgressionTemplate.CHROMATIC_RISE,
         ),
         MelodyDensity.BUSY,
         // 素の三和音だと速さに音の情報量が追いつかない。色を付けて密度を出す。

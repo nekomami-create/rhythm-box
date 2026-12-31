@@ -384,7 +384,11 @@ object Appreciation {
                 // フリジアンの V は減三和音で、着地する力が無い。この音階らしい ♭II から下りる。
                 if (fifth.quality == ChordQuality.DIMINISHED) diatonic[1] else fifth.copy(quality = ChordQuality.SEVENTH)
             // V へ向かわない借用和音が手前に残っていると、行き先を失う。
-            chords[chords.lastIndex - 2] = Harmony.settled(chords[chords.lastIndex - 2], key)
+            // ♭VI-♭VII のように借用が続くときは、つながっているぶんをまとめて戻す。
+            for (bar in chords.lastIndex - 2 downTo 0) {
+                if (!Harmony.borrowed(chords[bar], key)) break
+                chords[bar] = Harmony.settled(chords[bar], key)
+            }
         }
 
         /** 新しい場面を用意する。null を渡した軸はここでおまかせに決める。 */

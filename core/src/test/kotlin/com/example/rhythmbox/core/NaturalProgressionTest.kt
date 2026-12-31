@@ -11,12 +11,18 @@ class NaturalProgressionTest {
 
     private fun tones(chord: Chord) = chord.quality.intervals.map { (chord.root + it).mod(12) }
 
-    /** 調の外の音が 2 つ以上ある和音は、別の調へ飛んで聞こえる。 */
+    /**
+     * 調の外の音が 2 つ以上ある和音は、別の調へ飛んで聞こえる。
+     * ただし ♭VI は、♭VII を通って長調の I へ開けるための助走として、♭VII の手前だけ認める。
+     */
     private fun assertStays(where: String, key: MusicKey, chords: List<Chord>) {
         val scale = MusicKey(key.tonic, key.scale.chordSource).scalePitches()
-        for (chord in chords) {
+        val home = (key.tonic + key.scale.relativeMajorOffset).mod(12)
+        chords.forEachIndexed { index, chord ->
+            val next = chords.drop(index + 1).firstOrNull { it != chord }
+            val runUp = chord == Chord((home + 8).mod(12), ChordQuality.MAJOR) && next == Chord((home + 10).mod(12), ChordQuality.MAJOR)
             val outside = tones(chord).filter { it !in scale }
-            assertTrue("$where: ${key.name} に ${chord.name}", outside.size <= 1)
+            assertTrue("$where: ${key.name} に ${chord.name}", outside.size <= 1 || runUp)
             if (chord.quality == ChordQuality.MAJOR_SEVENTH) {
                 assertTrue("$where: ${chord.name} の M7 が調の外", (chord.root + 11).mod(12) in scale)
             }
@@ -39,7 +45,8 @@ class NaturalProgressionTest {
             val stream = Appreciation.Stream(genre, null, random = Random(seed))
             val key = stream.status.key
             repeat(15) { stream.grow() }
-            val kept = stream.plan().changes.filter { it.bar / Appreciation.BLOCK % 4 != 2 }
+            // 最後の 1 つは、続きをまだ作っていないので行き先を見られない。
+            val kept = stream.plan().changes.dropLast(1).filter { it.bar / Appreciation.BLOCK % 4 != 2 }
             assertStays("$genre $seed", key, kept.map { it.chord })
         }
     }
@@ -159,5 +166,33 @@ class NaturalProgressionTest {
         assertEquals("F G C E F G Am G", names(ProgressionTemplate.RUSTY_NAIL, MusicKey(9, Scale.NATURAL_MINOR)))
         assertEquals("F G C E F G Am G", names(ProgressionTemplate.RUSTY_NAIL, MusicKey(0, Scale.MAJOR)))
         assertEquals("Cm7 F D Gm", names(ProgressionTemplate.HANA, MusicKey(7, Scale.NATURAL_MINOR)))
+    }
+
+    @Test
+    fun `the melody follows the minor scale over the chords borrowed from it`() {
+        // ハ長調の G#・A# の上で、A や E や B を歌うと半音でぶつかる。
+        for (root in listOf(8, 10)) for (seed in 0 until 60) {
+            val lead = MelodyGenerator.generate(Chord(root, ChordQuality.MAJOR), MusicKey(0), Random(seed), density = MelodyDensity.BUSY)
+            assertTrue("root=$root seed=$seed", lead.none { Pattern.isNote(it) && it.mod(12) in setOf(9, 4, 11) })
+        }
+    }
+
+    @Test
+    fun `the melody keeps clear of both neighbours of a chromatic root`() {
+        // ハ長調の F#dim の上で F や G を歌うと濁る。
+        for (seed in 0 until 60) {
+            val lead = MelodyGenerator.generate(Chord(6, ChordQuality.DIMINISHED), MusicKey(0), Random(seed), density = MelodyDensity.BUSY)
+            assertTrue("seed=$seed", lead.none { Pattern.isNote(it) && it.mod(12) in setOf(5, 7) })
+        }
+    }
+
+    @Test
+    fun `chords from outside the scale are spelled out`() {
+        fun names(template: ProgressionTemplate) = template.chords(MusicKey(0, Scale.MAJOR)).joinToString(" ") { it.name }
+        assertEquals("Dm7 G7 CM7 FM7 Bm7-5 E7 Am Am", names(ProgressionTemplate.AUTUMN_LEAVES))
+        assertEquals("G# A# C C", names(ProgressionTemplate.FANFARE))
+        assertEquals("F F#dim G Am", names(ProgressionTemplate.CHROMATIC_RISE))
+        assertEquals("C E F Fm", names(ProgressionTemplate.MAJOR_TO_MINOR))
+        assertEquals("FM7 Em7 Dm7 CM7", names(ProgressionTemplate.STAIRS))
     }
 }

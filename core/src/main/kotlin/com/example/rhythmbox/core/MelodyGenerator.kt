@@ -101,6 +101,13 @@ object MelodyGenerator {
         val scale = pitchClasses(key)
         val tones = tonesOf(chord)
         val own = MusicKey(key.tonic, key.scale.chordSource).scalePitches()
+        // ♭VI や ♭VII のように、同じ主音の短調からルートごと借りた和音の上では、旋律も短調の音で動く。
+        if (chord.root.mod(12) !in own) {
+            val minor = MusicKey(key.tonic, Scale.NATURAL_MINOR).scalePitches()
+            if (minor.containsAll(tones)) return minor
+            // ♯IVdim のように半音でつなぐ和音では、ルートの両隣がどちらもぶつかる。
+            return scale - setOf((chord.root + 11).mod(12), (chord.root + 1).mod(12)) + tones
+        }
         val replaced = chord.quality.intervals.mapNotNull { interval ->
             if ((chord.root + interval).mod(12) in own) return@mapNotNull null
             when (interval) {
