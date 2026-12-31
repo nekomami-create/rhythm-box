@@ -53,13 +53,13 @@ object SongsDialog {
 
         byId<HTMLButtonElement>("song-export").onclick = {
             val song = SongStore.song
-            download("${safeName(song)}.breakbox.json", SongCodec.encodeSong(song))
+            download("${safeName(song)}.rhythm-box.json", SongCodec.encodeSong(song))
             message("「${song.name}」を書き出しました。")
         }
         byId<HTMLButtonElement>("song-import").onclick = { chooseFile(::importSong) }
         byId<HTMLButtonElement>("songs-backup").onclick = {
             val library = SongStore.library
-            download("BreakBox-${today()}.breakbox-all.json", SongCodec.encode(library))
+            download("Rhythm-boX-${today()}.rhythm-box-all.json", SongCodec.encode(library))
             message("${library.songs.size} 曲をバックアップしました。")
         }
         byId<HTMLButtonElement>("songs-restore").onclick = { chooseFile(::restore) }
@@ -104,7 +104,7 @@ object SongsDialog {
     private fun importSong(text: String) {
         val library = SongStore.read(text)
         if (library == null) {
-            message("BreakBox の曲ファイルではないようです。", error = true)
+            message("Rhythm-boX の曲ファイルではないようです。", error = true)
             return
         }
         if (library.songs.size > 1) {
@@ -119,7 +119,7 @@ object SongsDialog {
     private fun restore(text: String) {
         val library = SongStore.read(text)
         if (library == null) {
-            message("BreakBox のファイルではないようです。", error = true)
+            message("Rhythm-boX のファイルではないようです。", error = true)
             return
         }
         val here = SongStore.library.songs.map { it.id }.toSet()
@@ -195,7 +195,7 @@ object SongsDialog {
     /** ファイル名に使えない文字を落とす（本家と同じ決め方）。 */
     fun safeName(song: Song): String =
         song.name.map { if (it.isLetterOrDigit() || it == ' ' || it == '-' || it == '_') it else '_' }
-            .joinToString("").ifBlank { "BreakBox" }
+            .joinToString("").ifBlank { "Rhythm-boX" }
 
     private fun two(value: Int): String = value.toString().padStart(2, '0')
 

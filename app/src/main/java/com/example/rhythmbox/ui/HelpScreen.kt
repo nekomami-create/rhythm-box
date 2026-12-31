@@ -22,7 +22,7 @@ private data class HelpSection(val title: String, val body: List<String>)
 
 private val helpSections = listOf(
     HelpSection(
-        "BreakBox とは",
+        "Rhythm-boX とは",
         listOf(
             "16 ステップのステップシーケンサーです。ドラムを打ち込み、コード（和音）・ベース・旋律を重ねて、" +
                 "パターンを並べて曲に組み立てます。",
@@ -575,7 +575,7 @@ fun HelpScreen(audioReport: String? = null) {
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
                 Text(
-                    text = "BreakBox ${BuildConfig.VERSION_NAME}（build ${BuildConfig.BUILD_LABEL}）",
+                    text = "Rhythm-boX ${BuildConfig.VERSION_NAME}（build ${BuildConfig.BUILD_LABEL}）",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

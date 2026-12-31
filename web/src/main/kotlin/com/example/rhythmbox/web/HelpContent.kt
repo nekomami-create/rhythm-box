@@ -28,7 +28,7 @@ object HelpContent {
         Group(
             "はじめに",
             Topic(
-                "BreakBox でできること", "home",
+                "Rhythm-boX でできること", "home",
                 Words(
                     Word("聴く", "終わりのない曲を流しっぱなしにします（鑑賞モード）。"),
                     Word("おまかせで作る", "ジャンルを押すだけで、1 曲できます（ホーム）。"),

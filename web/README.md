@@ -1,6 +1,6 @@
-# BreakBox Web（試作）
+# Rhythm-boX Web（試作）
 
-BreakBox（Android アプリ）の作曲ロジックをブラウザだけで動かす試作版です。
+Rhythm-boX（Android アプリ）の作曲ロジックをブラウザだけで動かす試作版です。
 GitHub Pages のような静的ホスティングだけで配信できます（サーバー側の処理は一切ありません）。
 
 ## スコープ

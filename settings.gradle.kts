@@ -40,7 +40,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "BreakBox"
+rootProject.name = "Rhythm-boX"
 include(":app")
 include(":core")
 include(":web")

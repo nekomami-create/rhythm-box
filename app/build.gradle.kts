@@ -65,9 +65,9 @@ android {
             signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")
             println(
                 if (hasReleaseKey) {
-                    "BreakBox: 配布用の鍵で署名します"
+                    "Rhythm-boX: 配布用の鍵で署名します"
                 } else {
-                    "BreakBox: ⚠ 配布用の鍵が渡っていません。デバッグ鍵（公開鍵）で署名します"
+                    "Rhythm-boX: ⚠ 配布用の鍵が渡っていません。デバッグ鍵（公開鍵）で署名します"
                 },
             )
             // R8 での圧縮は実機での動作確認ができていないので、いまは切っている。

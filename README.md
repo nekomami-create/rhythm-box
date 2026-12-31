@@ -1,11 +1,11 @@
-# BreakBox
+# Rhythm-boX
 
 16 ステップのステップシーケンサーで、ドラムを打ち込み、**和音（コード）とベースとリード**を重ねて曲に組み立てる Android アプリです。
 音源ファイルは持たず、**すべての音をアプリ内で合成**しています（サンプル素材の同梱・ダウンロード不要）。
 
 ## ダウンロード
 
-**[BreakBox.apk をダウンロード](https://github.com/nekomami-create/rhythm-box/releases/download/rhythmbox-latest/BreakBox.apk)**
+**[Rhythm-boX.apk をダウンロード](https://github.com/nekomami-create/rhythm-box/releases/download/rhythmbox-latest/Rhythm-boX.apk)**
 （このリンクはいつも最新版を指します。[リリース一覧](https://github.com/nekomami-create/rhythm-box/releases) からバージョンを選ぶこともできます）
 
 ### インストール
@@ -122,7 +122,7 @@ Android SDK のパスは `local.properties` に `sdk.dir=/path/to/Android/sdk` �
 ### 配布のしかた
 
 GitHub Actions (`.github/workflows/android.yml`) が単体テストと **release ビルド**を行い、
-GitHub Release に `BreakBox.apk` を公開します（Actions の成果物ストレージ枠を消費しないため、
+GitHub Release に `Rhythm-boX.apk` を公開します（Actions の成果物ストレージ枠を消費しないため、
 Release のアセットとして置いています）。
 
 - **main への push** … `rhythmbox-latest` タグのローリングリリースを更新。ダウンロード URL は不変
@@ -195,9 +195,12 @@ M4A は MP3 と同程度に小さく、スマホ・PC・DAW のいずれでも�
 
 ## 名前について
 
-アプリ名は **BreakBox** ですが、パッケージ名は `com.example.rhythmbox` のままにしてあります。
+アプリ名は **Rhythm-boX** ですが、パッケージ名は `com.example.rhythmbox` のままにしてあります。
 パッケージ名を変えると Android は別アプリとして扱い、保存した曲が消えてしまうためです。
-リポジトリ名とリリースのタグ (`rhythmbox-latest`) も、既存のリンクを壊さないようそのままです。
+リリースのタグ (`rhythmbox-latest`) も、既存のリンクを壊さないようそのままです。
+
+以前は BreakBox という名前でした。その頃に書き出した曲（`.breakbox.json`）も、そのまま読み込めます。
+Web 版がブラウザに保存するときの目印（`breakbox.` で始まるもの）は、曲が消えないよう変えていません。
 
 ## ライセンス
 

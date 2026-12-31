@@ -1928,3 +1928,10 @@ input[type="text"] {
   padding: 8px 14px;
   font-size: 13px;
 }
+
+/* いちばん狭い画面では、名前と曲名と停止が 1 行に並びきらない。 */
+@media (max-width: 350px) {
+  h1 {
+    font-size: 15px;
+  }
+}

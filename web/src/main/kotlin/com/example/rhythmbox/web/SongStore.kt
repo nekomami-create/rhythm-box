@@ -20,6 +20,7 @@ import kotlin.random.Random
  * こちらの古い内容で上書きしてしまうこともない。
  */
 object SongStore {
+    // 前の名前（BreakBox）のまま。変えると、保存してある曲が見えなくなる。
     private const val SONG_PREFIX = "breakbox.song."
     private const val CURRENT_KEY = "breakbox.current"
     private const val SAVE_DELAY_MS = 400
@@ -82,7 +83,7 @@ object SongStore {
         window.addEventListener("storage", { e: Event -> onStorage(e as StorageEvent) })
     }
 
-    /** [text] を曲の集まりとして読む。BreakBox のものでなければ null。 */
+    /** [text] を曲の集まりとして読む。Rhythm-boX のものでなければ null。 */
     fun read(text: String): SongLibrary? =
         runCatching { SongCodec.decode(text) }.getOrNull()?.takeIf { it.songs.isNotEmpty() }
 
