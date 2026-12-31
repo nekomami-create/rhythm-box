@@ -18,8 +18,8 @@ import kotlin.random.Random
 /**
  * 「曲構成」画面（Android 版の SongScreen に相当）。パターンを並べて曲にする。
  *
- * 本家ではメニューにあるオート作曲・ジャンルから作る・調・キーを変える・
- * 音声の書き出しも、ここに置いてある。
+ * 本家ではメニューにあるオート作曲も、ここに置いてある。どの画面でも使うもの（キー・
+ * ジャンルから作る・書き出しなど）は [Tools] の帯にある。
  * 書き換えと再生は [SequencerScreen] が受け持ち、ここは並べて見せるだけ。
  */
 object SongScreen {
@@ -41,11 +41,9 @@ object SongScreen {
     private class Block(val look: Look, val view: HTMLElement, val chords: List<HTMLElement>, var from: Int = 0)
 
     private var blocks: List<Block> = emptyList()
-    private lateinit var keyPicker: KeyPicker
 
     fun init() {
         byId<HTMLButtonElement>("song-play").onclick = { SequencerScreen.toggle(PlayMode.SONG) }
-        byId<HTMLButtonElement>("song-undo").onclick = { SequencerScreen.undo() }
         byId<HTMLButtonElement>("song-add").onclick = {
             PatternPicker.open("追加するパターン", PICK_HINT, SongStore.song.patterns) { picked ->
                 SequencerScreen.changeSong { SongEditor.withBlockAdded(it, picked) }
@@ -66,10 +64,6 @@ object SongScreen {
             cadence.value = ""
             SequencerScreen.changeSongChords(follow.checked) { song, key -> SongEditor.withCadence(song, bars, key, Random) }
         })
-        keyPicker = KeyPicker("song-key-root", "song-key-scale") { picked ->
-            SongStore.update { it.copy(key = picked) }
-            SequencerScreen.showSong()
-        }
     }
 
     private fun initCompose() {
@@ -89,12 +83,11 @@ object SongScreen {
         val total = song.totalBars()
         byId<HTMLElement>("song-length").textContent = "$total 小節 ・ ${formatDuration(song.totalSeconds())}"
         for (id in listOf("song-play", "song-story")) byId<HTMLButtonElement>(id).disabled = total == 0
-        byId<HTMLButtonElement>("song-undo").disabled = !SequencerScreen.canUndo
+        Tools.showUndo()
         byId<HTMLElement>("song-empty").classList.toggle("hidden", total > 0)
         byId<HTMLSelectElement>("song-cadence").setOptions(
             listOf("" to "終わり…") + listOf(2, 4, 8).filter { it <= total }.map { "$it" to "最後の $it 小節を終止形に" },
         )
-        keyPicker.draw(song)
 
         drawBlocks(song)
         showPlaying()

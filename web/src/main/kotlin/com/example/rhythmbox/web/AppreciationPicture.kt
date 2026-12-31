@@ -13,6 +13,7 @@ import org.w3c.dom.CanvasRenderingContext2D
 import org.w3c.dom.HTMLCanvasElement
 import kotlin.math.PI
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
@@ -28,7 +29,8 @@ import kotlin.random.Random
  * - ベース … 木の立つ手前の丘の高さ
  * - リード … 空を流れる光の帯。色は本家と同じく、和音の音・音階の音・それ以外で分ける。
  *   「今」に来た音は粒を散らし、音名が付く。これから鳴る音は薄く見える
- * - 拍 … 光の粒のたぬき（[LightTanuki]）が、丘の上を 1 拍で 1 周の足取りで歩く
+ * - 拍 … 光の粒のたぬき（[LightTanuki]）が、丘の上を 1 拍で 1 周の足取りで歩く。
+ *   歩幅を伸び縮みさせて、前へ出たり後ろへ下がったりする
  * - キック … 月が脈打つ。スネア・クラップ … 丘から火花。ハット … 星がまたたく
  *
  * 音を鳴らす処理と取り合わないよう、軽く描く。
@@ -83,6 +85,10 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
     private var hue = MIDDLE_HUE
     private var energy = 0.3
     private var moon = 0.0
+
+    /** 曲調の替わり目で、丘の形がどこまで新しいほうへ移ったか（0〜1）。 */
+    private var turned = 1.0
+    private var turnsSeen = 0
     private var chordHit = 0.0
     private var clock = 0.0
     private var lastTime: Double? = null
@@ -97,6 +103,8 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         sparks.clear()
         rings.clear()
         moon = 0.0
+        turned = 1.0
+        turnsSeen = 0
         chordHit = 0.0
         for (pitch in 0 until 12) glows[pitch] = if (pitch in STILL_CHORD) 0.8 else 0.0
         hue = hueOf(0)
@@ -149,6 +157,11 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
 
     private fun follow(live: LiveAppreciation, at: Double, dt: Double) {
         val step = floor(at).toInt()
+        if (live.turns != turnsSeen) {
+            turnsSeen = live.turns
+            turned = 0.0
+        }
+        turned = min(1.0, turned + dt / TURN_SECONDS)
         // 画面を離れていたあいだのぶんは、まとめて反応させない。
         for (passed in max(lastStep + 1, step - 2)..step) react(live, passed)
         lastStep = max(lastStep, step)
@@ -300,14 +313,32 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         ctx.stroke()
     }
 
-    /** 「今」の所を歩く。足は地面の流れに合わせて運ぶので、滑って見えない。 */
+    /**
+     * たぬきが「今」から何ステップ前へ出ているか。周期の合わない波を 2 つ重ね、前へ出たり
+     * 後ろへ下がったりする。[at] で微分したものが [strollPace]。
+     */
+    private fun stroll(at: Double): Double {
+        val u = at * STROLL_TURN
+        return STROLL * (0.8 * sin(u) + 0.2 * sin(u * 2.3))
+    }
+
+    private fun strollPace(at: Double): Double {
+        val u = at * STROLL_TURN
+        return STROLL * STROLL_TURN * (0.8 * cos(u) + 0.46 * cos(u * 2.3))
+    }
+
+    /** 「今」のまわりを歩く。足は地面に対して進むぶんだけ運ぶので、滑って見えない。 */
     private fun paintTanuki(live: LiveAppreciation?, at: Double) {
         val unit = stepWidth() * TANUKI_SIZE
-        val here = ground(live, at)
+        val walking = live != null && at >= 0
+        val ahead = if (walking && !calm) stroll(at) else 0.0
+        val pace = if (walking && !calm) 1 + strollPace(at) else 1.0
+        val place = at + ahead
+        val here = ground(live, place)
         tanuki.draw(
-            ctx, nowX(), here, unit, clock,
-            walk = if (live == null || at < 0) null else LightTanuki.Walk(at / STEPS_PER_BEAT, stepWidth() * STEPS_PER_BEAT / 2 / unit),
-            floor = { ahead -> (here - ground(live, at + ahead * unit / stepWidth())) / unit },
+            ctx, nowX() + ahead * stepWidth(), here, unit, clock,
+            walk = if (walking) LightTanuki.Walk(at / STEPS_PER_BEAT, pace * stepWidth() * STEPS_PER_BEAT / 2 / unit) else null,
+            floor = { far -> (here - ground(live, place + far * unit / stepWidth())) / unit },
         )
     }
 
@@ -363,7 +394,14 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
 
     /** [step] で鳴っているベースの高さ（0〜1）。 */
     private fun bassAt(live: LiveAppreciation?, step: Int): Double {
-        val block = (if (step < 0) null else live?.seenAt(step)) ?: return 0.4
+        if (live == null || step < 0) return 0.4
+        val now = bassIn(live.seenAt(step), step)
+        // 曲調が替わったところは、前の丘から少しずつ移す。急に変わると、段が付いて見える。
+        return if (turned >= 1) now else bassIn(live.formerAt(step), step).let { it + (now - it) * turned }
+    }
+
+    private fun bassIn(block: SeenBlock?, step: Int): Double {
+        if (block == null) return 0.4
         val note = block.bass.lastOrNull { it.step <= step } ?: block.bass.firstOrNull() ?: return 0.4
         return ((note.midi - BASS_LOW).toDouble() / (BASS_HIGH - BASS_LOW)).coerceIn(0.0, 1.0)
     }
@@ -374,7 +412,9 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         val first = floor(at - nowX / unit).toInt() - STEPS_PER_BAR
         val last = ceil(at + (width - nowX) / unit).toInt()
         val notes = generateSequence(max(first, 0)) { it + 1 }.takeWhile { it <= last }
-            .mapNotNull { live.seenAt(it) }.distinct().flatMap { it.lead }.filter { it.step in first..last }.toList()
+            .mapNotNull { live.seenAt(it) }.distinct()
+            // 曲調が替わったら、前の曲調の続きは鳴らない。
+            .flatMap { block -> block.lead.filter { it.step in first..last && live.seenAt(it.step) === block } }.toList()
         fun x(step: Double) = nowX + (step - at) * unit
         // 左の端では、溶けるように消える。
         fun fade(x: Double) = (x / (width * 0.16)).coerceIn(0.0, 1.0)
@@ -567,6 +607,13 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         /** たぬきの大きさ（1 ステップの幅に対する、座標 1 の長さ）。 */
         const val TANUKI_SIZE = 0.095
         const val STEPS_PER_BEAT = 4
+
+        /** たぬきが前後に動く幅（ステップ）と、行って戻るまで（8 小節）の速さ。 */
+        const val STROLL = 8.0
+        const val STROLL_TURN = 2 * PI / 128
+
+        /** 曲調の替わり目で、丘の形を移す時間（秒）。 */
+        const val TURN_SECONDS = 0.9
 
         const val MIDDLE_HUE = 250.0
         const val HUE_SWING = 78.0

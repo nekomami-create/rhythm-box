@@ -23,10 +23,12 @@ fun main() {
         GenreDialog.init()
         TransposeDialog.init()
         ExportDialog.init()
+        TempoDialog.init()
         SongScreen.init()
         SequencerScreen.init()
         SongsDialog.init()
         HomeScreen.init()
+        Tools.init()
         HelpContent.render()
         Unit
     }

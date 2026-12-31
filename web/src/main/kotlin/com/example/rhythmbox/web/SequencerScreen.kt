@@ -35,7 +35,6 @@ import kotlinx.browser.document
 import kotlinx.browser.window
 import org.w3c.dom.HTMLButtonElement
 import org.w3c.dom.HTMLElement
-import org.w3c.dom.HTMLInputElement
 import org.w3c.dom.HTMLSelectElement
 import org.w3c.dom.events.Event
 import org.w3c.dom.pointerevents.PointerEvent
@@ -167,7 +166,7 @@ object SequencerScreen {
         val changed = withContentOf(before, after).let { if (sound) withSoundOf(it, after) else it }
         if (changed == before) return
         if (joined == null || undoStack.lastOrNull() !== joined) {
-            // 入口の画面には「戻す」が無いので、曲構成で戻したことにする。
+            // 入口には「戻す」を出さないので、曲構成で戻したことにする。
             val screen = if (currentScreen == "home") "song" else currentScreen
             undoStack.addLast(Snapshot(before, selected, bar, screen, sound))
             if (undoStack.size > MAX_UNDO) undoStack.removeFirst()
@@ -448,11 +447,11 @@ object SequencerScreen {
         MixerDialog.init(
             onLevels = {
                 redrawMutes()
-                graph?.apply(MixerDialog.song)
+                graph?.apply(SongStore.song)
             },
             onSound = {
                 prepareWaves(thenRefresh = true)
-                if (ctx != null) prepareKit(MixerDialog.song.drumKit)
+                if (ctx != null) prepareKit(SongStore.song.drumKit)
             },
         )
 
@@ -468,7 +467,6 @@ object SequencerScreen {
             redrawGrid()
         }
 
-        byId<HTMLButtonElement>("seq-undo").onclick = { undo() }
         byId<HTMLButtonElement>("seq-clear-bar").onclick = {
             pattern = pattern.withRhythmAt(bar, Pattern.empty(pattern.name))
             onEdited()
@@ -478,7 +476,6 @@ object SequencerScreen {
         initCopy()
 
         val button = byId<HTMLButtonElement>("seq-toggle")
-        val bpmInput = byId<HTMLInputElement>("seq-bpm")
         button.onclick = { toggle(PlayMode.PATTERN) }
         byId<HTMLButtonElement>("seq-chain").onclick = { toggle(PlayMode.CHAIN) }
         for (loop in loopButtons) {
@@ -489,11 +486,6 @@ object SequencerScreen {
         }
         redrawTransport()
         byId<HTMLButtonElement>("stop-all").onclick = { stop() }
-        bpmInput.addEventListener("change", {
-            val entered = bpmInput.value.toIntOrNull()
-            if (entered != null) SongStore.update { it.copy(bpm = entered.coerceIn(Song.MIN_BPM, Song.MAX_BPM)) }
-            showSong()
-        })
 
         SongStore.onOpened = {
             if (playing) stopPlayback()
@@ -513,13 +505,13 @@ object SequencerScreen {
     /** 開いている曲の内容を、画面と音の両方に行き渡らせる。 */
     fun showSong() {
         SongsDialog.showName()
-        byId<HTMLInputElement>("seq-bpm").value = bpm.toString()
+        TempoDialog.refresh()
         MixerDialog.refresh()
         redrawMutes()
         if (currentScreen == "song" || currentScreen == "home") refreshHidden() else showSelectedPattern()
         val t = transport
         if (t != null) t.bpm.value = bpm
-        graph?.apply(MixerDialog.song)
+        graph?.apply(SongStore.song)
         swapNotes()
         SongScreen.redraw()
         HomeScreen.redraw()
@@ -587,7 +579,7 @@ object SequencerScreen {
         if (next == SeqView.PAD) {
             // 最初の 1 打から遅れずに鳴るよう、開いたところで音を用意しておく。
             withAudio {
-                prepareKit(MixerDialog.song.drumKit)
+                prepareKit(SongStore.song.drumKit)
                 prepareWaves(thenRefresh = false)
             }
         }
@@ -665,7 +657,7 @@ object SequencerScreen {
                 ROW_CHORD -> soundChord(chord, now + PAD_DELAY_SECONDS)
                 ROW_BASS -> soundPreview(Instrument.BASS, chord.bassMidi(), now + PAD_DELAY_SECONDS)
                 else -> {
-                    val kit = MixerDialog.song.drumKit
+                    val kit = SongStore.song.drumKit
                     val buffer = (drumKits[kit] ?: drumKits.values.firstOrNull())?.get(row)
                         ?: drumBuffer(kit, Voice.entries[row])
                     // 打ち込みと違ってループしないので、叩いた回数で揺らす。
@@ -1072,14 +1064,14 @@ object SequencerScreen {
 
     /** 前の和音が無いので転回形は選び直さず、低いルートだけ設定に合わせる（本家と同じ）。 */
     private fun previewVoicing(chord: Chord): List<Int> {
-        val mix = MixerDialog.song
+        val mix = SongStore.song
         val low = mix.chordVoicing.lowRoot && !mix.chordStyle.chipArpeggio
         return (if (low) listOf(Voicing.lowRoot(chord)) else emptyList()) + chord.voicing()
     }
 
     private fun redrawMutes() {
         for ((row, view) in rowViews) {
-            val muted = MixerDialog.isMuted(row)
+            val muted = SongStore.song.track(row).muted
             view.first.classList.toggle("muted", muted)
             view.second.setAttribute("aria-pressed", muted.toString())
         }
@@ -1149,7 +1141,7 @@ object SequencerScreen {
                 (if (playingThrough && index == soundingPattern()) " playing" else "")
             tab.setAttribute("aria-pressed", (index == selected).toString())
         }
-        byId<HTMLButtonElement>("seq-undo").disabled = undoStack.isEmpty()
+        Tools.showUndo()
         redrawChain()
     }
 
@@ -1292,7 +1284,7 @@ object SequencerScreen {
         prepareAllNotes()
         if (ctx == null) return
         // 重い用意が重ならないよう、1 つずつ順に。曲の続きで要る波形も、出てくる前に揃えておく。
-        prepareKit(MixerDialog.song.drumKit) { if (playingThrough) prepareWaves(thenRefresh = false) }
+        prepareKit(SongStore.song.drumKit) { if (playingThrough) prepareWaves(thenRefresh = false) }
     }
 
     /** いまの曲で、すぐ鳴らす小節の音をひととおり引く。 */
@@ -1360,7 +1352,7 @@ object SequencerScreen {
 
     /** 「音色」「伸び」「揺れ」を反映した音色。揺れるのはリードだけ。 */
     private fun timbreOf(instrument: Instrument): ToneSynth.Timbre {
-        val mix = MixerDialog.song
+        val mix = SongStore.song
         return with(ToneSynth) {
             val base = timbre(instrument, mix.leadVoice, mix.soundSet).withHold(mix.track(instrument.trackIndex).hold)
             if (instrument == Instrument.LEAD) base.withVibrato(mix.leadVibrato) else base
@@ -1371,7 +1363,7 @@ object SequencerScreen {
 
     /** 何を鳴らすかは [PlaybackEngine] の fireStep と同じ決め方。 */
     private fun barNotesOf(plan: PlaybackPlan, bar: Int): BarNotes {
-        val mix = MixerDialog.song
+        val mix = SongStore.song
         val player = tones!!
         val pattern = plan.patternAt(bar)
         val chordTimbre = timbreOf(Instrument.CHORD)
@@ -1420,7 +1412,7 @@ object SequencerScreen {
 
     /** 「積み方」を反映した和音の音。高速アルペジオには低いルートを足さない（本家と同じ）。 */
     private fun voicingAt(plan: PlaybackPlan, bar: Int, step: Int): List<Int> {
-        val mix = MixerDialog.song
+        val mix = SongStore.song
         val chord = plan.chordAt(bar, step)
         val notes = if (mix.chordVoicing.smooth) plan.voicingAt(bar, step) else chord.voicing()
         if (!mix.chordVoicing.lowRoot || mix.chordStyle.chipArpeggio) return notes
@@ -1434,7 +1426,7 @@ object SequencerScreen {
                 checkBeatsOften()
                 ctx = Tone.getContext().rawContext
                 tones = TonePlayer(ctx, sampleRate)
-                graph = MixerGraph(ctx).also { it.apply(MixerDialog.song) }
+                graph = MixerGraph(ctx).also { it.apply(SongStore.song) }
                 clicks = listOf(true, false).map {
                     toAudioBuffer(ctx, DrumSynth.click(sampleRate, downbeat = it), sampleRate, channels = 1)
                 }
@@ -1451,7 +1443,7 @@ object SequencerScreen {
 
     /** ハネ。裏の 16 分を後ろへずらすだけで、拍の刻みそのものは動かさない。 */
     private fun swingDelay(step: Int): Double =
-        if (step % 2 == 0) 0.0 else (PlaybackEngine.swingFactor(MixerDialog.song.swing, 0) - 1.0) * secondsPerStep(bpm)
+        if (step % 2 == 0) 0.0 else (PlaybackEngine.swingFactor(SongStore.song.swing, 0) - 1.0) * secondsPerStep(bpm)
 
     /** 鳴らすか止める。別のものが鳴っていれば、そちらを止めて鳴らし始める（本家と同じ）。 */
     fun toggle(next: PlayMode) {
@@ -1524,7 +1516,7 @@ object SequencerScreen {
             if (!playing || run != runs) return@withAudio
             val t = Tone.getTransport()
             transport = t
-            var kit = MixerDialog.song.drumKit
+            var kit = SongStore.song.drumKit
             if (kit !in drumKits) drumKits[kit] = Voice.entries.map { drumBuffer(kit, it) }
             prepareAllNotes()
             if (playingThrough) prepareWaves(thenRefresh = false)
@@ -1554,7 +1546,7 @@ object SequencerScreen {
                 recentSteps.add(Onset(time, playBar, playStep))
                 nextBeat = beat + secondsPerStep(bpm)
                 fun fresh(row: Int) = alreadyHeard.isEmpty() || !alreadyHeard.remove(Triple(row, playBar, playStep))
-                if (MixerDialog.song.drumKit in drumKits) kit = MixerDialog.song.drumKit
+                if (SongStore.song.drumKit in drumKits) kit = SongStore.song.drumKit
                 val drums = drumKits.getValue(kit)
                 for (voice in Voice.entries) {
                     if (now.grid.isOn(voice.ordinal, playStep) && fresh(voice.ordinal)) {

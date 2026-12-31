@@ -8,7 +8,6 @@ import com.example.rhythmbox.core.DRUM_COUNT
 import com.example.rhythmbox.core.DrumSynth
 import com.example.rhythmbox.core.Genre
 import com.example.rhythmbox.core.Instrument
-import com.example.rhythmbox.core.MusicKey
 import com.example.rhythmbox.core.NoteRole
 import com.example.rhythmbox.core.Pattern
 import com.example.rhythmbox.core.PlaybackEngine
@@ -55,8 +54,8 @@ fun checkBeatsOften() {
 /** 鳴らし終わりにぶつ切りの音割れが乗らないよう、最後にかける短いフェード。 */
 private const val FADE_SECONDS = 0.03
 
-/** [buffer] を [time] から鳴らす。終わり際に [FADE_SECONDS] のフェードをかけて、ぶつ切りを防ぐ。 */
-private fun playBuffer(ctx: dynamic, buffer: dynamic, time: Double, sampleRate: Int) {
+/** [buffer] を [time] から [out] へ鳴らす。終わり際に [FADE_SECONDS] のフェードをかけて、ぶつ切りを防ぐ。 */
+private fun playBuffer(ctx: dynamic, out: dynamic, buffer: dynamic, time: Double, sampleRate: Int) {
     val source = ctx.createBufferSource()
     source.buffer = buffer
     val gain = ctx.createGain()
@@ -66,7 +65,7 @@ private fun playBuffer(ctx: dynamic, buffer: dynamic, time: Double, sampleRate: 
     gain.gain.setValueAtTime(1.0, fadeStart)
     gain.gain.linearRampToValueAtTime(0.0, time + duration)
     source.connect(gain)
-    gain.connect(ctx.destination)
+    gain.connect(out)
     source.start(time)
 }
 
@@ -211,7 +210,8 @@ class SeenNote(val step: Int, val length: Double, val midi: Int, val role: NoteR
  */
 class SeenBlock(
     val startStep: Int,
-    val status: Appreciation.Status,
+    /** テンポは、聴きながら変えられる。 */
+    var status: Appreciation.Status,
     /** ステップごとの和音。 */
     val chords: List<Chord>,
     /** 和音を弾き直すステップ。 */
@@ -239,41 +239,77 @@ class SeenBlock(
  * 任せ、常に再生中のブロックより [LOOKAHEAD_BLOCKS] 個分先まで用意できて
  * いる状態を保つ。ステップごとのコールバックは「もう用意できているものを
  * 鳴らす」だけの軽い処理に専念させる。
+ *
+ * 曲調（ジャンル）を変えるときは、新しい流れ（[Tune]）を裏で用意し、できたら次の小節の
+ * 頭で入れ替える（[change]）。ステップの番号は通しなので、絵は途切れずに流れ続ける。
  */
-class LiveAppreciation(
+class LiveAppreciation internal constructor(
     genre: Genre?,
-    key: MusicKey?,
     private val drumSamples: List<FloatArray>,
     private val chipDrumSamples: List<FloatArray>,
+    /** 音の出口。音を出せるようになってから呼ぶ。 */
+    private val mixerOn: (dynamic) -> MixerGraph,
     private val sampleRate: Int = PlaybackEngine.DEFAULT_SAMPLE_RATE,
 ) {
-    private val stream = Appreciation.Stream(genre, key, random = Random(Random.Default.nextInt()))
+    /** 用意した（している）1 ブロック。 */
+    private class Block(val index: Int, val plan: PlaybackPlan, val seen: SeenBlock) {
+        /** ブロックの中のステップごとに、鳴らす音（トラックと中身）。鳴らしたら捨てる。 */
+        var sounds = HashMap<Int, MutableList<Pair<Int, dynamic>>>()
+    }
 
-    private val blockBpm = mutableListOf<Int>()
+    /** ひとつの曲調の流れ。調は選ばせず、場面ごとに移り変わる（本家と同じ）。 */
+    private inner class Tune(genre: Genre?) {
+        val stream = Appreciation.Stream(genre, null, random = Random(Random.Default.nextInt()))
+
+        /** 全体の何ステップ目から鳴らすか。決まるまでは仮に 0。 */
+        var origin = 0
+        val blocks = HashMap<Int, Block>()
+
+        /** 音まで用意し終えたブロック数と、着手したブロック数。 */
+        var prepared = 0
+        var queued = 0
+
+        /** 少しずつ進める用意の残り。1 つが長くならないよう、[CHUNK_SIZE] 音ずつに分ける。 */
+        val work = ArrayDeque<() -> Unit>()
+
+        private val outs = HashMap<Int, dynamic>()
+
+        fun out(track: Int): dynamic {
+            val known = outs[track]
+            if (known != null) return known
+            val made = ctx.createGain()
+            made.connect(mixer!!.input(track))
+            outs[track] = made
+            return made
+        }
+
+        /** [time] から消していく。伸びている音が、次の曲調に重ならないように。 */
+        fun fade(time: Double) {
+            for (out in outs.values) out.gain.setTargetAtTime(0.0, time, FADE_OUT_SECONDS)
+        }
+    }
+
+    /** 鳴っている流れと、その前後。始まる順に並ぶ。 */
+    private val tunes = ArrayDeque(listOf(Tune(genre)))
+
+    /** 裏で用意している、次の曲調。 */
+    private var pending: Tune? = null
+
+    /** 曲調が替わった回数。絵が、替わり目をなじませるのに使う。 */
+    var turns = 0
+        private set
+
+    /** 選んだ曲調が、まだ聞こえていない。 */
+    val changing: Boolean get() = pending != null || tunes.last().origin > (heardStep() ?: 0.0)
+
+    /** いまの（替わる途中なら、次の）テンポ。 */
+    val bpm: Int get() = tunes.last().let { it.blocks[blockAt(it)] ?: it.blocks.values.first() }.seen.status.bpm
 
     /** 最近作った音。古いものから捨てる。 */
     private val recentSounds = LinkedHashMap<RealtimeNotes.NoteSpec, dynamic>()
 
-    /** 絵に描くための、鳴っているブロックの前後。 */
-    private val seen = HashMap<Int, SeenBlock>()
-
     /** 予約した直近のステップ（鳴る時刻, 番号, 1 ステップの秒数）。 */
     private val onsets = ArrayDeque<Triple<Double, Int, Double>>()
-
-    // 音の計算まで完全に終わって scheduledByStep に積み終わったブロック数。
-    private var preparedBlocks = 0
-
-    // 用意ジョブを積み終わった（＝まだ終わっていなくても着手済みの）ブロック数。
-    private var queuedBlocks = 0
-
-    // 再生位置より何ブロック先まで用意しておきたいか（Transport のコールバックが
-    // 再生が進むにつれて伸ばしていく）。
-    private var targetPreparedBlocks = 0
-
-    // バックグラウンドで少しずつ進める用意ジョブのキュー。1 つのジョブが
-    // 長くなりすぎないよう、音 1 つぶんの計算ではなく [CHUNK_SIZE] 音ぶんを
-    // 1 ジョブにまとめてある（細かすぎるとタイマーの間隔がボトルネックになる）。
-    private val workQueue = ArrayDeque<() -> Unit>()
 
     // ドラムは音源そのものは声部ごとに固定（キック・スネア…）なので、
     // ネイティブ AudioBuffer への変換は声部ごとに 1 回だけ行い、使い回す
@@ -282,17 +318,28 @@ class LiveAppreciation(
     private var normalDrumBuffers: List<dynamic>? = null
     private var chipDrumBuffers: List<dynamic>? = null
 
-    // ネイティブの AudioBuffer に変換済みのイベント。鳴らし終えたステップは
-    // 即座に捨てる（鑑賞モードは終わりが無いので、貯め続けると際限なく増える）。
-    private val scheduledByStep = HashMap<Int, MutableList<dynamic>>()
-
     private var ctx: dynamic = null
+    private var mixer: MixerGraph? = null
     private var transport: dynamic = null
     private var scheduleId: dynamic = null
-    private var absoluteStep = 0
-    private var pumpTimerActive = false
 
-    fun seenAt(step: Int): SeenBlock? = seen[step.floorDiv(BLOCK_STEPS)]
+    /** 次に予約するステップ。 */
+    private var absoluteStep = 0
+    private var pumping = false
+
+    fun seenAt(step: Int): SeenBlock? = seenIn(tunes.lastOrNull { it.origin <= step }, step)
+
+    /** いちばん新しい曲調が無かったとしたら、[step] にあったもの。 */
+    fun formerAt(step: Int): SeenBlock? {
+        val latest = tunes.last()
+        return seenIn(tunes.lastOrNull { it !== latest && it.origin <= step }, step)
+    }
+
+    private fun seenIn(tune: Tune?, step: Int): SeenBlock? =
+        if (tune == null) null else tune.blocks[(step - tune.origin) / BLOCK_STEPS]?.seen
+
+    /** [tune] の、いま鳴らしている（まだなら最初の）ブロック。 */
+    private fun blockAt(tune: Tune): Int = (absoluteStep - tune.origin).coerceAtLeast(0) / BLOCK_STEPS
 
     /**
      * いま聞こえているのは何ステップ目か（端数つき）。まだ何も聞こえていなければ null。
@@ -321,76 +368,80 @@ class LiveAppreciation(
         return converted
     }
 
-    /**
-     * [blockIndex] の用意ジョブをキューに積む（まだ実行はしない）。
-     * 「何を鳴らすか」を拾う部分（[RealtimeNotes.extractBlock]）は軽いので
-     * 1 ジョブにまとめ、実際に音を計算する重い部分だけ [CHUNK_SIZE] 音ずつの
-     * 小さいジョブに分けてある。
-     */
-    private fun enqueueBlock(blockIndex: Int) {
-        workQueue.addLast {
-            if (blockIndex > 0) stream.grow() // ブロック 0 は Stream の init { grow() } で既にできている
-            val status = stream.status
-            blockBpm += status.bpm
-            val plan = stream.plan()
-            val blockStartBar = blockIndex * Appreciation.BLOCK
+    // --- 用意 ---------------------------------------------------------------
 
-            val specs = RealtimeNotes.extractBlock(
-                plan,
-                blockStartBar,
-                status.bpm,
-                status.recipe.chip,
-                status.recipe.leadVoice,
-                status.recipe.bassStyle,
-                sampleRate,
-            )
-            val drumHits = RealtimeNotes.extractDrumHits(plan, blockStartBar)
-            val drumBuffers = drumBuffersFor(status.recipe.chip)
-            seen.remove(blockIndex - KEPT_BLOCKS)
-            seen[blockIndex] = seenBlock(plan, blockIndex, status, specs, drumHits)
-
-            workQueue.addLast {
-                for ((step, voice) in drumHits) {
-                    scheduledByStep.getOrPut(step) { mutableListOf() }.add(drumBuffers[voice])
-                }
-            }
-
-            var i = 0
-            while (i < specs.size) {
-                val chunk = specs.subList(i, minOf(i + CHUNK_SIZE, specs.size))
-                workQueue.addLast {
-                    for (spec in chunk) {
-                        scheduledByStep.getOrPut(spec.absoluteStep) { mutableListOf() }.add(bufferOf(spec))
-                    }
-                }
-                i += CHUNK_SIZE
-            }
-
-            workQueue.addLast { preparedBlocks = blockIndex + 1 }
+    /** [tune] の次のブロックの用意を、残りに積む（まだ実行はしない）。 */
+    private fun enqueueBlock(tune: Tune) {
+        val index = tune.queued++
+        tune.work.addLast {
+            if (index > 0) tune.stream.grow() // ブロック 0 は Stream の init { grow() } で既にできている
+            val plan = tune.stream.plan()
+            val status = tune.stream.status
+            val block = Block(index, plan, seenBlock(plan, index, status, tune.origin))
+            tune.blocks.remove(index - KEPT_BLOCKS)
+            tune.blocks[index] = block
+            enqueueSounds(tune, block)
+            tune.work.addLast { tune.prepared = index + 1 }
         }
-        queuedBlocks = blockIndex + 1
     }
 
-    private fun seenBlock(
-        plan: PlaybackPlan,
-        blockIndex: Int,
-        status: Appreciation.Status,
-        specs: List<RealtimeNotes.NoteSpec>,
-        drumHits: List<Pair<Int, Int>>,
-    ): SeenBlock {
-        val start = blockIndex * BLOCK_STEPS
+    /**
+     * [block] の音を作る仕事を積み、そろったら差し替える。何を鳴らすかを拾うのは軽いので
+     * 一度に済ませ、重い音の計算だけを分ける。
+     */
+    private fun enqueueSounds(tune: Tune, block: Block) {
+        val status = block.seen.status
+        val first = block.index * BLOCK_STEPS
+        val sounds = HashMap<Int, MutableList<Pair<Int, dynamic>>>()
+        fun add(step: Int, track: Int, buffer: dynamic) {
+            sounds.getOrPut(step - first) { mutableListOf() }.add(Pair(track, buffer))
+        }
+        val specs = specsOf(block.plan, block.index, status)
+        for (chunk in specs.chunked(CHUNK_SIZE)) {
+            // テンポを変えて作り直すときは、もう過ぎた音は要らない。
+            tune.work.addLast {
+                for (spec in chunk) {
+                    if (tune === pending || tune.origin + spec.absoluteStep >= absoluteStep) add(spec.absoluteStep, spec.instrument.trackIndex, bufferOf(spec))
+                }
+            }
+        }
+        tune.work.addLast {
+            val drums = drumBuffersFor(status.recipe.chip)
+            for ((step, voice) in RealtimeNotes.extractDrumHits(block.plan, block.index * Appreciation.BLOCK)) {
+                add(step, voice, drums[voice])
+            }
+            block.sounds = sounds
+        }
+    }
+
+    private fun specsOf(plan: PlaybackPlan, index: Int, status: Appreciation.Status) = RealtimeNotes.extractBlock(
+        plan,
+        index * Appreciation.BLOCK,
+        status.bpm,
+        status.recipe.chip,
+        status.recipe.leadVoice,
+        status.recipe.bassStyle,
+        sampleRate,
+    )
+
+    /** 絵に描くためのもの。番号は、[origin] から始まる全体の通しにする。 */
+    private fun seenBlock(plan: PlaybackPlan, index: Int, status: Appreciation.Status, origin: Int): SeenBlock {
+        val start = index * BLOCK_STEPS
+        val specs = specsOf(plan, index, status)
         val chords = List(BLOCK_STEPS) { plan.chordAt((start + it) / STEPS_PER_BAR, it % STEPS_PER_BAR) }
         fun notes(instrument: Instrument) = specs.filter { it.instrument == instrument }.map {
             val length = it.gateFrames / (secondsPerStep(status.bpm) * sampleRate)
-            SeenNote(it.absoluteStep, length, it.midi, noteRole(it.midi, chords[it.absoluteStep - start], status.key))
+            SeenNote(origin + it.absoluteStep, length, it.midi, noteRole(it.midi, chords[it.absoluteStep - start], status.key))
         }
         val drums = IntArray(BLOCK_STEPS)
-        for ((step, voice) in drumHits) drums[step - start] = drums[step - start] or (1 shl voice)
+        for ((step, voice) in RealtimeNotes.extractDrumHits(plan, index * Appreciation.BLOCK)) {
+            drums[step - start] = drums[step - start] or (1 shl voice)
+        }
         return SeenBlock(
-            startStep = start,
+            startStep = origin + start,
             status = status,
             chords = chords,
-            chordHits = specs.filter { it.instrument == Instrument.CHORD }.map { it.absoluteStep }.toSet(),
+            chordHits = specs.filter { it.instrument == Instrument.CHORD }.map { origin + it.absoluteStep }.toSet(),
             lead = notes(Instrument.LEAD),
             bass = notes(Instrument.BASS),
             drums = drums,
@@ -412,46 +463,78 @@ class LiveAppreciation(
         return buffer
     }
 
-    /** キューに積まれたジョブを 1 つ実行する（無ければ次のブロックぶんを積む）。 */
+    /** 用意を 1 つ進める。鳴っている流れのすぐ先が足りていれば、次の曲調を先に作る。 */
     private fun pumpOnce() {
-        if (workQueue.isEmpty() && queuedBlocks <= targetPreparedBlocks) {
-            enqueueBlock(queuedBlocks)
-        }
-        if (workQueue.isNotEmpty()) {
-            workQueue.removeFirst().invoke()
-        }
+        val latest = tunes.last()
+        val next = pending
+        val tune = if (next != null && latest.prepared > blockAt(latest) + 1) next else latest
+        val wanted = if (tune === next) 1 else blockAt(tune) + LOOKAHEAD_BLOCKS + 1
+        if (tune.work.isEmpty() && tune.queued < wanted) enqueueBlock(tune)
+        tune.work.removeFirstOrNull()?.invoke()
+        if (next != null && next.prepared > 0) turnTo(next)
     }
 
-    private fun startPumpLoop() {
-        if (pumpTimerActive) return
-        pumpTimerActive = true
+    private fun startPumping() {
+        if (pumping) return
+        pumping = true
         fun tick() {
-            if (!pumpTimerActive) return
+            if (!pumping) return
             pumpOnce()
-            window.setTimeout(::tick, PUMP_INTERVAL_MS)
+            // 曲調を待っているあいだは、休みを短くして早く替える。
+            window.setTimeout(::tick, if (pending != null) HURRIED_INTERVAL_MS else PUMP_INTERVAL_MS)
         }
         tick()
     }
 
-    private fun stopPumpLoop() {
-        pumpTimerActive = false
+    /**
+     * [tune] の [index] 番目のブロックまで、待たずに用意し終える。[pumpOnce] が再生に
+     * 追いつけなかった場合の安全弁で、鳴らし始めのほかは、普段はここに来ない。
+     */
+    private fun forcePrepared(tune: Tune, index: Int) {
+        while (tune.prepared <= index) {
+            if (tune.work.isEmpty()) enqueueBlock(tune)
+            tune.work.removeFirst().invoke()
+        }
+    }
+
+    // --- 聴きながら変える ----------------------------------------------------
+
+    /** 曲調を変える。null ならおまかせ。用意ができたところで、次の小節から替わる。 */
+    fun change(genre: Genre?) {
+        pending = Tune(genre)
+    }
+
+    /** 用意のできた曲調を、次の小節の頭から鳴らすことにする。 */
+    private fun turnTo(next: Tune) {
+        pending = null
+        // 絵がなじむ間をとって、1 拍は先にする。
+        next.origin = (absoluteStep + TURN_STEPS + STEPS_PER_BAR - 1) / STEPS_PER_BAR * STEPS_PER_BAR
+        for ((index, block) in next.blocks.toMap()) {
+            next.blocks[index] = Block(index, block.plan, seenBlock(block.plan, index, block.seen.status, next.origin))
+                .also { it.sounds = block.sounds }
+        }
+        // まだ鳴り始めていない曲調は、飛ばされた。
+        while (tunes.last().origin > 0 && tunes.last().origin >= next.origin) tunes.removeLast()
+        tunes.addLast(next)
+        if (tunes.size > KEPT_TUNES) tunes.removeFirst()
+        turns++
     }
 
     /**
-     * [uptoBlockInclusive] まで同期的に（待たずに）用意し終える。バックグラウンド
-     * の [pumpOnce] が再生に追いつけなかった場合の安全弁。普段はここに来ない
-     * （[LOOKAHEAD_BLOCKS] ぶんの余裕があるため）。
+     * テンポを変える。[done] は、つまみから手を離したとき。用意してある音の長さは、
+     * そのときに作り直す。
      */
-    private fun forcePrepared(uptoBlockInclusive: Int) {
-        if (uptoBlockInclusive + 1 > targetPreparedBlocks) targetPreparedBlocks = uptoBlockInclusive + 1
-        while (preparedBlocks <= uptoBlockInclusive) {
-            if (workQueue.isEmpty()) {
-                if (queuedBlocks > uptoBlockInclusive) break
-                enqueueBlock(queuedBlocks)
-            }
-            workQueue.removeFirst().invoke()
-        }
+    fun setBpm(bpm: Int, done: Boolean) {
+        val tune = tunes.last()
+        tune.stream.setBpm(bpm)
+        val at = blockAt(tune)
+        val upcoming = tune.blocks.values.filter { it.index >= at }
+        for (block in upcoming) block.seen.status = block.seen.status.copy(bpm = bpm)
+        if (tune.origin <= absoluteStep) transport.bpm.value = bpm
+        if (done) for (block in upcoming.sortedBy { it.index }) enqueueSounds(tune, block)
     }
+
+    // --- 再生 ---------------------------------------------------------------
 
     /**
      * ユーザー操作（クリック）から呼ぶ。AudioContext はユーザー操作無しでは
@@ -463,39 +546,34 @@ class LiveAppreciation(
             transport = t
             checkBeatsOften()
             ctx = Tone.getContext().rawContext
-            forcePrepared(1) // 最初の再生に間に合うよう、1 ブロック先までは待って用意する
-            t.bpm.value = blockBpm[0]
-            absoluteStep = 0
-            startPumpLoop()
-
-            scheduleId = t.scheduleRepeat({ time: Double ->
-                val block = absoluteStep / (Appreciation.BLOCK * STEPS_PER_BAR)
-                if (absoluteStep % (Appreciation.BLOCK * STEPS_PER_BAR) == 0) {
-                    t.bpm.value = blockBpm[block]
-                }
-                // 常に再生中のブロックより LOOKAHEAD_BLOCKS 個先まで用意したい、と
-                // バックグラウンドのポンプに伝える（実際の重い計算はここではやらない）。
-                if (block + LOOKAHEAD_BLOCKS > targetPreparedBlocks) {
-                    targetPreparedBlocks = block + LOOKAHEAD_BLOCKS
-                }
-                // 万一バックグラウンドの用意が追いつけていなければ、ここで強制的に
-                // 済ませる（音が飛ぶよりはまし。普段は発動しない安全弁）。
-                if (preparedBlocks <= block) forcePrepared(block)
-
-                scheduledByStep.remove(absoluteStep)?.forEach { buffer ->
-                    playBuffer(ctx, buffer, time, sampleRate)
-                }
-
-                if (onsets.size >= KEPT_ONSETS) onsets.removeFirst()
-                onsets.addLast(Triple(time, absoluteStep, secondsPerStep(blockBpm[block])))
-                absoluteStep++
-                Unit
-            }, "16n")
-
+            mixer = mixerOn(ctx)
+            forcePrepared(tunes.last(), 1) // 最初の再生に間に合うよう、1 ブロック先までは待って用意する
+            t.bpm.value = bpm
+            startPumping()
+            scheduleId = t.scheduleRepeat({ time: Double -> playStep(time) }, "16n")
             t.start()
             onReady()
             Unit
         })
+    }
+
+    /** 1 ステップぶんを予約する。用意済みのものを鳴らすだけにする。 */
+    private fun playStep(time: Double) {
+        val tune = tunes.last { it.origin <= absoluteStep }
+        val at = absoluteStep - tune.origin
+        if (at == 0) for (old in tunes) if (old.origin < tune.origin) old.fade(time)
+        val index = at / BLOCK_STEPS
+        // 万一用意が追いつけていなければ、ここで済ませる（音が飛ぶよりはまし）。
+        if (tune.prepared <= index) forcePrepared(tune, index)
+        val block = tune.blocks.getValue(index)
+        val bpm = block.seen.status.bpm
+        if (at % BLOCK_STEPS == 0) transport.bpm.value = bpm
+        val sounds = block.sounds.remove(at % BLOCK_STEPS)
+        if (sounds != null) for ((track, buffer) in sounds) playBuffer(ctx, tune.out(track), buffer, time, sampleRate)
+
+        if (onsets.size >= KEPT_ONSETS) onsets.removeFirst()
+        onsets.addLast(Triple(time, absoluteStep, secondsPerStep(bpm)))
+        absoluteStep++
     }
 
     fun stop() {
@@ -507,10 +585,10 @@ class LiveAppreciation(
             val id = scheduleId
             if (id != null) t.clear(id)
             t.stop()
+            for (tune in tunes) tune.fade(ctx.currentTime as Double)
         }
-        stopPumpLoop()
-        workQueue.clear()
-        scheduledByStep.clear()
+        pumping = false
+        pending = null
     }
 
     private companion object {
@@ -519,18 +597,28 @@ class LiveAppreciation(
 
         const val BLOCK_STEPS = Appreciation.BLOCK * STEPS_PER_BAR
 
-        /** 絵のために残すブロック数（用意が済んだ先のぶんと、過ぎたばかりのぶん）。 */
+        /** 残すブロック数（用意が済んだ先のぶんと、絵に残る過ぎたばかりのぶん）。 */
         const val KEPT_BLOCKS = LOOKAHEAD_BLOCKS + 3
+
+        /** 残す曲調の数。絵には、2 小節ほど前までが見えている。 */
+        const val KEPT_TUNES = 4
+
+        /** 曲調を替えるのを、少なくとも何ステップ先にするか。 */
+        const val TURN_STEPS = 8
+
+        /** 前の曲調や、止めたあとの音を消す速さ（秒）。 */
+        const val FADE_OUT_SECONDS = 0.08
 
         const val KEPT_ONSETS = 32
 
-        /** バックグラウンドの用意ジョブ 1 つあたりに計算する音の数。 */
+        /** 用意 1 回あたりに計算する音の数。 */
         const val CHUNK_SIZE = 1
 
         /** 使い回すために残しておく音の数。 */
         const val KEPT_SOUNDS = 64
 
-        /** バックグラウンドの用意ジョブを回す間隔（ミリ秒）。 */
+        /** 用意を進める間隔（ミリ秒）。後ろは、曲調を待っているあいだ。 */
         const val PUMP_INTERVAL_MS = 15
+        const val HURRIED_INTERVAL_MS = 4
     }
 }

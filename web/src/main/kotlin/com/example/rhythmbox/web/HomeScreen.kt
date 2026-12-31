@@ -25,6 +25,9 @@ object HomeScreen {
     private var made: Song? = null
     private var genre = Genre.JPOP
 
+    /** ここで作った曲を開いている。 */
+    val madeHere: Boolean get() = made?.id == SongStore.song.id
+
     fun init() {
         byId<HTMLButtonElement>("home-listen").onclick = {
             showScreen("appreciate")
@@ -115,7 +118,8 @@ object HomeScreen {
         animate()
         if (currentScreen != "home") return
         val song = SongStore.song
-        val mine = made?.id == song.id
+        val mine = madeHere
+        Tools.redraw()
         byId<HTMLElement>("home-made").classList.toggle("hidden", !mine)
         if (mine) {
             byId<HTMLElement>("home-made-name").textContent = song.name

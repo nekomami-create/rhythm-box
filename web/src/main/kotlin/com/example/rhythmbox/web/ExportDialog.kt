@@ -53,8 +53,9 @@ object ExportDialog {
 
     fun init() {
         dialog = byId("export-dialog")
-        byId<HTMLButtonElement>("song-mp3").onclick = { open(midi = false) }
-        byId<HTMLButtonElement>("song-midi").onclick = { open(midi = true) }
+        byId<HTMLButtonElement>("tool-export").onclick = { open() }
+        byId<HTMLButtonElement>("song-mp3").onclick = { choose(midi = false) }
+        byId<HTMLButtonElement>("song-midi").onclick = { choose(midi = true) }
         val scopes = byId<HTMLElement>("export-scopes")
         for (option in ExportScope.entries) {
             val button = document.createElement("button") as HTMLButtonElement
@@ -78,12 +79,16 @@ object ExportDialog {
         })
     }
 
-    private fun open(midi: Boolean) {
-        this.midi = midi
+    private fun open() {
         pattern = SequencerScreen.holdPattern()
         scope = if (SongStore.song.arrangement.isEmpty()) ExportScope.CHAIN else ExportScope.SONG
         repeats = DEFAULT_REPEATS
-        byId<HTMLElement>("export-title").textContent = if (midi) "MIDI を書き出す" else "音声を書き出す"
+        choose(midi)
+        dialog.asDynamic().showModal()
+    }
+
+    private fun choose(midi: Boolean) {
+        this.midi = midi
         byId<HTMLElement>("export-note").textContent = if (midi) {
             "標準 MIDI ファイル (.mid) で保存します。DAW に読み込んで続きを作れます。ドラムはチャンネル 10、" +
                 "コード / ベース / リードはそれぞれ別のトラックに入ります。強弱とハネもそのまま入ります。" +
@@ -92,7 +97,6 @@ object ExportDialog {
             "MP3 で保存します。ミュートしたトラックは入りません。"
         }
         redraw()
-        dialog.asDynamic().showModal()
     }
 
     private fun repeat(times: Int) {
@@ -122,6 +126,11 @@ object ExportDialog {
             }
             button.setAttribute("aria-pressed", (option == scope).toString())
             button.disabled = empty || working
+        }
+        for ((id, chosen) in listOf("song-mp3" to !midi, "song-midi" to midi)) {
+            val kind = byId<HTMLButtonElement>(id)
+            kind.setAttribute("aria-pressed", chosen.toString())
+            kind.disabled = working
         }
         byId<HTMLElement>("export-repeat").classList.toggle("hidden", scope == ExportScope.SONG)
         byId<HTMLElement>("export-times").textContent = "$repeats 回"

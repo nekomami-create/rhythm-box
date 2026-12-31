@@ -5,12 +5,18 @@ import org.w3c.dom.HTMLButtonElement
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.events.Event
 
-/** 「キーを変える」（Android 版の TransposeDialog に相当）。曲まるごとのキーを上げ下げする。 */
+/** 「キー」。曲の調を選ぶか、曲まるごと上げ下げする（Android 版の KeyDialog と TransposeDialog に相当）。 */
 object TransposeDialog {
     private lateinit var dialog: HTMLElement
+    private lateinit var keyPicker: KeyPicker
 
     fun init() {
         dialog = byId("transpose-dialog")
+        keyPicker = KeyPicker("song-key-root", "song-key-scale") { picked ->
+            SongStore.update { it.copy(key = picked) }
+            SequencerScreen.showSong()
+            showKey()
+        }
         // よく使う動かし幅だけを並べる。半音単位で刻めても迷うだけなので。
         val steps = byId<HTMLElement>("transpose-steps")
         for (shift in (-5..5).filter { it != 0 }) steps.appendChild(button(if (shift > 0) "+$shift" else "−${-shift}", shift))
@@ -39,6 +45,7 @@ object TransposeDialog {
         }
 
     private fun showKey() {
+        keyPicker.draw(SongStore.song)
         byId<HTMLElement>("transpose-key").textContent = "いまのキー: ${keyOf(SongStore.song).name}"
     }
 

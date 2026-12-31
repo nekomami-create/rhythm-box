@@ -22,12 +22,14 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * ミキサー（Android 版の MixerDialog に相当）。全パターン共通の音の設定を持つ。
+ * ミキサー（Android 版の MixerDialog に相当）。どの画面からも開ける。
  *
- * 設定は [SongStore] の開いている曲に入る。
+ * 設定は [SongStore] の開いている曲に入る。鑑賞モードの画面で開いたときは、流れている音の
+ * 音量・定位・ミュート・残響を変える（[AppreciationScreen.mix]。音色は曲調が決める）。
  */
 object MixerDialog {
-    val song: Song get() = SongStore.song
+    private val listening: Boolean get() = currentScreen == "appreciate"
+    private val song: Song get() = if (listening) AppreciationScreen.mix else SongStore.song
 
     /** 音量・定位・ミュート・残響が変わった（ノードの値だけで済む）。 */
     private var onLevels: () -> Unit = {}
@@ -52,7 +54,13 @@ object MixerDialog {
         this.onLevels = onLevels
         this.onSound = onSound
         val dialog = byId<HTMLElement>("mixer-dialog")
-        byId<HTMLButtonElement>("seq-mixer").onclick = { dialog.asDynamic().showModal() }
+        byId<HTMLButtonElement>("seq-mixer").onclick = {
+            dialog.classList.toggle("listening", listening)
+            byId<HTMLElement>("mixer-title").textContent = if (listening) "ミキサー（鑑賞モード）" else "ミキサー"
+            byId<HTMLElement>("mix-about").textContent = if (listening) "流れている音だけに効きます。曲は変わりません。" else "音の作り方"
+            refresh()
+            dialog.asDynamic().showModal()
+        }
         byId<HTMLButtonElement>("mix-close").onclick = { dialog.asDynamic().close() }
         // 中身は子要素が覆っているので、dialog 自身へのクリックは枠の外（背景）だけ。
         dialog.addEventListener("click", { e: Event -> if (e.target == dialog) dialog.asDynamic().close() })
@@ -93,8 +101,6 @@ object MixerDialog {
         refresh()
     }
 
-    fun isMuted(track: Int): Boolean = song.track(track).muted
-
     fun toggleMute(track: Int) {
         val setting = song.track(track)
         levels(song.withTrack(track, setting.copy(muted = !setting.muted)))
@@ -103,9 +109,9 @@ object MixerDialog {
     private fun allTracks(change: (TrackSetting) -> TrackSetting): Song = song.copy(tracks = song.tracks.map(change))
 
     private fun levels(next: Song) {
-        SongStore.update { next }
+        if (listening) AppreciationScreen.mix = next else SongStore.update { next }
         refresh()
-        onLevels()
+        if (!listening) onLevels()
     }
 
     private fun sound(next: Song) {

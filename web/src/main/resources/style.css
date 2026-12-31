@@ -26,10 +26,103 @@ header {
   border-bottom: 1px solid var(--border);
 }
 
+/* 1 行目は、どの画面でも同じ：開いている曲（押すと一覧）と停止。 */
+.top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 36px;
+  margin-bottom: 8px;
+}
+
 h1 {
-  margin: 0 0 12px;
+  flex: none;
+  margin: 0;
   font-size: 22px;
 }
+
+.top .song-name {
+  flex: 0 1 auto;
+  min-width: 44px;
+  padding: 6px 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+
+/* 見出しはタブで分かるので、読み上げにだけ残す。 */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* どの画面からも使える道具。 */
+.tools {
+  position: fixed;
+  z-index: 5;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  justify-content: center;
+  height: 56px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+}
+
+.tools.hidden,
+.tools .hidden {
+  display: none;
+}
+
+.tools button {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  max-width: 110px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tools button:hover {
+  background: var(--border);
+}
+
+.tools button:disabled {
+  background: none;
+  opacity: 0.35;
+  cursor: default;
+}
+
+.tools svg {
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* 道具の帯に隠れないよう、下を空ける。 */
+html {
+  scroll-padding-bottom: 68px;
+}
+
 
 h1 .sub {
   color: var(--muted);
@@ -60,7 +153,7 @@ nav#nav {
 main {
   max-width: 720px;
   margin: 0 auto;
-  padding: 24px 20px 60px;
+  padding: 20px 20px 84px;
 }
 
 .screen {
@@ -164,9 +257,7 @@ button.secondary:disabled {
 }
 
 .stop-all {
-  position: absolute;
-  top: 10px;
-  right: 14px;
+  flex: none;
   padding: 7px 14px;
   border: none;
   border-radius: 8px;
@@ -180,7 +271,6 @@ button.secondary:disabled {
 .stop-all.hidden,
 .home-made.hidden,
 .home-buttons .hidden,
-.song-export .hidden,
 .form-row .hidden,
 #song-empty.hidden {
   display: none;
@@ -292,29 +382,44 @@ button.secondary:disabled {
   font-size: 13px;
 }
 
-.song-compose {
-  margin-top: 14px;
+.more {
+  margin-top: 10px;
   padding: 0 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
 }
 
-.song-compose summary {
-  padding: 12px 0;
+.more summary {
+  padding: 11px 0;
   color: var(--accent);
   cursor: pointer;
 }
 
-.song-compose .hint {
-  margin: 0;
+.more summary small {
+  margin-left: 10px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
-.song-compose .primary {
+.more .hint {
+  margin: 0 0 12px;
+}
+
+.more .form-row,
+.more .seq-tools {
+  margin: 0 0 14px;
+}
+
+#song-empty,
+#song-blocks {
+  margin-top: 14px;
+}
+
+.more .primary {
   margin-bottom: 14px;
 }
 
-.song-tools,
-.song-export {
+.song-tools {
   align-items: center;
 }
 
@@ -450,8 +555,23 @@ button.secondary:disabled {
 }
 
 .playing .appr-picture {
-  height: calc(100vh - 190px);
-  height: calc(100dvh - 190px);
+  height: calc(100vh - 344px);
+  height: calc(100dvh - 344px);
+}
+
+/* 曲調のボタンが 1 行に収まるぶん、絵を高くできる。 */
+@media (max-width: 720px) {
+  .playing .appr-picture {
+    height: calc(100vh - 300px);
+    height: calc(100dvh - 300px);
+  }
+}
+
+@media (max-width: 480px) {
+  .playing .appr-picture {
+    height: calc(100vh - 268px);
+    height: calc(100dvh - 268px);
+  }
 }
 
 .appr-controls {
@@ -466,11 +586,47 @@ button.secondary:disabled {
   font-size: 14px;
 }
 
-/* 流しているあいだは、ジャンルを変えられない。説明も要らない。 */
+/* 流しているあいだは、絵を広く見せる。曲調のボタンは残す。 */
 .playing .hint,
-.playing .form-row,
 .playing h2 {
   display: none;
+}
+
+.appr-genres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.appr-genres button {
+  flex: none;
+  padding: 9px 14px;
+  border: 1px solid var(--accent-dim);
+  border-radius: 999px;
+  background: none;
+  color: var(--text);
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.appr-genres button[aria-pressed="true"] {
+  background: var(--accent);
+  color: #0d1510;
+  font-weight: 600;
+}
+
+/* 1 行に収めて、横に送る。 */
+@media (max-width: 720px) {
+  .appr-genres {
+    flex-wrap: nowrap;
+    margin-right: -8px;
+    margin-left: -8px;
+    padding: 0 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
 }
 
 #appr-sky,
@@ -990,6 +1146,18 @@ button.secondary:disabled {
   font-size: 13px;
 }
 
+.export-kinds {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.export-kinds [aria-pressed="true"] {
+  background: var(--accent);
+  color: #0d1510;
+}
+
 .genre-options {
   display: grid;
   gap: 10px;
@@ -1236,28 +1404,6 @@ button.secondary:disabled {
   padding: 8px 14px;
 }
 
-.seq-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 14px;
-}
-
-.seq-title h2 {
-  flex: none;
-  margin: 0;
-}
-
-.seq-title button {
-  flex: 0 1 auto;
-  min-width: 0;
-  padding: 6px 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 14px;
-}
-
 .save-status {
   margin-left: auto;
   font-size: 12px;
@@ -1372,6 +1518,37 @@ input[type="text"] {
   accent-color: var(--accent);
 }
 
+.listening .song-only {
+  display: none;
+}
+
+.tempo-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.tempo-row .pad-toggle {
+  width: 46px;
+  height: 42px;
+  font-size: 18px;
+}
+
+.tempo-row input {
+  width: 84px;
+  text-align: center;
+  font-size: 20px;
+}
+
+.tempo-slider {
+  width: 100%;
+  height: 36px;
+  margin: 10px 0;
+  accent-color: var(--accent);
+}
+
 .mix-track {
   display: flex;
   align-items: center;
@@ -1412,9 +1589,27 @@ input[type="text"] {
     padding: 10px 8px 0;
   }
 
+  .top {
+    gap: 8px;
+    height: 34px;
+    margin-bottom: 2px;
+  }
+
   h1 {
-    margin-bottom: 4px;
-    font-size: 20px;
+    font-size: 18px;
+  }
+
+  h1 .sub {
+    display: none;
+  }
+
+  .save-status {
+    font-size: 11px;
+  }
+
+  .stop-all {
+    padding: 6px 10px;
+    font-size: 13px;
   }
 
   nav#nav {
@@ -1455,17 +1650,17 @@ input[type="text"] {
 
   /* 上の操作と合わせて、縦画面にちょうど入る高さ。 */
   .pad-grid {
-    height: clamp(232px, calc(100vh - 350px), 440px);
-    height: clamp(232px, calc(100svh - 350px), 440px);
+    height: clamp(232px, calc(100vh - 366px), 440px);
+    height: clamp(232px, calc(100svh - 366px), 440px);
   }
 
   .pad-chords .pad-grid {
-    height: clamp(232px, calc(100vh - 426px), 440px);
-    height: clamp(232px, calc(100svh - 426px), 440px);
+    height: clamp(232px, calc(100vh - 442px), 440px);
+    height: clamp(232px, calc(100svh - 442px), 440px);
   }
 
   main {
-    padding: 12px 8px 40px;
+    padding: 10px 8px 72px;
   }
 
   h2 {
@@ -1475,8 +1670,8 @@ input[type="text"] {
 
   /* 25 段は入りきらないので、譜面だけを縦に送る。再生ボタンと小節は見えたまま。 */
   .lead-roll {
-    max-height: max(264px, calc(100vh - 340px));
-    max-height: max(264px, calc(100svh - 340px));
+    max-height: max(264px, calc(100vh - 356px));
+    max-height: max(264px, calc(100svh - 356px));
     overflow-y: auto;
   }
 
@@ -1488,18 +1683,6 @@ input[type="text"] {
 
   #screen-pattern > .button-row {
     gap: 8px;
-  }
-
-  .seq-title {
-    margin-bottom: 8px;
-  }
-
-  .seq-title h2 {
-    margin: 0;
-  }
-
-  .seq-title button {
-    padding: 4px 10px;
   }
 
   .seq-bars {

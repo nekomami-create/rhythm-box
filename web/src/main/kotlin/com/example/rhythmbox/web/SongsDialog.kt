@@ -97,7 +97,7 @@ object SongsDialog {
         for (button in all("song-name")) button.textContent = SongStore.song.name
     }
 
-    /** 曲名と保存の知らせは、曲を編集する画面のどれにもある。 */
+    /** 曲名と保存の知らせは、どの画面でも上に出ている。 */
     private fun all(className: String): List<HTMLElement> =
         document.querySelectorAll(".$className").let { found -> List(found.length) { found.item(it) as HTMLElement } }
 
