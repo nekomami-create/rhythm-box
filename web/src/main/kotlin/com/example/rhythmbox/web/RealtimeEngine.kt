@@ -332,6 +332,7 @@ class LiveAppreciation internal constructor(
 
     /** 音色を変えて、作り直している。 */
     private var remaking = false
+    private var remakes = 0
 
     fun seenAt(step: Int): SeenBlock? = seenIn(tunes.lastOrNull { it.origin <= step }, step)
 
@@ -386,13 +387,13 @@ class LiveAppreciation internal constructor(
             val block = Block(index, plan, seenBlock(plan, index, status, tune.origin))
             tune.blocks.remove(index - KEPT_BLOCKS)
             tune.blocks[index] = block
-            enqueueSounds(tune, block)
+            tune.work.addLast { enqueueSounds(tune, block) }
         }
     }
 
     /**
-     * [block] の音を作る仕事を積み、そろったら差し替える。何を鳴らすかを拾うのは軽いので
-     * 一度に済ませ、重い音の計算だけを分ける。
+     * [block] の音を作る仕事を積み、そろったら差し替える。何を鳴らすかを拾うのは一度に済ませ、
+     * 重い音の計算は 1 音ずつに分ける。
      */
     private fun enqueueSounds(tune: Tune, block: Block) {
         val status = block.seen.status
@@ -549,11 +550,15 @@ class LiveAppreciation internal constructor(
     /** 音色が変わった。流れている音を止めずに、これから鳴るぶんを作り直す。 */
     fun remake() {
         if (ctx == null) return
+        val asked = ++remakes
         for (tune in listOfNotNull(tunes.last(), pending)) {
             val at = if (tune === pending) 0 else blockAt(tune)
             for (block in tune.blocks.values.filter { it.index >= at }.sortedBy { it.index }) {
-                block.seen = seenBlock(block.plan, block.index, block.seen.status, tune.origin)
-                enqueueSounds(tune, block)
+                // 拾い直すのも、まとめてやると音が遅れるので、絵のぶんと音のぶんに分け、1 ブロックずつにする。
+                tune.work.addLast {
+                    if (asked == remakes) block.seen = seenBlock(block.plan, block.index, block.seen.status, tune.origin)
+                }
+                tune.work.addLast { if (asked == remakes) enqueueSounds(tune, block) }
             }
         }
         remaking = true

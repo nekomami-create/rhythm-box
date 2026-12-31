@@ -1464,6 +1464,7 @@ object SequencerScreen {
     val songBar: Int? get() = throughBar.takeIf { playingSong }
 
     val playingSong: Boolean get() = playing && mode == PlayMode.SONG
+    val playingPattern: Boolean get() = playing && mode == PlayMode.PATTERN
 
     /** 曲かチェーンを通しで鳴らしているときの、いまの小節。 */
     private val throughBar: Int? get() = playBar.takeIf { playingThrough && it < throughPlan.barCount }

@@ -26,6 +26,10 @@
 </header>
 
 <main>
+  <div id="guide" class="tip guide hidden" role="status">
+    <p><b id="guide-step"></b><span id="guide-text"></span></p>
+    <div><button id="guide-next" class="secondary" type="button"></button><button id="guide-quit" class="secondary" type="button">やめる</button></div>
+  </div>
   <div id="tip" class="tip hidden"><p id="tip-text"></p><button id="tip-close" class="secondary" type="button">わかった</button></div>
   <section id="screen-home" class="screen active">
     <div class="home-top">
@@ -59,6 +63,7 @@
         <button id="home-continue" class="primary" type="button"></button>
         <button id="home-new" class="secondary" type="button">新しい曲を始める</button>
       </div>
+      <button id="home-guide" class="home-guide" type="button">はじめてなら: 教わりながら作ってみる（3 分くらい）</button>
     </div>
   </section>
 
@@ -231,6 +236,8 @@
 
   <section id="screen-help" class="screen">
     <h2>ヘルプ</h2>
+    <button id="help-guide" class="primary" type="button">教わりながら 1 曲作ってみる</button>
+    <p class="hint">光った所を順に押していくだけです。練習用の新しい曲で進めるので、いまの曲は変わりません。</p>
     <div id="help-content"></div>
   </section>
 </main>

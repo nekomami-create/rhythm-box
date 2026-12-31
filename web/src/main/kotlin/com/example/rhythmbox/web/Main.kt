@@ -30,7 +30,10 @@ fun main() {
         HomeScreen.init()
         Tools.init()
         Tips.init()
+        Tutorial.init()
         HelpContent.render()
+        // 鳴らしながら開く画面。
+        for (dialog in listOf("sound-dialog", "mixer-dialog")) layOutOnce(byId(dialog))
         Unit
     }
 }

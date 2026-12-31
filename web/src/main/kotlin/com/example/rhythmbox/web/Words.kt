@@ -104,7 +104,7 @@ object Tips {
     }
 
     fun redraw() {
-        val text = texts[currentScreen]?.takeUnless { read(currentScreen) }
+        val text = texts[currentScreen]?.takeUnless { Tutorial.running || read(currentScreen) }
         byId<HTMLElement>("tip").classList.toggle("hidden", text == null)
         byId<HTMLElement>("tip-text").textContent = text ?: ""
     }

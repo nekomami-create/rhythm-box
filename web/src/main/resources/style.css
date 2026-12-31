@@ -197,6 +197,59 @@ main {
   font-size: 13px;
 }
 
+/* 教わりながら作る（Tutorial.kt）。案内は .tip と同じ場所に出し、押す所を光る枠で囲む。 */
+.guide.above {
+  top: 8px;
+  bottom: auto;
+}
+
+.guide b {
+  display: block;
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.guide > div {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.guide-ring {
+  position: fixed;
+  z-index: 6;
+  border: 3px solid #ffd76a;
+  border-radius: 9px;
+  box-shadow: 0 0 12px #ffd76a;
+  pointer-events: none;
+  animation: guide-ring 1.1s ease-in-out infinite alternate;
+}
+
+@keyframes guide-ring {
+  to {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-ring {
+    animation: none;
+  }
+}
+
+.home-guide {
+  width: 100%;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px dashed var(--accent);
+  border-radius: 8px;
+  background: none;
+  color: var(--accent);
+  font-size: 14px;
+  cursor: pointer;
+}
+
 .chord-feel {
   color: var(--muted);
   font-size: 13px;
@@ -1827,11 +1880,51 @@ input[type="text"] {
 }
 
 #help-content h3 {
-  margin-bottom: 4px;
+  margin: 26px 0 8px;
 }
 
-#help-content p {
-  color: var(--muted);
+#help-content details {
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+#help-content summary {
+  padding: 13px 14px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+#help-content details > :not(summary) {
+  margin: 0 14px 12px;
+  color: var(--text);
+  font-size: 14px;
   line-height: 1.7;
-  margin-top: 0;
+}
+
+#help-content ol {
+  padding-left: 20px;
+}
+
+#help-content dt {
+  font-weight: 600;
+}
+
+#help-content dt i {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  border-radius: 3px;
+}
+
+#help-content dd {
+  margin: 0 0 8px;
+  color: var(--muted);
+}
+
+#help-content details > button {
+  padding: 8px 14px;
+  font-size: 13px;
 }

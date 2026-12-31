@@ -56,6 +56,18 @@ fun showScreen(name: String) {
     window.scrollTo(0.0, 0.0)
 }
 
+/**
+ * 閉じている [dialog] を、見えないまま 1 度だけ組み立てる。
+ * 初めて出す文字の形を用意するのは重く、鳴っている最中に初めて開くと音が遅れる。
+ */
+fun layOutOnce(dialog: HTMLElement) {
+    dialog.style.visibility = "hidden"
+    dialog.style.display = "block"
+    dialog.offsetHeight
+    dialog.style.removeProperty("display")
+    dialog.style.removeProperty("visibility")
+}
+
 /** バイト列をブラウザで参照できる一時 URL にする（ダウンロード用）。 */
 fun blobUrl(bytes: ByteArray, mimeType: String): String {
     val array = Int8Array(bytes.size)
