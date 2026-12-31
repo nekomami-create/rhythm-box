@@ -19,6 +19,7 @@ import com.example.rhythmbox.core.Song
 import com.example.rhythmbox.core.ToneSynth
 import com.example.rhythmbox.core.Voice
 import com.example.rhythmbox.core.noteRole
+import com.example.rhythmbox.core.polished
 import com.example.rhythmbox.core.secondsPerStep
 import kotlinx.browser.window
 import kotlin.random.Random
@@ -600,7 +601,10 @@ class LiveAppreciation internal constructor(
         if (tune.prepared <= index) forcePrepared(tune, index)
         val block = tune.blocks.getValue(index)
         val bpm = block.seen.status.bpm
-        if (at % BLOCK_STEPS == 0) transport.bpm.value = bpm
+        if (at % BLOCK_STEPS == 0) {
+            transport.bpm.value = bpm
+            mixer!!.polish(soundNow().first.toneSet(block.seen.status.recipe).polished, time)
+        }
         val sounds = block.sounds.remove(at % BLOCK_STEPS)
         if (sounds != null) for ((track, buffer) in sounds) playBuffer(ctx, tune.out(track), buffer, time, sampleRate)
 

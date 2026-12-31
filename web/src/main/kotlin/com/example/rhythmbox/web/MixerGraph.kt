@@ -1,19 +1,21 @@
 package com.example.rhythmbox.web
 
 import com.example.rhythmbox.core.PlaybackEngine
+import com.example.rhythmbox.core.Polish
 import com.example.rhythmbox.core.Reverb
 import com.example.rhythmbox.core.RoomSize
 import com.example.rhythmbox.core.Song
 import com.example.rhythmbox.core.TRACK_COUNT
 import com.example.rhythmbox.core.panLeft
 import com.example.rhythmbox.core.panRight
+import com.example.rhythmbox.core.polished
 import kotlinx.browser.window
 import org.khronos.webgl.Float32Array
 import org.khronos.webgl.set
 
 /**
  * ミキサーの音の通り道。[PlaybackEngine.render] と同じ順（トラックの音量と
- * 定位 → 残響 → 抑え）を、ネイティブのノードで組む。
+ * 定位 → 残響 → 仕上げ → 抑え）を、ネイティブのノードで組む。
  *
  * 音量・定位・ミュート・残響の量はノードの値を動かすだけなので、
  * 再生中につまみを回しても音の計算は走らない。
@@ -27,8 +29,13 @@ internal class MixerGraph(private val ctx: dynamic) {
     private val wet = gain(0.0)
     private val tracks: List<Track>
 
-    /** メトロノームの入り口。音量・ミュート・残響を通さず、抑えの手前で足す（本家と同じ）。 */
+    /** メトロノームの入り口。音量・ミュート・残響・仕上げを通さず、抑えの手前で足す（本家と同じ）。 */
     val click: dynamic = gain(1.0)
+
+    /** 仕上げを掛ける道と、掛けない道。どちらか片方だけを開ける。 */
+    private val shaped = gain(1.0)
+    private val plain = gain(0.0)
+    private var shaping = true
 
     private val rooms = mutableMapOf<RoomSize, dynamic>()
     private val roomsInProgress = mutableSetOf<RoomSize>()
@@ -39,8 +46,14 @@ internal class MixerGraph(private val ctx: dynamic) {
         val limiter = ctx.createWaveShaper()
         limiter.curve = limiterCurve()
         val toLimiter = gain(1.0 / LIMITER_RANGE)
-        bus.connect(toLimiter)
-        wet.connect(toLimiter)
+        val polish = polishNode()
+        for (path in listOf(shaped, plain)) {
+            bus.connect(path)
+            wet.connect(path)
+        }
+        shaped.connect(polish)
+        polish.connect(toLimiter)
+        plain.connect(toLimiter)
         click.connect(toLimiter)
         toLimiter.connect(limiter)
         limiter.connect(ctx.destination)
@@ -65,6 +78,37 @@ internal class MixerGraph(private val ctx: dynamic) {
 
     /** [track] の音をつなぐ先。 */
     fun input(track: Int): dynamic = tracks[track].input
+
+    /** 開いている曲に合わせる。 */
+    fun applySong(song: Song) {
+        apply(song)
+        polish(song.soundSet.polished)
+    }
+
+    /** [at]（省くと今）から、仕上げを掛けるかどうかを変える。 */
+    fun polish(on: Boolean, at: Double = ctx.currentTime as Double) {
+        if (on == shaping) return
+        shaping = on
+        glide(shaped.gain, if (on) 1f else 0f, at)
+        glide(plain.gain, if (on) 0f else 1f, at)
+    }
+
+    /**
+     * [Polish] の応答を録って、畳み込みにする。[Reverb] と同じく線形で、左右も混ぜないので、
+     * 両側に衝撃を入れた 1 回で、本家と同じ音になる。
+     */
+    private fun polishNode(): dynamic {
+        val rate = (ctx.sampleRate as Number).toInt()
+        val frames = (Polish.RESPONSE_SECONDS * rate).toInt()
+        val response = FloatArray(frames * 2)
+        response[0] = 1f
+        response[1] = 1f
+        Polish(rate).process(response, 0, frames)
+        val convolver = ctx.createConvolver()
+        convolver.normalize = false
+        convolver.buffer = toAudioBuffer(ctx, response, rate, channels = 2)
+        return convolver
+    }
 
     /** 音量・定位・ミュート・残響を [song] に合わせる。 */
     fun apply(song: Song) {
@@ -148,8 +192,7 @@ internal class MixerGraph(private val ctx: dynamic) {
      * 最後に値を置いて締めくくる。ブラウザは音の通っていないトラックの計算を休むので、
      * 近づけるだけだと、次の音が鳴ったところで動き始めて、頭が欠ける。
      */
-    private fun glide(param: dynamic, value: Float) {
-        val now = ctx.currentTime as Double
+    private fun glide(param: dynamic, value: Float, now: Double = ctx.currentTime as Double) {
         param.cancelScheduledValues(now)
         param.setTargetAtTime(value, now, GLIDE_SECONDS)
         param.setValueAtTime(value, now + GLIDE_SECONDS * 8)

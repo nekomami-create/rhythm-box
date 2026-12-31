@@ -48,7 +48,8 @@ class StereoTest {
 
     @Test
     fun `a centred song comes out the same on both sides`() {
-        val song = Song.newSong("s", "ステレオ", 0L).copy(bpm = bpm)
+        // 仕上げ（[Polish]）は左右を広げるので、掛からないチップ音源で確かめる。
+        val song = Song.newSong("s", "ステレオ", 0L).copy(bpm = bpm, soundSet = SoundSet.CHIP)
         val audio = OfflineRenderer.render(
             song,
             PlaybackPlan.arrangement(song),

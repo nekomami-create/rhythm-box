@@ -51,6 +51,7 @@ import com.example.rhythmbox.core.SoundSet
 import com.example.rhythmbox.core.ToneSynth
 import com.example.rhythmbox.core.Transposer
 import com.example.rhythmbox.core.formatDuration
+import com.example.rhythmbox.core.polished
 import com.example.rhythmbox.core.secondsPerStep
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -538,6 +539,7 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
             drumKit = if (chip) DrumKit.CHIP else DrumKit.NORMAL,
             soundSet = if (chip) SoundSet.CHIP else SoundSet.NORMAL,
             bassStyle = recipe.bassStyle,
+            polish = !chip,
             loop = false, // 終わらせない。尽きる前に伸ばし続けるので、いつまでも切り替わらない
         )
     }
@@ -811,6 +813,7 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
             soundSet = song.soundSet,
             arpeggioSpeed = song.arpeggioSpeed,
             reverb = song.reverb,
+            polish = song.soundSet.polished,
             roomSize = song.roomSize,
             chordVoicing = song.chordVoicing,
             bassStyle = song.bassStyle,

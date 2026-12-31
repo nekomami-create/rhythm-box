@@ -461,13 +461,14 @@ object SequencerScreen {
         MixerDialog.init(
             onLevels = {
                 redrawMutes()
-                graph?.apply(SongStore.song)
+                graph?.applySong(SongStore.song)
             },
         )
         SoundDialog.init(
             onSound = {
                 prepareWaves(thenRefresh = true)
                 if (ctx != null) prepareKit(SongStore.song.drumKit)
+                graph?.applySong(SongStore.song)
             },
         )
 
@@ -516,7 +517,7 @@ object SequencerScreen {
         if (currentScreen == "song" || currentScreen == "home") refreshHidden() else showSelectedPattern()
         val t = transport
         if (t != null) t.bpm.value = bpm
-        graph?.apply(SongStore.song)
+        graph?.applySong(SongStore.song)
         swapNotes()
         SongScreen.redraw()
         HomeScreen.redraw()
@@ -1426,7 +1427,7 @@ object SequencerScreen {
                 checkBeatsOften()
                 ctx = Tone.getContext().rawContext
                 tones = TonePlayer(ctx, sampleRate)
-                graph = MixerGraph(ctx).also { it.apply(SongStore.song) }
+                graph = MixerGraph(ctx).also { it.applySong(SongStore.song) }
                 clicks = listOf(true, false).map {
                     toAudioBuffer(ctx, DrumSynth.click(sampleRate, downbeat = it), sampleRate, channels = 1)
                 }

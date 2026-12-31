@@ -21,14 +21,15 @@ data class ListeningSound(
 ) {
     fun chipDrums(recipe: GenreRecipe): Boolean = drumKit?.let { it == DrumKit.CHIP } ?: recipe.chip
 
+    fun toneSet(recipe: GenreRecipe): SoundSet = soundSet ?: if (recipe.chip) SoundSet.CHIP else SoundSet.NORMAL
+
     fun bass(recipe: GenreRecipe): BassStyle = bassStyle ?: recipe.bassStyle
 
     fun timbre(instrument: Instrument, recipe: GenreRecipe, levels: Song): ToneSynth.Timbre {
         // 曲調にまかせるときは、本家の鑑賞モードと同じ。
         val lead = leadVoice ?: if (recipe.chip) recipe.leadVoice else ToneSynth.LeadVoice.SQUARE
-        val set = soundSet ?: if (recipe.chip) SoundSet.CHIP else SoundSet.NORMAL
         return with(ToneSynth) {
-            val base = timbre(instrument, lead, set).withHold(levels.track(instrument.trackIndex).hold)
+            val base = timbre(instrument, lead, toneSet(recipe)).withHold(levels.track(instrument.trackIndex).hold)
             if (instrument == Instrument.LEAD) base.withVibrato(levels.leadVibrato) else base
         }
     }

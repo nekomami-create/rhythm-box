@@ -110,6 +110,7 @@ object OfflineRenderer {
                 soundSet = song.soundSet,
                 arpeggioSpeed = song.arpeggioSpeed,
                 reverb = song.reverb,
+                polish = song.soundSet.polished,
                 roomSize = song.roomSize,
                 chordVoicing = song.chordVoicing,
                 bassStyle = song.bassStyle,

@@ -25,6 +25,12 @@ fun panLeft(pan: Float): Float {
     return if (position <= 0f) 1f else 1f - position
 }
 
+/**
+ * 仕上げを掛ける音か。チップ音源は、実機らしい素の音のまま出す
+ * （もともと輪郭が立っていて、足すと耳に刺さる）。
+ */
+val SoundSet.polished: Boolean get() = this != SoundSet.CHIP
+
 /** 定位から右チャンネルの音量を出す。[panLeft] の裏返し。 */
 fun panRight(pan: Float): Float {
     val position = pan.coerceIn(-1f, 1f)
@@ -58,6 +64,8 @@ data class EngineConfig(
     val arpeggioSpeed: ArpeggioSpeed = ArpeggioSpeed.NORMAL,
     /** 残響の量。0 で掛けない。 */
     val reverb: Float = 0f,
+    /** 仕上げ（[Polish]）を掛けるか。曲を鳴らすときは [polished] で決める。 */
+    val polish: Boolean = false,
     /** 残響の広さ。 */
     val roomSize: RoomSize = RoomSize.MEDIUM,
     /** 和音の組み立て方。 */
@@ -154,6 +162,7 @@ class PlaybackEngine(
 
     /** 残響。ミックス全体に掛けるので 1 つだけ持つ。 */
     private val reverb = Reverb(sampleRate)
+    private val polish = Polish(sampleRate)
 
     /** メトロノームのクリック。曲の音とは別に、最後に足すだけにする。 */
     private val clickDown = DrumSynth.click(sampleRate, downbeat = true)
@@ -237,6 +246,7 @@ class PlaybackEngine(
             // 残響は曲の音にだけ掛ける。メトロノームは目印なので、
             // 尾を引かせると裏拍が滲んで数えられなくなる。だから後で足す。
             reverb.process(out, i, chunk, cfg.reverb, cfg.roomSize)
+            if (cfg.polish) polish.process(out, i, chunk)
             renderClick(out, i, chunk)
             // 抑えるのは残響を足したあと。先に抑えると、
             // 足した残響のぶんでまた膨らんで割れる。
@@ -595,6 +605,7 @@ class PlaybackEngine(
         clickSample = null
         // 前に鳴らしたぶんの尾を持ち越さない（頭から鳴らせば必ず同じ音になる）。
         reverb.clear()
+        polish.clear()
         for (voice in toneVoices) voice.silence()
         absoluteStep = 0L
         nextStepFrame = framePosition.toDouble()
@@ -616,6 +627,7 @@ class PlaybackEngine(
         clickSample = null
         // 前に鳴らしたぶんの尾を持ち越さない（頭から鳴らせば必ず同じ音になる）。
         reverb.clear()
+        polish.clear()
         for (voice in toneVoices) voice.silence()
         absoluteStep = 0L
         framePosition = 0L
