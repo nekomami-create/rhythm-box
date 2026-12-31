@@ -28,12 +28,12 @@ fun HTMLSelectElement.setOptions(options: List<Pair<String, String>>, selectedVa
 }
 
 /** 開いている画面（タブの名前）。 */
-var currentScreen = "song"
+var currentScreen = "home"
     private set
 
 fun showScreen(name: String) {
     currentScreen = name
-    val screens = listOf("song", "appreciate", "pattern", "help")
+    val screens = listOf("home", "song", "appreciate", "pattern", "help")
     // リードとパッドはパターン画面の譜面だけを差し替えたもの。再生や小節の操作は共通。
     val view = SeqView.entries.firstOrNull { it.screen == name }
     val shown = if (view != null) "pattern" else name
@@ -42,6 +42,7 @@ fun showScreen(name: String) {
     }
     SequencerScreen.show(view)
     SongScreen.redraw()
+    HomeScreen.redraw()
     if (name == "appreciate") AppreciationScreen.show()
     val nav = byId<HTMLElement>("nav")
     val buttons = nav.querySelectorAll(".nav-btn")
@@ -49,6 +50,8 @@ fun showScreen(name: String) {
         val button = buttons.item(i) as HTMLElement
         button.classList.toggle("active", button.getAttribute("data-screen") == name)
     }
+    // 入口から来たときに、途中から見えないように。
+    window.scrollTo(0.0, 0.0)
 }
 
 /** バイト列をブラウザで参照できる一時 URL にする（ダウンロード用）。 */

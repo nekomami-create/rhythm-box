@@ -31,44 +31,44 @@ object AppreciationScreen {
         genreSelect.setOptions(listOf("auto" to "おまかせ") + Genre.entries.map { it.name to it.label })
 
         val button = byId<HTMLButtonElement>("appr-generate")
-        val status = byId<HTMLElement>("appr-status")
         window.addEventListener("resize", { if (currentScreen == "appreciate") show() })
         button.textContent = "開始"
 
-        button.onclick = {
-            val current = engine
-            if (current == null) {
-                // 時計（Transport）は 1 つなので、曲と同時には鳴らせない（本家と同じ）。
-                SequencerScreen.stop()
-                button.disabled = true
-                status.textContent = "準備しています…"
-                window.setTimeout({
-                    try {
-                        val genre = genreSelect.value.takeUnless { it == "auto" }?.let { Genre.valueOf(it) }
-                        // 調は本家と同じく選ばせない。場面ごとに移り変わる。
-                        val live = LiveAppreciation(genre, null, drumSamples, chipDrumSamples, sampleRate)
-                        engine = live
-                        live.start start@{
-                            if (engine !== live) {
-                                live.stop()
-                                return@start
-                            }
-                            status.textContent = "再生中。止めるまで終わりなく続きます。"
-                            byId<HTMLElement>("screen-appreciate").classList.add("playing")
-                            button.textContent = "停止"
-                            button.disabled = false
-                            startPicture(live)
-                        }
-                    } catch (e: Throwable) {
-                        status.textContent = "失敗しました: ${e.message}"
-                        engine = null
-                        button.disabled = false
+        button.onclick = { if (engine == null) play() else stop() }
+    }
+
+    /** 流し始める。もう流れていれば、そのまま。 */
+    fun play() {
+        if (engine != null) return
+        val button = byId<HTMLButtonElement>("appr-generate")
+        val status = byId<HTMLElement>("appr-status")
+        // 時計（Transport）は 1 つなので、曲と同時には鳴らせない（本家と同じ）。
+        SequencerScreen.stop()
+        button.disabled = true
+        status.textContent = "準備しています…"
+        window.setTimeout({
+            try {
+                val genre = byId<HTMLSelectElement>("appr-genre").value.takeUnless { it == "auto" }?.let { Genre.valueOf(it) }
+                // 調は本家と同じく選ばせない。場面ごとに移り変わる。
+                val live = LiveAppreciation(genre, null, drumSamples, chipDrumSamples, sampleRate)
+                engine = live
+                live.start start@{
+                    if (engine !== live) {
+                        live.stop()
+                        return@start
                     }
-                }, 10)
-            } else {
-                stop()
+                    status.textContent = "再生中。止めるまで終わりなく続きます。"
+                    byId<HTMLElement>("screen-appreciate").classList.add("playing")
+                    button.textContent = "停止"
+                    button.disabled = false
+                    startPicture(live)
+                }
+            } catch (e: Throwable) {
+                status.textContent = "失敗しました: ${e.message}"
+                engine = null
+                button.disabled = false
             }
-        }
+        }, 10)
     }
 
     fun stop() {

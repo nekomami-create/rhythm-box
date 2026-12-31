@@ -103,6 +103,15 @@ object SongStore {
 
     fun create() = addAndOpen(Song.newSong(newId(), freeName("新しい曲"), now()))
 
+    /** 開いている曲が、作ったままでまだ何も入っていない。 */
+    val untouched: Boolean get() = song == Song.newSong(song.id, song.name, song.updatedAt)
+
+    /** [name] という新しい曲を開く。何も入っていない曲を開いていれば、増やさずにそれを使う。 */
+    fun begin(name: String) {
+        if (untouched) library = library.remove(song.id).also { forget(song.id) }
+        addAndOpen(Song.newSong(newId(), freeName(name), now()))
+    }
+
     fun duplicate() = addAndOpen(song.copy(id = newId(), name = freeName("${song.name} のコピー"), updatedAt = now()))
 
     /**
@@ -124,16 +133,21 @@ object SongStore {
     }
 
     fun delete(id: String) {
+        forget(id)
+        val wasOpen = id == song.id
+        val next = library.remove(id)
+        library = if (next.songs.isEmpty()) firstLibrary() else next
+        if (wasOpen) open(library.current()!!)
+    }
+
+    /** 保存してある [id] の曲を消す。 */
+    private fun forget(id: String) {
         unsaved -= id
         try {
             window.localStorage.removeItem(SONG_PREFIX + id)
         } catch (e: dynamic) {
             onStatus(Status.FAILED)
         }
-        val wasOpen = id == song.id
-        val next = library.remove(id)
-        library = if (next.songs.isEmpty()) firstLibrary() else next
-        if (wasOpen) open(library.current()!!)
     }
 
     /** まだ書いていない曲を、今すぐ書く。 */

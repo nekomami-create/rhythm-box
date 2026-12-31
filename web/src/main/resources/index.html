@@ -10,7 +10,8 @@
 <header>
   <h1>BreakBox <span class="sub">Web</span></h1>
   <nav id="nav">
-    <button data-screen="song" class="nav-btn active" type="button">曲構成</button>
+    <button data-screen="home" class="nav-btn active" type="button">ホーム</button>
+    <button data-screen="song" class="nav-btn" type="button">曲構成</button>
     <button data-screen="appreciate" class="nav-btn" type="button">鑑賞モード</button>
     <button data-screen="pattern" class="nav-btn" type="button">パターン</button>
     <button data-screen="pad" class="nav-btn" type="button">パッド</button>
@@ -21,7 +22,39 @@
 </header>
 
 <main>
-  <section id="screen-song" class="screen active">
+  <section id="screen-home" class="screen active">
+    <h2>何をしますか？</h2>
+    <div class="home-card">
+      <h3>聴く</h3>
+      <p>押すだけで、終わりのない曲が流れ続けます。</p>
+      <button id="home-listen" class="primary" type="button">聴きはじめる</button>
+    </div>
+    <div class="home-card">
+      <h3>おまかせで曲を作る</h3>
+      <p>ジャンルを押すと、1 曲できてすぐ鳴ります。</p>
+      <div id="home-genres" class="home-genres"></div>
+      <div id="home-made" class="home-made hidden">
+        <p id="home-made-name" class="home-made-name" role="status"></p>
+        <p id="home-made-about" class="home-made-about"></p>
+        <div class="home-buttons">
+          <button id="home-play" class="primary" type="button">再生</button>
+          <button id="home-again" class="secondary" type="button">作り直す</button>
+          <button id="home-edit" class="secondary" type="button">この曲を直す</button>
+        </div>
+        <p class="home-note">曲は自動で保存されます。</p>
+      </div>
+    </div>
+    <div class="home-card">
+      <h3>自分で打ち込む</h3>
+      <p>マスを押して、ドラムやコードを並べます。</p>
+      <div class="home-buttons">
+        <button id="home-continue" class="primary" type="button"></button>
+        <button id="home-new" class="secondary" type="button">新しい曲を始める</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="screen-song" class="screen">
     <div class="seq-title">
       <h2>曲構成</h2>
       <span class="save-status" role="status"></span>

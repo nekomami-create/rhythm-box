@@ -178,10 +178,76 @@ button.secondary:disabled {
 }
 
 .stop-all.hidden,
+.home-made.hidden,
+.home-buttons .hidden,
 .song-export .hidden,
 .form-row .hidden,
 #song-empty.hidden {
   display: none;
+}
+
+.home-card {
+  margin-bottom: 14px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.home-card h3 {
+  margin: 0 0 4px;
+  font-size: 19px;
+}
+
+.home-card p {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.home-genres,
+.home-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.home-genre {
+  padding: 11px 15px;
+  border: 1px solid var(--accent-dim);
+  border-radius: 999px;
+  background: none;
+  color: var(--text);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.home-genre:hover {
+  background: var(--accent-dim);
+}
+
+.home-buttons button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.home-made {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.home-card .home-made-name {
+  margin: 0;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.home-card .home-note {
+  margin: 12px 0 0;
+  font-size: 13px;
 }
 
 .song-transport {
@@ -1345,6 +1411,10 @@ input[type="text"] {
     white-space: nowrap;
   }
 
+  .home-buttons button {
+    padding: 12px 15px;
+  }
+
   .pad-tools {
     margin-top: 6px;
   }
@@ -1495,6 +1565,12 @@ input[type="text"] {
   .seq-chord.beat,
   .roll-cell.beat {
     margin-left: 2px;
+  }
+}
+
+@media (max-width: 340px) {
+  .nav-btn {
+    font-size: 12px;
   }
 }
 

@@ -26,6 +26,7 @@ fun main() {
         SongScreen.init()
         SequencerScreen.init()
         SongsDialog.init()
+        HomeScreen.init()
         HelpContent.render()
         Unit
     }

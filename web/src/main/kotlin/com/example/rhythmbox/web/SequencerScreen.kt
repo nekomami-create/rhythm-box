@@ -167,7 +167,9 @@ object SequencerScreen {
         val changed = withContentOf(before, after).let { if (sound) withSoundOf(it, after) else it }
         if (changed == before) return
         if (joined == null || undoStack.lastOrNull() !== joined) {
-            undoStack.addLast(Snapshot(before, selected, bar, currentScreen, sound))
+            // 入口の画面には「戻す」が無いので、曲構成で戻したことにする。
+            val screen = if (currentScreen == "home") "song" else currentScreen
+            undoStack.addLast(Snapshot(before, selected, bar, screen, sound))
             if (undoStack.size > MAX_UNDO) undoStack.removeFirst()
         }
         SongStore.update { after }
@@ -514,12 +516,13 @@ object SequencerScreen {
         byId<HTMLInputElement>("seq-bpm").value = bpm.toString()
         MixerDialog.refresh()
         redrawMutes()
-        if (currentScreen == "song") refreshHidden() else showSelectedPattern()
+        if (currentScreen == "song" || currentScreen == "home") refreshHidden() else showSelectedPattern()
         val t = transport
         if (t != null) t.bpm.value = bpm
         graph?.apply(MixerDialog.song)
         swapNotes()
         SongScreen.redraw()
+        HomeScreen.redraw()
     }
 
     private fun showSelectedPattern() {
@@ -1465,7 +1468,7 @@ object SequencerScreen {
     /** 曲を通しで鳴らしているときの、いまの小節（曲の頭から数えた番号）。 */
     val songBar: Int? get() = throughBar.takeIf { playingSong }
 
-    private val playingSong: Boolean get() = playing && mode == PlayMode.SONG
+    val playingSong: Boolean get() = playing && mode == PlayMode.SONG
 
     /** 曲かチェーンを通しで鳴らしているときの、いまの小節。 */
     private val throughBar: Int? get() = playBar.takeIf { playingThrough && it < throughPlan.barCount }
@@ -1494,6 +1497,7 @@ object SequencerScreen {
         for (loop in loopButtons) loop.setAttribute("aria-pressed", loopSong.toString())
         byId<HTMLElement>("stop-all").classList.toggle("hidden", !playing)
         SongScreen.showPlaying()
+        HomeScreen.redraw()
     }
 
     private fun startPlayback(next: PlayMode) {
