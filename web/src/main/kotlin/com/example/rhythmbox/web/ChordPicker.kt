@@ -23,7 +23,7 @@ object ChordPicker {
     private var progressions: List<ChordProgressions.Seed> = emptyList()
     private var barsLeft = 1
     private var overBars = true
-    private var onProgression: (List<Chord>, Boolean) -> Unit = { _, _ -> }
+    private var onProgression: (ChordProgressions.Seed, Boolean) -> Unit = { _, _ -> }
     private var onClearAll: (() -> Unit)? = null
 
     fun init() {
@@ -74,7 +74,7 @@ object ChordPicker {
         onRemove: () -> Unit = {},
         progressions: (() -> List<ChordProgressions.Seed>)? = null,
         barsLeft: Int = 1,
-        onProgression: (chords: List<Chord>, overBars: Boolean) -> Unit = { _, _ -> },
+        onProgression: (seed: ChordProgressions.Seed, overBars: Boolean) -> Unit = { _, _ -> },
         onClearAll: (() -> Unit)? = null,
     ) {
         chord = current
@@ -149,7 +149,7 @@ object ChordPicker {
             barsLeft < ChordProgressions.BARS ->
                 "開いている小節から、1 小節に 1 つずつコードを置きます。パターンの残りが $barsLeft 小節なので、（ ）の付いたコードは入りません。" +
                     "全部入れるには、先に「＋」で小節を増やしてください。"
-            else -> "開いている小節から、1 小節に 1 つずつコードを置きます。"
+            else -> "開いている小節から、1 小節に 1 つずつコードを置きます。「Am G」のように 2 つ以上並んだ小節では、小節の途中でもコードが変わります。"
         }
         val list = byId<HTMLElement>("progression-list")
         list.innerHTML = ""
@@ -160,14 +160,17 @@ object ChordPicker {
             val name = document.createElement("small") as HTMLElement
             name.textContent = seed.name
             val chords = document.createElement("span") as HTMLElement
-            chords.textContent = seed.chords
-                .mapIndexed { index, chord -> if (overBars && index >= barsLeft) "(${chord.name})" else chord.name }
+            chords.textContent = seed.chords.indices
+                .map { index ->
+                    val label = if (overBars) seed.label(index) else seed.chords[index].name
+                    if (overBars && index >= barsLeft) "($label)" else label
+                }
                 .joinToString(" - ")
             button.appendChild(name)
             button.appendChild(chords)
             button.onclick = {
                 close()
-                onProgression(seed.chords, overBars)
+                onProgression(seed, overBars)
             }
             list.appendChild(button)
         }

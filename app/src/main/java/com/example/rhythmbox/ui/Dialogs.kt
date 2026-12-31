@@ -444,9 +444,10 @@ fun ChordPickerDialog(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     Text(
-                                        text = seed.chords.mapIndexed { index, chord ->
+                                        text = seed.chords.indices.map { index ->
+                                            val label = if (overBars) seed.label(index) else seed.chords[index].name
                                             // 入らないコードは薄く見せず、印で分かるようにする。
-                                            if (index < span) chord.name else "(${chord.name})"
+                                            if (index < span) label else "($label)"
                                         }.joinToString(" - "),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,

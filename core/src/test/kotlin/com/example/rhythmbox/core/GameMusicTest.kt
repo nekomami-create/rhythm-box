@@ -20,43 +20,43 @@ class GameMusicTest {
 
     @Test
     fun `the field progression walks the flat side of a minor key`() {
-        // C マイナー: i=Cm, ♭VII=A#, ♭VI=G#
-        assertEquals(listOf("Cm", "A#", "G#", "A#"), names(ProgressionTemplate.GAME_FIELD))
+        // ハ長調の曲に当てると、同じ音を使うイ短調になる。i=Am, ♭VII=G, ♭VI=F
+        assertEquals(listOf("Am", "G", "F", "G"), names(ProgressionTemplate.GAME_FIELD))
     }
 
     @Test
     fun `the boss progression climbs and lands on the tonic`() {
-        assertEquals(listOf("G#", "A#", "Cm", "Cm"), names(ProgressionTemplate.GAME_BOSS))
+        assertEquals(listOf("F", "G", "Am", "Am"), names(ProgressionTemplate.GAME_BOSS))
     }
 
     @Test
     fun `the dungeon progression falls away from the tonic`() {
-        assertEquals(listOf("Cm", "G#", "D#", "A#"), names(ProgressionTemplate.GAME_DUNGEON))
+        assertEquals(listOf("Am", "F", "C", "G"), names(ProgressionTemplate.GAME_DUNGEON))
     }
 
     @Test
     fun `the quest progression needs dorian to get its major fourth`() {
         // ここが音階を型ごとに持たせている理由。同じ 3 度でも、ドリアンなら
-        // 長三和音の IV（F）、ナチュラルマイナーなら短三和音の iv（Fm）になる。
-        assertEquals(listOf("Cm", "D#", "F", "A#"), names(ProgressionTemplate.GAME_QUEST))
+        // 長三和音の IV、ナチュラルマイナーなら短三和音の ivになる。
+        assertEquals(listOf("Dm", "F", "G", "C"), names(ProgressionTemplate.GAME_QUEST))
 
         val asMinor = ProgressionTemplate.GAME_QUEST.copy(scale = Scale.NATURAL_MINOR)
-        assertEquals("音階を取り違えると 4 度が短三和音になる", "Fm", names(asMinor)[2])
+        assertEquals("音階を取り違えると 4 度が短三和音になる", "Dm", names(asMinor)[2])
     }
 
     @Test
-    fun `a template keeps the tonic and only swaps the scale`() {
+    fun `a template keeps the notes of the song and only moves the centre`() {
         val key = MusicKey(7, Scale.MAJOR) // G メジャー
         val applied = ProgressionTemplate.GAME_FIELD.keyFor(key)
 
-        assertEquals("主音はそのまま", 7, applied.tonic)
+        assertEquals("同じ音を使うホ短調になる", 4, applied.tonic)
+        assertEquals(key.scalePitches(), applied.scalePitches())
         assertEquals(Scale.NATURAL_MINOR, applied.scale)
-        assertEquals("Gm", ProgressionTemplate.GAME_FIELD.chords(key).first().name)
+        assertEquals("Em", ProgressionTemplate.GAME_FIELD.chords(key).first().name)
     }
 
     @Test
-    fun `templates that do not name a scale are left alone`() {
-        // 前からある型は音階を指定していないので、曲の調のまま解決する。
+    fun `major templates stay in a major key as it is`() {
         for (template in listOf(
             ProgressionTemplate.POP_PUNK,
             ProgressionTemplate.ROYAL_ROAD,
@@ -67,7 +67,7 @@ class GameMusicTest {
             ProgressionTemplate.DANCE_LOOP,
             ProgressionTemplate.TWO_FIVE_ONE,
         )) {
-            assertEquals("${template.name} は音階を決めない", cMajor, template.keyFor(cMajor))
+            assertEquals("${template.name} で長調が変わる", cMajor, template.keyFor(cMajor))
         }
         assertEquals(listOf("C", "G", "Am", "F"), names(ProgressionTemplate.POP_PUNK))
     }
@@ -143,14 +143,14 @@ class GameMusicTest {
     @Test
     fun `the town progression stays bright while still using a flat seventh`() {
         // ミクソリディアンなので、長三和音の I のまま ♭VII が入る。
-        assertEquals(listOf("C", "A#", "F", "C"), names(ProgressionTemplate.GAME_TOWN))
+        assertEquals(listOf("G", "F", "C", "G"), names(ProgressionTemplate.GAME_TOWN))
     }
 
     @Test
     fun `the cavern progression leans on the flat second`() {
         // フリジアンの ♭II（半音上の長三和音）が独特の緊張を作る。
         // ♭VII のほうはフリジアンでは短三和音になる。
-        assertEquals(listOf("Cm", "C#", "A#m", "Cm"), names(ProgressionTemplate.GAME_CAVERN))
+        assertEquals(listOf("Em", "F", "Dm", "Em"), names(ProgressionTemplate.GAME_CAVERN))
     }
 
     // --- 音源 ---------------------------------------------------------------

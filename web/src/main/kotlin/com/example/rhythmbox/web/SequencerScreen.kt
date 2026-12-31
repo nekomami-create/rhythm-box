@@ -825,10 +825,7 @@ object SequencerScreen {
                 index > 0 -> song.pattern(index - 1).leadBars.lastOrNull()
                 else -> null
             },
-            chordChanges = written.map { at ->
-                val step = chords.nextChangeStepAt(at, 0)
-                if (step < STEPS_PER_BAR) MelodyGenerator.ChordChange(chords.chordAt(at, step), step) else null
-            },
+            chordChanges = written.map(chords::changesIn),
         )
         // 前の旋律に付けた強弱が、新しい音に残らないよう、消してから書く。
         val melody = written.foldIndexed(whole) { at, acc, line ->
@@ -1038,13 +1035,11 @@ object SequencerScreen {
      * そうでなければ開いている小節の中に等間隔で。通り道に前から置いてあった
      * コードは外す（残すと、名前どおりの流れに鳴らない。本家と同じ）。
      */
-    private fun placeProgression(chords: List<Chord>, overBars: Boolean) {
+    private fun placeProgression(seed: ChordProgressions.Seed, overBars: Boolean) {
         pattern = if (overBars) {
-            ChordProgressions.overBars(chords, bar, pattern.barCount).fold(pattern) { acc, at ->
-                acc.withoutChordsAt(at.bar).withChordAt(at.bar, 0, at.chord)
-            }
+            ChordProgressions.place(pattern, seed, bar)
         } else {
-            ChordProgressions.spread(chords).fold(pattern.withoutChordsAt(bar)) { acc, at ->
+            ChordProgressions.spread(seed.chords).fold(pattern.withoutChordsAt(bar)) { acc, at ->
                 acc.withChordAt(bar, chordStepOf(at.slot), at.chord)
             }
         }
@@ -1397,7 +1392,7 @@ object SequencerScreen {
                 val midi = Bassline.noteAt(
                     chord = plan.chordAt(bar, step),
                     next = plan.nextChordAt(bar, step),
-                    hitIndex = pattern.hitIndex(ROW_BASS, step),
+                    hitIndex = plan.bassHitIndex(bar, step),
                     last = nextHit >= plan.nextChangeStepAt(bar, step),
                     style = mix.bassStyle,
                 )
@@ -1490,7 +1485,7 @@ object SequencerScreen {
     }
 
     private fun redrawTransport() {
-        byId<HTMLElement>("seq-toggle").textContent = if (playing && mode == PlayMode.PATTERN) "停止" else "再生"
+        byId<HTMLElement>("seq-toggle").showPlaying(playing && mode == PlayMode.PATTERN)
         redrawChain()
         for (loop in loopButtons) loop.setAttribute("aria-pressed", loopSong.toString())
         byId<HTMLElement>("stop-all").classList.toggle("hidden", !playing)

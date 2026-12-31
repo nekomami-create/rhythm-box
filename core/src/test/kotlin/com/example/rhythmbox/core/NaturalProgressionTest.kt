@@ -1,0 +1,155 @@
+package com.example.rhythmbox.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.random.Random
+
+/** 作った曲の進行に、外れて聞こえるところが無いこと。 */
+class NaturalProgressionTest {
+
+    private fun tones(chord: Chord) = chord.quality.intervals.map { (chord.root + it).mod(12) }
+
+    /** 調の外の音が 2 つ以上ある和音は、別の調へ飛んで聞こえる。 */
+    private fun assertStays(where: String, key: MusicKey, chords: List<Chord>) {
+        val scale = MusicKey(key.tonic, key.scale.chordSource).scalePitches()
+        for (chord in chords) {
+            val outside = tones(chord).filter { it !in scale }
+            assertTrue("$where: ${key.name} に ${chord.name}", outside.size <= 1)
+            if (chord.quality == ChordQuality.MAJOR_SEVENTH) {
+                assertTrue("$where: ${chord.name} の M7 が調の外", (chord.root + 11).mod(12) in scale)
+            }
+        }
+    }
+
+    @Test
+    fun `a built song never jumps to another key`() {
+        for (genre in Genre.entries) for (seed in 0 until 40) {
+            val key = MusicKey(seed % 12, if (seed % 2 == 0) Scale.MAJOR else Scale.NATURAL_MINOR)
+            val random = Random(seed)
+            val song = SongBuilder.build(Song.newSong("s", "x", 0L), SongEditor.recipeFor(genre, null, random), key, 32, random)
+            assertStays("$genre $seed", key, PlaybackPlan.arrangement(song).changes.map { it.chord })
+        }
+    }
+
+    @Test
+    fun `listening mode stays in its key except in the turn`() {
+        for (genre in Genre.entries) for (seed in 0 until 30) {
+            val stream = Appreciation.Stream(genre, null, random = Random(seed))
+            val key = stream.status.key
+            repeat(15) { stream.grow() }
+            val kept = stream.plan().changes.filter { it.bar / Appreciation.BLOCK % 4 != 2 }
+            assertStays("$genre $seed", key, kept.map { it.chord })
+        }
+    }
+
+    @Test
+    fun `diminished chords only appear where they lead to the dominant`() {
+        for (scale in listOf(Scale.MAJOR, Scale.NATURAL_MINOR, Scale.DORIAN, Scale.MIXOLYDIAN, Scale.PHRYGIAN)) {
+            for (seed in 0 until 200) {
+                val key = MusicKey(seed % 12, scale)
+                val story = ChordSuggester.generateStory(16, key, random = Random(seed))
+                story.zipWithNext { chord, next ->
+                    if (chord.quality == ChordQuality.DIMINISHED) {
+                        assertEquals("$scale $seed ${chord.name} のあと", (key.tonic + 7).mod(12), next.root)
+                        assertEquals(ChordQuality.MAJOR, next.quality)
+                    }
+                }
+                assertTrue(story.last().quality != ChordQuality.DIMINISHED)
+            }
+        }
+    }
+
+    @Test
+    fun `a section never starts or ends on a chord that is still waiting`() {
+        val key = MusicKey(0)
+        for (template in Genre.entries.flatMap { it.progressions }.distinct()) {
+            val own = template.keyFor(key)
+            val chords = template.chords(key)
+            for (start in Harmony.startsOf(chords, own, SongBuilder.BLOCK)) {
+                if (Harmony.startsOf(chords, own, SongBuilder.BLOCK) == listOf(0)) continue
+                assertFalse(template.name, Harmony.borrowed(chords[start], own))
+                assertFalse(template.name, Harmony.borrowed(chords[(start + SongBuilder.BLOCK - 1) % chords.size], own))
+            }
+        }
+    }
+
+    @Test
+    fun `the bass follows a diminished fifth`() {
+        val half = Chord(11, ChordQuality.HALF_DIMINISHED)
+        assertEquals(5, Bassline.noteAt(half, half, 1, false, BassStyle.FIFTH).mod(12))
+    }
+
+    @Test
+    fun `the melody avoids the note a borrowed chord replaces`() {
+        // ハ長調の E7 では G# が鳴る。G を歌うと濁る。
+        for (seed in 0 until 60) {
+            val lead = MelodyGenerator.generate(Chord(4, ChordQuality.SEVENTH), MusicKey(0), Random(seed), density = MelodyDensity.BUSY)
+            assertTrue("seed=$seed", lead.none { Pattern.isNote(it) && it.mod(12) == 7 })
+        }
+    }
+
+    // --- 小節の途中で変わる進行 ---------------------------------------------
+
+    private fun labels(template: ProgressionTemplate, key: MusicKey) =
+        ChordProgressions.templates(key).first { it.name == template.name }.let { seed -> seed.chords.indices.map(seed::label) }
+
+    @Test
+    fun `named progressions read as they are played`() {
+        assertEquals(listOf("Am G", "F", "G", "C"), labels(ProgressionTemplate.GET_WILD, MusicKey(0)))
+        assertEquals(
+            listOf("Dm C", "A# Am", "Gm Am A# C", "Dm"),
+            labels(ProgressionTemplate.YUKI_INTRO, MusicKey(2, Scale.NATURAL_MINOR)),
+        )
+        assertEquals(listOf("C# D#", "Fm", "C# D#", "G#"), labels(ProgressionTemplate.YUKI_CHORUS, MusicKey(5, Scale.NATURAL_MINOR)))
+    }
+
+    @Test
+    fun `chords that change every beat are struck, and the bass lands on each root`() {
+        val key = MusicKey(2, Scale.NATURAL_MINOR)
+        val seed = ChordProgressions.templates(key).first { it.name == ProgressionTemplate.YUKI_INTRO.name }
+        val pattern = ChordProgressions.place(Pattern.of("A", "x...x...x...x...").withBarCount(4), seed, 0)
+        val plan = PlaybackPlan(listOf(pattern), List(4) { Bar(0, Chord(), it) })
+        for ((step, root) in listOf(4 to 9, 8 to 10, 12 to 0)) {
+            assertEquals(root, plan.chordAt(2, step).root)
+            assertTrue(plan.patternAt(2).isOn(ROW_CHORD, step))
+            assertTrue(plan.patternAt(2).isOn(ROW_BASS, step))
+            assertEquals("変わった拍はルートから", 0, plan.bassHitIndex(2, step))
+            for (style in BassStyle.entries) {
+                assertEquals(
+                    root,
+                    Bassline.noteAt(plan.chordAt(2, step), plan.nextChordAt(2, step), 0, true, style).mod(12),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `the melody of a built song follows chords that change every beat`() {
+        val recipe = Genre.JPOP.recipe().copy(progressions = listOf(ProgressionTemplate.CLIMB, ProgressionTemplate.YUKI_INTRO))
+        for (seed in 0 until 40) {
+            val song = SongBuilder.build(Song.newSong("s", "x", 0L), recipe, MusicKey(0), 32, Random(seed))
+            val plan = PlaybackPlan.arrangement(song)
+            assertTrue(plan.changes.any { it.step == 4 })
+            for (bar in 0 until plan.barCount) for (step in 0 until STEPS_PER_BAR step 4) {
+                val midi = plan.patternAt(bar).leadAt(plan.patternBarAt(bar), step)
+                if (Pattern.isNote(midi)) assertTrue("$seed $bar $step", midi.mod(12) in tones(plan.chordAt(bar, step)))
+            }
+        }
+    }
+
+    @Test
+    fun `a genre writes the passing chords only where they always belong`() {
+        val recipe = Genre.ROCK.recipe().copy(progressions = listOf(ProgressionTemplate.CLIMB))
+        val chordsOnly = GenreOptions(tempo = false, rhythm = false, chords = true, melody = false, sound = false)
+        val blank = Song.newSong("s", "x", 0L)
+        // 1 小節のパターンを 4 回繰り返す曲には、途中のコードを書く場所が無い。
+        val short = blank.copy(arrangement = listOf(ArrangementStep(0, 4)))
+            .let { it.withPattern(0, it.pattern(0).withBarCount(1)) }
+        assertFalse(SongEditor.withGenre(short, 0, recipe, chordsOnly, MusicKey(0), Random(1)).pattern(0).hasChords)
+        val long = short.withPattern(0, short.pattern(0).withBarCount(4))
+        val made = PlaybackPlan.arrangement(SongEditor.withGenre(long, 0, recipe, chordsOnly, MusicKey(0), Random(1)))
+        assertEquals(listOf("Dm", "Em", "F", "G"), listOf(0, 4, 8, 12).map { made.chordAt(3, it).name })
+    }
+}

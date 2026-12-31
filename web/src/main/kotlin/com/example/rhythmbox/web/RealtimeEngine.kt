@@ -124,7 +124,7 @@ internal object RealtimeNotes {
                     val midi = Bassline.noteAt(
                         chord = chord,
                         next = plan.nextChordAt(bar, step),
-                        hitIndex = pattern.hitIndex(ROW_BASS, step),
+                        hitIndex = plan.bassHitIndex(bar, step),
                         last = nextHit >= plan.nextChangeStepAt(bar, step),
                         style = bassStyle,
                     )
@@ -260,9 +260,12 @@ class LiveAppreciation internal constructor(
         var take = 0
     }
 
-    /** ひとつの曲調の流れ。調は選ばせず、場面ごとに移り変わる（本家と同じ）。 */
+    /**
+     * ひとつの曲調の流れ。調は選ばせず、場面ごとに移り変わる（本家と同じ）。
+     * おまかせなら、約 90 秒ごとにジャンルも替わる。
+     */
     private inner class Tune(genre: Genre?) {
-        val stream = Appreciation.Stream(genre, null, random = Random(Random.Default.nextInt()))
+        val stream = Appreciation.Stream(genre, null, random = Random(Random.Default.nextInt()), wander = genre == null)
 
         /** 全体の何ステップ目から鳴らすか。決まるまでは仮に 0。 */
         var origin = 0

@@ -26,7 +26,8 @@ import kotlin.random.Random
  * 断ち切られたように聞こえるため。
  *
  * ジャンルだけは、始まってからは変わらない（最初に選んだ・おまかせで
- * 引いたジャンルのまま）。テンポは [Stream.setBpm] で聴きながら自分で動かせる。
+ * 引いたジャンルのまま）。[Stream] に wander を渡したときだけ、約 90 秒
+ * （[WANDER_SECONDS]）ごとに、場面と一緒にジャンルも替わる。テンポは [Stream.setBpm] で聴きながら自分で動かせる。
  */
 object Appreciation {
 
@@ -102,9 +103,6 @@ object Appreciation {
      */
     private const val MODULATION_CHANCE = 0.4
 
-    /** 小節の途中で和音を切り替えない、という決定（[BLOCK] 個ぶんの null）。 */
-    private val NO_MOVEMENTS: List<MelodyGenerator.ChordChange?> = List(BLOCK) { null }
-
     /**
      * 場面が移り変わるまでのブロック数の範囲。
      *
@@ -113,6 +111,9 @@ object Appreciation {
      * なので、この範囲でだいたい 2〜5 分ごとの場面転換になる。
      */
     private val DRIFT_BLOCKS = 16..28
+
+    /** ジャンルも移り変わるときの、1 つのジャンルを流す長さの目安（秒）。 */
+    const val WANDER_SECONDS = 90.0
 
     /** 鳴らせる調の候補。ロクリアンやブルースのような癖の強い音階は外してある。 */
     private val KEY_SCALES = listOf(Scale.MAJOR, Scale.NATURAL_MINOR, Scale.DORIAN, Scale.MIXOLYDIAN)
@@ -131,6 +132,8 @@ object Appreciation {
         val recipe: GenreRecipe,
         /** 直近で作ったブロックが、起承転結のどこに当たるか（Aメロ/Bメロ/サビ/Cメロ）。 */
         val section: SongBuilder.Section,
+        /** 直近で作ったブロックで使っている進行。 */
+        val progression: ProgressionTemplate,
     )
 
     /** 場面ひとつぶんの、変わらない設定。 */
@@ -147,6 +150,12 @@ object Appreciation {
         val turnProgression: ProgressionTemplate,
     ) {
         var blocksPlayed: Int = 0
+
+        /** ここまでに作った長さ（秒）。 */
+        var seconds: Double = 0.0
+
+        /** 終止まで作り終えた。次は新しい場面から。 */
+        var closed: Boolean = false
     }
 
     /**
@@ -157,15 +166,20 @@ object Appreciation {
      * @param key 開始時の調。null なら最初からおまかせ。
      * @param scene 開始時の場面（ゲーム音楽のみ）。genre が場面を持つのに
      *   渡さなければ、そこだけおまかせで引く。以降の場面転換では毎回引き直す。
+     * @param wander 場面が変わるときに、ジャンルも替える。1 つのジャンルは約 90 秒になる。
      */
     class Stream(
         genre: Genre?,
         key: MusicKey?,
         scene: GameScene? = null,
         private val random: Random = Random.Default,
+        private val wander: Boolean = false,
     ) {
         private var era: Era = newEra(genre, key, scene)
         private var previousLead: List<Int>? = null
+
+        /** 直近で作ったブロックの進行。 */
+        private var latest: ProgressionTemplate = era.mainProgression
 
         /**
          * 聴きながら自分で決めたテンポ。null ならジャンルのテンポ帯から
@@ -195,6 +209,7 @@ object Appreciation {
                 era.recipe,
                 // 直近で作ったブロック（blocksPlayed 件目、1 始まり）の位置。
                 section = PHRASE_SECTIONS[(era.blocksPlayed - 1).mod(PHRASE_BLOCKS)],
+                progression = latest,
             )
 
         init {
@@ -225,14 +240,22 @@ object Appreciation {
             // 場面転換は起承転結の区切り（結を鳴らし終えたところ）でだけ起きる。
             // ブロックの途中でいきなり別ジャンルへ切り替わると、曲が終止しないまま
             // 断ち切られたように聞こえるため、句の途中では blocksLeft が尽きていても
-            // 待つ（結を待つ間、blocksLeft はマイナスまで進む。害はない）。
+            // 待つ。
             val phraseBlock = era.blocksPlayed % PHRASE_BLOCKS
-            // ジャンルは引き継ぐ（始まってから変わらない）。調とテンポだけ
+            // ジャンルは引き継ぐ（wander なら別のジャンルにする）。調とテンポは
             // おまかせで引き直す。
-            if (phraseBlock == 0 && era.blocksLeft <= 0) era = newEra(era.genre, null, null)
+            if (era.closed) {
+                val next = if (wander) Genre.entries.filter { it != era.genre }.random(random) else era.genre
+                era = newEra(next, null, null)
+            }
             // 場面の最後の結かどうか。ここだけは進行の終わりに関係なく、
             // しっかり主和音へ着地させる（下の cadence）。
-            val endsEra = phraseBlock == CODA_BLOCK && era.blocksLeft <= 1
+            era.seconds += BLOCK * STEPS_PER_BAR * secondsPerStep(bpmOverride ?: era.bpm)
+            // もう 1 句足すより、いま終えるほうが目安の長さに近い。
+            val phrase = era.seconds / (era.blocksPlayed + 1) * PHRASE_BLOCKS
+            val due = if (wander) era.seconds + phrase / 2 >= WANDER_SECONDS else era.blocksLeft <= 1
+            val endsEra = phraseBlock == CODA_BLOCK && due
+            era.closed = endsEra
             era.blocksLeft--
             era.blocksPlayed++
 
@@ -241,15 +264,17 @@ object Appreciation {
             // 場面の調（era.key）のまま。結では必ずここへ戻ってくる。
             val key = if (phraseBlock == TURN_BLOCK) modulationKeyFor(era.key) else era.key
             val progression = if (phraseBlock == TURN_BLOCK) era.turnProgression else era.mainProgression
-            val coloured = Harmony.enrichSevenths(
-                progression.chords(key),
-                progression.keyFor(key),
-                recipe.seventhChance,
-                random,
-            )
-            val cycle = Harmony.sprinkleSus4(coloured, random)
-            val chords = List(BLOCK) { cycle[it % cycle.size] }
-                .let { if (endsEra) withCadence(it, key) else it }
+            latest = progression
+            val soundingKey = progression.keyFor(key)
+            val dressed = Harmony.dress(progression, key, recipe.seventhChance, random)
+            // カノン進行のように 2 ブロックで 1 周する型は、起で前半、承と結で後半を鳴らす。
+            val from = if (dressed.chords.size > BLOCK && (phraseBlock == 1 || phraseBlock == CODA_BLOCK)) BLOCK else 0
+            val chords = List(BLOCK) { dressed.chords[(from + it) % dressed.chords.size] }.toMutableList()
+            // 次のブロックで進行が替わるなら、行き先を待つ和音を最後に残さない。
+            if (phraseBlock == TURN_BLOCK - 1 || phraseBlock == TURN_BLOCK) {
+                chords[BLOCK - 1] = Harmony.settled(chords.last(), soundingKey)
+            }
+            if (endsEra) landOnTonic(chords, soundingKey)
 
             val style = recipe.pickRhythm(random)
             val generated = PatternGenerator.generate(style, random, blockName(mutablePatterns.size))
@@ -259,14 +284,20 @@ object Appreciation {
 
             // 小節の途中で和音が変わるかどうかを、旋律より先に決めておく。
             // 旋律も同じ切り替えを見て書けるようにするため（下の generateBars）。
-            val movements = if (endsEra) NO_MOVEMENTS else pickMidBarMovements(chords, random)
-            movements.forEachIndexed { bar, move ->
-                if (move != null) pattern = pattern.withChordAt(bar, move.atStep, move.chord)
+            // 進行そのものが途中で変わる小節には、それ以上足さない。
+            val own = List(BLOCK) { bar ->
+                if (endsEra && bar >= BLOCK - 2) emptyList() else dressed.changes[(from + bar) % dressed.changes.size]
             }
+            val movements = if (endsEra) own else {
+                // 頭の和音へ戻す動きは、次のブロックも同じところから始まるときだけ。
+                val wraps = dressed.chords.size <= BLOCK && (phraseBlock == 0 || phraseBlock == CODA_BLOCK)
+                pickMidBarMovements(chords, wraps, random).mapIndexed { bar, move -> own[bar].ifEmpty { listOfNotNull(move) } }
+            }
+            movements.forEachIndexed { bar, moves -> pattern = pattern.withChangesAt(bar, moves) }
 
             val leads = MelodyGenerator.generateBars(
                 chords = chords,
-                key = key,
+                key = soundingKey,
                 random = random,
                 density = recipe.melodyDensity,
                 previous = previousLead,
@@ -296,7 +327,11 @@ object Appreciation {
          * 差し替え先の和音の構成音に着地するので、コードと旋律が食い違って
          * ぶつかることはない。
          */
-        private fun pickMidBarMovements(chords: List<Chord>, random: Random): List<MelodyGenerator.ChordChange?> {
+        private fun pickMidBarMovements(
+            chords: List<Chord>,
+            wraps: Boolean,
+            random: Random,
+        ): List<MelodyGenerator.ChordChange?> {
             val movements = MutableList<MelodyGenerator.ChordChange?>(BLOCK) { null }
             for (bar in 0 until BLOCK - 1) {
                 val next = chords[bar + 1]
@@ -309,7 +344,7 @@ object Appreciation {
             // 崩さずには先読みできない）。差し替え先はそのブロック最初の和音へ
             // 一度だけ戻す形にする。句の起がまた同じところから始まる感覚に近い。
             val last = BLOCK - 1
-            if (chords[last] != chords[0] && random.nextDouble() < LAST_BAR_WRAP_CHANCE) {
+            if (wraps && chords[last] != chords[0] && random.nextDouble() < LAST_BAR_WRAP_CHANCE) {
                 movements[last] = MelodyGenerator.ChordChange(chords[0], MID_BAR_STEPS.random(random))
             }
             return movements
@@ -341,14 +376,15 @@ object Appreciation {
          * 7th・sus4 の色付けより後にここで上書きすることで、色付けの結果に
          * 関係なく必ずしっかり着地させる。
          */
-        private fun withCadence(chords: List<Chord>, key: MusicKey): List<Chord> {
+        private fun landOnTonic(chords: MutableList<Chord>, key: MusicKey) {
             val diatonic = key.diatonicChords()
-            val dominant = diatonic[CADENCE_DOMINANT_DEGREE].copy(quality = ChordQuality.SEVENTH)
-            val tonic = diatonic[0]
-            return chords.toMutableList().apply {
-                this[lastIndex] = tonic
-                this[lastIndex - 1] = dominant
-            }
+            val fifth = diatonic[CADENCE_DOMINANT_DEGREE]
+            chords[chords.lastIndex] = diatonic[0]
+            chords[chords.lastIndex - 1] =
+                // フリジアンの V は減三和音で、着地する力が無い。この音階らしい ♭II から下りる。
+                if (fifth.quality == ChordQuality.DIMINISHED) diatonic[1] else fifth.copy(quality = ChordQuality.SEVENTH)
+            // V へ向かわない借用和音が手前に残っていると、行き先を失う。
+            chords[chords.lastIndex - 2] = Harmony.settled(chords[chords.lastIndex - 2], key)
         }
 
         /** 新しい場面を用意する。null を渡した軸はここでおまかせに決める。 */
@@ -356,14 +392,15 @@ object Appreciation {
             // 起点の場面は好きなものを選べるが、以降の場面転換は毎回すべておまかせ。
             // ずっと固定の軸を持たせると「移り変わる」にならないため。
             val resolvedGenre = genre ?: Genre.entries.random(random)
-            val resolvedKey = key ?: MusicKey(random.nextInt(12), KEY_SCALES.random(random))
+            val drawnKey = key ?: MusicKey(random.nextInt(12), KEY_SCALES.random(random))
             val recipe = SongEditor.recipeFor(resolvedGenre, scene, random)
             val main = recipe.pickProgression(random)
             // 転は別の型を選ぶ。候補が 1 つしか無いジャンルは仕方なく同じになる。
             val turn = recipe.progressions.filter { it != main }.randomOrNull(random) ?: main
             return Era(
                 resolvedGenre,
-                resolvedKey,
+                // おまかせの調は、進行の中心の音で呼ぶ。選んだ調の名前は変えない（鳴る音は同じ）。
+                if (key == null) main.keyFor(drawnKey) else drawnKey,
                 recipe,
                 recipe.pickBpm(random),
                 DRIFT_BLOCKS.random(random),

@@ -19,15 +19,25 @@ import kotlin.random.Random
  * 粒を 1 つずつ描くと重いので、漂いながらまたたくようすを [TWINKLES] コマぶん
  * 先に描いておき、毎回は部位ごとに 1 枚ずつ置くだけにする。
  *
+ * 顔は正面と横顔の 2 枚を持ち、ときどき進むほうを向く。[scattered] のあいだは、
+ * 体が光の粒にほどけて漂う。
+ *
  * 座標は足元の真ん中が原点で、右向き・上がプラス。体の長さはおよそ 80。
  */
 class LightTanuki(private val calm: Boolean) {
-    private enum class Part { FAR_LEGS, TAIL, BODY, NEAR_LEGS, HEAD }
+    private enum class Part { FAR_LEGS, TAIL, BODY, NEAR_LEGS, HEAD, PROFILE }
 
     private class Grain(val x: Double, val y: Double, val size: Double, val color: String, val phase: Double)
 
     /** 部位ひとつぶんの絵。 */
-    private class Shape(val part: Part, val across: Span, val up: Span, val twinkles: List<HTMLCanvasElement>)
+    private class Shape(
+        val part: Part,
+        val across: Span,
+        val up: Span,
+        val twinkles: List<HTMLCanvasElement>,
+        /** ほどけたときに飛ばす粒。 */
+        val motes: List<Grain>,
+    )
 
     private class Span(val from: Double, val to: Double) {
         val length get() = to - from
@@ -54,6 +64,7 @@ class LightTanuki(private val calm: Boolean) {
             },
             shape(Part.NEAR_LEGS, dice, Span(-7.0, 9.0), Span(0.0, LEG)) { x, y -> if (inLeg(x, y)) DARK else null },
             shape(Part.HEAD, dice, Span(-26.0, 26.0), Span(-20.0, 23.0)) { x, y -> faceAt(x, y) },
+            shape(Part.PROFILE, dice, Span(-24.0, 30.0), Span(-20.0, 23.0)) { x, y -> profileAt(x, y) },
         )
     }
 
@@ -80,7 +91,7 @@ class LightTanuki(private val calm: Boolean) {
             y += GAP * 0.87
             row++
         }
-        return Shape(part, across, up, List(TWINKLES) { twinkle(grains, across, up, it * 2 * PI / TWINKLES) })
+        return Shape(part, across, up, List(TWINKLES) { twinkle(grains, across, up, it * 2 * PI / TWINKLES) }, grains.filterIndexed { index, _ -> index % MOTE_EVERY == 0 })
     }
 
     /** [turn]（1 周で元に戻る）のときの粒のようす。 */
@@ -138,6 +149,27 @@ class LightTanuki(private val calm: Boolean) {
         }
     }
 
+    /** 横顔の模様。右を向く。正面と同じく、黒い所は目のまわりから後ろの斜め下へ下がり、あごの下へ回る。 */
+    private fun profileAt(x: Double, y: Double): String? {
+        val nearEar = oval(x, y, -5.5, 15.0, 6.2, 6.2)
+        val farEar = oval(x, y, 7.5, 15.0, 4.6, 5.0)
+        val head = oval(x, y, 0.0, 1.0, 19.0, 16.5) || oval(x, y, -3.0, -5.0, 20.0, 11.0) || oval(x, y, 4.0, -11.5, 12.0, 6.5)
+        val muzzle = oval(x, y, 15.5, -5.8, 11.5, 7.2)
+        if (!head && !muzzle && !nearEar && !farEar) return null
+        return when {
+            oval(x, y, 25.0, -2.6, 2.9, 2.5) -> NOSE
+            oval(x, y, 17.5, -7.0, 9.8, 6.2) -> CREAM
+            oval(x, y + (PROFILE_EYE - x) * 0.4, PROFILE_EYE - 0.5, EYE_Y - 0.6, 5.8, 4.3) -> MASK
+            oval(x, y, 1.5, -7.0, 6.2, 6.4) -> MASK
+            y < -12 && x > -7 -> MASK
+            oval(x, y, -5.2, 15.4, 3.5, 3.7) -> DARK
+            farEar && !head && !nearEar -> BACK
+            x < -7 && y < 3 -> CREAM
+            y > 9 -> BACK
+            else -> FUR
+        }
+    }
+
     private fun oval(x: Double, y: Double, cx: Double, cy: Double, rx: Double, ry: Double): Boolean {
         val dx = (x - cx) / rx
         val dy = (y - cy) / ry
@@ -162,12 +194,13 @@ class LightTanuki(private val calm: Boolean) {
         floor: (Double) -> Double = { 0.0 },
     ) {
         val time = if (calm) 0.0 else clock
+        if (!calm) feel(time, walk != null)
         ctx.save()
         ctx.translate(x, y)
         ctx.scale(if (faceLeft) -unit else unit, -unit)
 
         ctx.asDynamic().globalCompositeOperation = "lighter"
-        ctx.globalAlpha = 0.34
+        ctx.globalAlpha = 0.34 + 0.3 * loose
         ctx.drawImage(halo, -62.0, -18.0, 124.0, 104.0)
         ctx.globalAlpha = 1.0
         ctx.asDynamic().globalCompositeOperation = "source-over"
@@ -179,7 +212,6 @@ class LightTanuki(private val calm: Boolean) {
         val rear = (floor(HIP_BACK) + floor(HIP_BACK - 12)) / 2
         val middle = (front + rear) / 2
         val slope = atan((front - rear) / (HIP_FRONT - HIP_BACK + 12)).coerceIn(-0.22, 0.22)
-        if (!calm) feel(time, walk != null)
         val nod = tilt + if (walk == null) 0.05 * sin(time * 0.9) else 0.05 * swing
         // 体を傾けたとき、(x, y) が動く先。
         fun tilted(x: Double, y: Double, turn: Double = 0.0): Pose {
@@ -200,10 +232,12 @@ class LightTanuki(private val calm: Boolean) {
             }
             Part.TAIL -> paint(ctx, shape, tilted(-24.0, 27.0 + lift, -0.45 + 0.16 * sin(time * 1.7) + 0.12 * swing), time)
             Part.BODY -> paint(ctx, shape, tilted(0.0, lift), time)
-            Part.HEAD -> {
-                val pose = tilted(NECK_X, NECK_Y + lift * 1.3, nod)
+            // 向きを変える途中は、顔の幅を縮めて、いちばん細いところで入れ替える。
+            Part.HEAD, Part.PROFILE -> if ((shape.part == Part.PROFILE) == (aside > 0.5)) {
+                val narrow = 0.72 + 0.28 * abs(1 - 2 * aside)
+                val pose = tilted(NECK_X, NECK_Y + lift * 1.3, nod).let { Pose(it.a * narrow, it.b * narrow, it.c, it.d, it.e, it.f) }
                 paint(ctx, shape, pose, time)
-                expression(ctx, pose, time)
+                expression(ctx, pose, time, shape.part == Part.PROFILE)
             }
         }
         trail(ctx, time, middle, walk != null)
@@ -230,8 +264,13 @@ class LightTanuki(private val calm: Boolean) {
     }
 
     private fun paint(ctx: CanvasRenderingContext2D, shape: Shape, pose: Pose, time: Double) {
+        if (loose > 0) drift(ctx, shape, pose, time)
+        // ほどけるときは、先に粒が見えてから体が消える。
+        val solid = (1 - loose * 2.2).coerceIn(0.0, 1.0)
+        if (solid <= 0) return
         val picture = shape.twinkles[(time * TWINKLES / TWINKLE_SECONDS).toInt() % TWINKLES]
         ctx.save()
+        ctx.globalAlpha = solid
         ctx.transform(pose.a, pose.b, pose.c, pose.d, pose.e, pose.f)
         // 紙の大きさは画素に丸めてあるので、そこから戻す。
         ctx.drawImage(
@@ -239,6 +278,25 @@ class LightTanuki(private val calm: Boolean) {
             picture.width / PAPER_DETAIL, picture.height / PAPER_DETAIL,
         )
         ctx.restore()
+    }
+
+    /** ほどけた粒。体の中の自分の場所から離れて、まわりをゆっくり回る。 */
+    private fun drift(ctx: CanvasRenderingContext2D, shape: Shape, pose: Pose, time: Double) {
+        val away = loose * loose * (3 - 2 * loose)
+        ctx.asDynamic().globalCompositeOperation = "lighter"
+        ctx.globalAlpha = (loose * 4).coerceAtMost(1.0) * 0.9
+        for ((index, mote) in shape.motes.withIndex()) {
+            val x = pose.a * mote.x + pose.c * mote.y + pose.e
+            val y = pose.b * mote.x + pose.d * mote.y + pose.f
+            val turn = mote.phase + time * (0.7 + 0.25 * (index % 4)) + away * 2.4
+            val reach = 24 + 11.0 * (index % 5)
+            val toX = cos(turn) * reach * 1.25
+            val toY = 36 + sin(turn) * reach * 0.72 + 5 * sin(time * 2.1 + mote.phase * 3)
+            ctx.fillStyle = if (index % 3 == 0) CREAM else GLINT
+            circle(ctx, x + (toX - x) * away, y + (toY - y) * away, 0.75 + 0.55 * sin(time * 5 + mote.phase * 7) * away + 0.35 * away)
+        }
+        ctx.asDynamic().globalCompositeOperation = "source-over"
+        ctx.globalAlpha = 1.0
     }
 
     // --- 表情 ---------------------------------------------------------------
@@ -257,9 +315,35 @@ class LightTanuki(private val calm: Boolean) {
     private var tilt = 0.0
     private var smile = 0.0
 
+    /** 横を向いている度合い（0 が正面、1 が横顔）と、次に向きを変える時刻。 */
+    private var aside = 0.0
+    private var lookingAside = false
+    private var lookUntil = 5.0
+
+    /** 光の粒にほどけているか。変えると、少しずつほどけたり集まったりする。 */
+    var scattered = false
+
+    /** ほどけ具合（0 が元の姿、1 がばらばら）。ほどけ始めたら、いちど最後までほどける。 */
+    private var loose = 0.0
+    private var loosening = false
+
+    /** すぐに元の姿へ戻す。 */
+    fun gather() {
+        scattered = false
+        loosening = false
+        loose = 0.0
+    }
+
     private fun feel(time: Double, walking: Boolean) {
         val passed = (time - seen).coerceIn(0.0, 0.1)
         seen = time
+        if (scattered) loosening = true else if (loose >= 1) loosening = false
+        loose = (loose + passed / (if (loosening) LOOSEN_SECONDS else -GATHER_SECONDS)).coerceIn(0.0, 1.0)
+        if (time > lookUntil) {
+            lookingAside = !lookingAside
+            lookUntil = time + if (lookingAside) whim.nextDouble(3.5, 7.0) else whim.nextDouble(5.0, 10.0)
+        }
+        aside = (aside + passed / (if (lookingAside) TURN_SECONDS else -TURN_SECONDS)).coerceIn(0.0, 1.0)
         if (time > blinkFrom + BLINK) {
             blinkFrom = time + if (whim.nextDouble() < 0.2) 0.08 else whim.nextDouble(1.8, 5.0)
         }
@@ -292,15 +376,19 @@ class LightTanuki(private val calm: Boolean) {
         }
     }
 
-    private fun expression(ctx: CanvasRenderingContext2D, pose: Pose, time: Double) {
+    private fun expression(ctx: CanvasRenderingContext2D, pose: Pose, time: Double, profile: Boolean) {
+        val solid = (1 - loose * 2.2).coerceIn(0.0, 1.0)
+        if (solid <= 0) return
         ctx.save()
         ctx.transform(pose.a, pose.b, pose.c, pose.d, pose.e, pose.f)
-        ctx.translate(FACE, 0.0)
+        ctx.globalAlpha = solid
+        // 横顔では、目は手前の 1 つだけ。口は鼻先の下へ寄る。
+        if (!profile) ctx.translate(FACE, 0.0)
         ctx.asDynamic().lineCap = "round"
         val open = min(lids(time), 1 - smile * 1.6).coerceAtLeast(0.0)
-        for (side in listOf(-1, 1)) {
+        for (eye in if (profile) listOf(PROFILE_EYE) else listOf(-EYE, EYE)) {
             ctx.save()
-            ctx.translate(side * EYE, EYE_Y)
+            ctx.translate(eye, EYE_Y)
             if (open > 0.15) {
                 ctx.scale(1.0, open)
                 ctx.fillStyle = EYES
@@ -319,8 +407,9 @@ class LightTanuki(private val calm: Boolean) {
             }
             ctx.restore()
         }
+        if (profile) ctx.translate(PROFILE_MOUTH, -1.6)
         // 口。ふだんは小さく結び、笑うと三日月に開いて舌が見える。
-        val wide = 3.2 + 1.8 * smile
+        val wide = (3.2 + 1.8 * smile) * (if (profile) 0.8 else 1.0)
         val corner = -8.6 + 1.2 * smile
         if (smile > 0.1) {
             ctx.fillStyle = "#4a1418"
@@ -408,6 +497,20 @@ class LightTanuki(private val calm: Boolean) {
         private const val FACE = 3.5
         private const val EYE = 7.0
         private const val EYE_Y = 2.0
+
+        /** 横顔の、目と口の位置。 */
+        private const val PROFILE_EYE = 9.0
+        private const val PROFILE_MOUTH = 18.5
+
+        /** 顔の向きを変える時間、光にほどける時間、集まる時間（秒）。 */
+        private const val TURN_SECONDS = 0.34
+        private const val LOOSEN_SECONDS = 0.9
+        private const val GATHER_SECONDS = 1.1
+
+        /** 敷き詰めた粒の、いくつおきに飛ばすか。 */
+        private const val MOTE_EVERY = 5
+        private const val GLINT = "#ffc477"
+
         /** まばたき 1 回の長さ（秒）。 */
         private const val BLINK = 0.24
         private const val TRAIL = 14

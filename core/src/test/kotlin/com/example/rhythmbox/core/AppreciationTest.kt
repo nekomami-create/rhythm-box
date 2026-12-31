@@ -106,10 +106,14 @@ class AppreciationTest {
         // 動く位置そのものにも幅を持たせたので、真ん中固定ではなく
         // 実際に切り替わったステップを都度 nextChangeStepAt で読む。
         val stream = Appreciation.Stream(Genre.JPOP, MusicKey(0, Scale.MAJOR), random = Random(3))
-        repeat(30) { stream.grow() }
+        val progressions = mutableListOf(stream.status.progression.name)
+        repeat(30) { stream.grow(); progressions += stream.status.progression.name }
         val plan = stream.plan()
         var sawMovement = false
+        // 途中で変わることが決まっている進行（雪幻進行など）の小節は、先取りではないので除く。
+        val written = listOf("雪幻進行（前奏）", "雪幻進行（サビ）", "Get Wild進行", "駆け上がり進行", "駆け下り進行")
         for (bar in 0 until plan.barCount - 1) {
+            if (progressions[bar / Appreciation.BLOCK] in written) continue
             // ブロック最後の小節は「次の小節」ではなく「ブロック最初」に戻る、
             // 別の仕組み（下の別テストで確認する）。ここでは対象外にする。
             if ((bar + 1) % Appreciation.BLOCK == 0) continue
@@ -139,10 +143,10 @@ class AppreciationTest {
                 val changeStep = plan.nextChangeStepAt(bar, 0)
                 if (changeStep == STEPS_PER_BAR) continue
                 sawMovement = true
-                val newChord = plan.chordAt(bar, changeStep)
-                val newTones = newChord.voicing().map { it.mod(12) }.toSet()
                 // 切り替わり以降の強拍（4 の倍数）の音は、新しい和音の構成音に着地する。
                 for (step in (0 until STEPS_PER_BAR step 4).filter { it >= changeStep }) {
+                    val newChord = plan.chordAt(bar, step)
+                    val newTones = newChord.voicing().map { it.mod(12) }.toSet()
                     val midi = pattern.soundingLead(patternBar, step)
                     if (Pattern.isNote(midi)) {
                         assertTrue(
@@ -304,7 +308,7 @@ class AppreciationTest {
     fun `blocksIntoEra counts up and resets when the scene changes`() {
         // ジャンルは始まってから変わらないので、ここでは調で「場面が変わったか」を見分ける
         // （次の場面がたまたま同じ調を引く、ごく小さな確率は許容する）。
-        val stream = Appreciation.Stream(null, null, random = Random(7))
+        val stream = Appreciation.Stream(null, null, random = Random(8))
         var previous = stream.status
         assertEquals(1, previous.blocksIntoEra)
         repeat(150) {
@@ -316,6 +320,35 @@ class AppreciationTest {
                 assertEquals(1, now.blocksIntoEra)
             }
             previous = now
+        }
+    }
+
+    @Test
+    fun `wandering changes the genre about every ninety seconds, always after a cadence`() {
+        for (seed in 0 until 12) {
+            val stream = Appreciation.Stream(null, null, random = Random(seed), wander = true)
+            var status = stream.status
+            var seconds = 0.0
+            var changes = 0
+            repeat(200) {
+                seconds += Appreciation.BLOCK * STEPS_PER_BAR * secondsPerStep(status.bpm)
+                val bars = stream.barCount
+                val played = status.blocksIntoEra
+                stream.grow()
+                val now = stream.status
+                if (now.blocksIntoEra == 1) {
+                    changes++
+                    assertTrue("同じジャンルは続かない", now.genre != status.genre)
+                    assertEquals("句の区切りで替わる", 0, played % 4)
+                    assertTrue("$seed: ${status.genre} が $seconds 秒", seconds in 60.0..126.0)
+                    assertEquals("主和音に着地してから替わる", status.key.tonic, stream.plan().chordAt(bars - 1).root)
+                    seconds = 0.0
+                } else {
+                    assertEquals(status.genre, now.genre)
+                }
+                status = now
+            }
+            assertTrue(changes >= 5)
         }
     }
 

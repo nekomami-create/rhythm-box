@@ -16,6 +16,18 @@ import org.w3c.files.BlobPropertyBag
 inline fun <reified T : HTMLElement> byId(id: String): T =
     document.getElementById(id) as? T ?: error("要素が見つからない: $id")
 
+/**
+ * 再生ボタンを、止まっていれば ▶、鳴っていれば ■ にする。記号は CSS で描く
+ * （文字の ▶ は、絵文字の四角いボタンになる端末がある）。文字は読み上げ用に残す。
+ */
+fun HTMLElement.showPlaying(playing: Boolean) {
+    val label = if (playing) "停止" else "再生"
+    if (textContent == label) return
+    textContent = label
+    title = label
+    classList.toggle("on", playing)
+}
+
 fun HTMLSelectElement.setOptions(options: List<Pair<String, String>>, selectedValue: String? = null) {
     innerHTML = ""
     for ((value, label) in options) {

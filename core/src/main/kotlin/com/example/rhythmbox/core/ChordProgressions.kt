@@ -28,8 +28,16 @@ object ChordProgressions {
     /** 小節をまたぐときの置き場所ひとつ。どの小節の頭に置くか。 */
     data class BarPlacement(val bar: Int, val chord: Chord)
 
-    /** 名前の付いたコード進行ひと組。 */
-    data class Seed(val name: String, val chords: List<Chord>)
+    /** 名前の付いたコード進行ひと組。[changes] は、小節ごとの、途中で変わるコード。 */
+    data class Seed(
+        val name: String,
+        val chords: List<Chord>,
+        val changes: List<List<MelodyGenerator.ChordChange>> = emptyList(),
+    ) {
+        /** [bar] 小節目のコードの名前。途中で変わるなら「Am G」のように並べる。 */
+        fun label(bar: Int): String =
+            (listOf(chords[bar]) + changes.getOrNull(bar).orEmpty().map { it.chord }).joinToString(" ") { it.name }
+    }
 
     /**
      * 定番の型を [key] で解決したもの。
@@ -38,7 +46,11 @@ object ChordProgressions {
      * と同じ扱い）。カノン進行のように 8 小節の型は、4 小節ぶんだと前半になる。
      */
     fun templates(key: MusicKey, bars: Int = BARS): List<Seed> =
-        TEMPLATES.map { Seed(it.name, it.fill(key, bars)) }
+        TEMPLATES.map { template ->
+            val changes = template.changes(key)
+            Seed(template.name, template.fill(key, bars), List(bars) { changes[it % changes.size] })
+            // 度数の呼び方が違うだけで、同じ並びになるものがある（vi-IV-I-V と i-♭VI-♭III-♭VII）。
+        }.distinctBy { it.chords to it.changes }
 
     /**
      * その場で作った進行。[count] 個ぶん、それぞれ違う流れになる。
@@ -102,6 +114,20 @@ object ChordProgressions {
         }
 
     /**
+     * [pattern] の [from] 小節目から、[seed] を 1 小節に 1 つずつ置いたパターン。
+     * 小節の途中で変わる進行は、変わるところの打点も一緒に置く。
+     *
+     * 通り道の小節はいったん空にする。小節の途中に前のコードが残っていると、
+     * 名前どおりの流れに鳴らない。
+     */
+    fun place(pattern: Pattern, seed: Seed, from: Int): Pattern =
+        overBars(seed.chords, from, pattern.barCount).fold(pattern) { acc, at ->
+            acc.withoutChordsAt(at.bar)
+                .withChordAt(at.bar, 0, at.chord)
+                .withChangesAt(at.bar, seed.changes.getOrNull(at.bar - from).orEmpty())
+        }
+
+    /**
      * 種をひと通り。頭に定番、後ろに作らせたものを置く。
      *
      * 作らせたほうは定番と重なったものを外す。同じ並びが「カノン進行」と
@@ -131,6 +157,11 @@ object ChordProgressions {
         ProgressionTemplate.ROYAL_ROAD,
         ProgressionTemplate.KOMURO,
         ProgressionTemplate.CANON,
+        ProgressionTemplate.GET_WILD,
+        ProgressionTemplate.YUKI_INTRO,
+        ProgressionTemplate.YUKI_CHORUS,
+        ProgressionTemplate.CLIMB,
+        ProgressionTemplate.DESCENT,
         ProgressionTemplate.FIFTIES,
         ProgressionTemplate.DANCE_LOOP,
         ProgressionTemplate.CITY,

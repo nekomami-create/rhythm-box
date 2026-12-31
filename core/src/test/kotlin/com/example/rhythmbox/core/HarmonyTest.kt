@@ -49,13 +49,12 @@ class HarmonyTest {
     @Test
     fun `templates that force qualities keep their own scale`() {
         // 種類だけ強制して音階を曲任せにすると、短調の曲で別物になる。
-        // 主音は曲のまま、音階だけ型に合わせるのが正しい。
+        // イ短調の曲では、同じ音を使うハ長調で解決するのが正しい。
         assertEquals(listOf("FM7", "E7", "Am7", "Am7"), names(ProgressionTemplate.CITY, cMajor))
-        assertEquals(listOf("DM7", "C#7", "F#m7", "F#m7"), names(ProgressionTemplate.CITY, aMinor))
+        assertEquals(listOf("FM7", "E7", "Am7", "Am7"), names(ProgressionTemplate.CITY, aMinor))
 
         assertEquals(listOf("Dm7", "G7", "CM7", "CM7"), names(ProgressionTemplate.TWO_FIVE_ONE, cMajor))
-        // 主和音は長三和音のまま（A minor に当てても Am にはならない＝長調の型だから）。
-        assertEquals(listOf("Bm7", "E7", "AM7", "AM7"), names(ProgressionTemplate.TWO_FIVE_ONE, aMinor))
+        assertEquals(listOf("Dm7", "G7", "CM7", "CM7"), names(ProgressionTemplate.TWO_FIVE_ONE, aMinor))
     }
 
     @Test

@@ -42,17 +42,63 @@ object Harmony {
     ): List<Chord> {
         if (chance <= 0.0) return chords
         val diatonic = key.diatonicChords()
+        val scale = notesOf(key)
         return chords.map { chord ->
             // 調の中の何番目か。調の外の和音（セカンダリードミナントなど）は
             // 見つからないので触らない。あれはもう 7th になっている。
             val degree = diatonic.indexOfFirst { it.root == chord.root && it.quality == chord.quality }
             if (degree < 0) return@map chord
-            val seventh = seventhFor(degree, chord.quality) ?: return@map chord
+            var seventh = seventhFor(degree, chord.quality) ?: return@map chord
+            // 短調の ♭VII のように、M7 の音が音階に無い和音がある。無い音を足すと
+            // そこだけ濁るので、音階にあるほうの 7 度にする。
+            if (seventh == ChordQuality.MAJOR_SEVENTH && (chord.root + 11).mod(12) !in scale) {
+                seventh = ChordQuality.SEVENTH
+            }
             val weight = DEGREE_WEIGHT.getOrElse(degree) { 1.0 }
             if (random.nextDouble() >= (chance * weight).coerceAtMost(1.0)) return@map chord
             chord.copy(quality = seventh)
         }
     }
+
+    /** 進行 1 周ぶんを味付けしたもの。[changes] は、小節ごとの、途中で変わる和音。 */
+    class Dressed(val chords: List<Chord>, val changes: List<List<MelodyGenerator.ChordChange>>)
+
+    /** [progression] を [key] で解決して、7th と sus4 を散らす。 */
+    fun dress(progression: ProgressionTemplate, key: MusicKey, seventhChance: Double, random: Random): Dressed {
+        val changes = progression.changes(key)
+        // 7th の色付けが先。あとから掛けると、sus4 にして 3 度を預けた和音に
+        // また 3 度が戻ってくる（7th は 3 度の上に積む音なので）。
+        val coloured = enrichSevenths(progression.chords(key), progression.keyFor(key), seventhChance, random)
+        val hung = sprinkleSus4(coloured, random)
+        // sus4 は次の小節の頭で解ける。途中で別の和音へ移る小節では解けない。
+        return Dressed(hung.mapIndexed { bar, chord -> if (changes[bar].isEmpty()) chord else coloured[bar] }, changes)
+    }
+
+    /** [key] の和音を作るもとの音階の音。 */
+    private fun notesOf(key: MusicKey): Set<Int> = MusicKey(key.tonic, key.scale.chordSource).scalePitches()
+
+    /**
+     * 調の外の音を借りている和音か（III7 や iv など）。行き先が決まっていて、
+     * 次へ進まないうちに切ると、宙に浮いて聞こえる。短調の V7 は、終わりに使える
+     * ふつうの和音なので数えない。
+     */
+    fun borrowed(chord: Chord, key: MusicKey): Boolean =
+        (chord.root - key.tonic).mod(12) != 7 && chord.quality.intervals.any { (chord.root + it).mod(12) !in notesOf(key) }
+
+    /** 続きを待っている和音か。まとまりの頭や終わりには置かない。 */
+    private fun hanging(chord: Chord, key: MusicKey): Boolean = borrowed(chord, key) || chord.quality in setOf(
+        ChordQuality.SUS4, ChordQuality.SEVENTH_SUS4, ChordQuality.DIMINISHED, ChordQuality.HALF_DIMINISHED,
+    )
+
+    /** [cycle] から [length] 小節を切り出すとき、始まりも終わりも不自然にならない始め方。 */
+    fun startsOf(cycle: List<Chord>, key: MusicKey, length: Int): List<Int> =
+        cycle.indices.filter { start ->
+            !hanging(cycle[start], key) && !hanging(cycle[(start + length - 1).mod(cycle.size)], key)
+        }.ifEmpty { listOf(0) }
+
+    /** 借りた和音 [chord] を、[key] にもとからある和音へ戻す。 */
+    fun settled(chord: Chord, key: MusicKey): Chord =
+        if (!borrowed(chord, key)) chord else key.diatonicChords().firstOrNull { it.root == chord.root } ?: chord
 
     /** その度数・その三和音に足すべき 7th。三和音でなければ null。 */
     fun seventhFor(degree: Int, quality: ChordQuality): ChordQuality? = when (quality) {

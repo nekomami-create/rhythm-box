@@ -112,7 +112,7 @@ object MidiExporter {
                         midi = Bassline.noteAt(
                             chord = chord,
                             next = plan.nextChordAt(bar, step),
-                            hitIndex = pattern.hitIndex(ROW_BASS, step),
+                            hitIndex = plan.bassHitIndex(bar, step),
                             last = nextHit >= plan.nextChangeStepAt(bar, step),
                             style = song.bassStyle,
                         ),

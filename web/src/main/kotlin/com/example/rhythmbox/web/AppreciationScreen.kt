@@ -4,6 +4,7 @@ import com.example.rhythmbox.core.DrumKit
 import com.example.rhythmbox.core.DrumSynth
 import com.example.rhythmbox.core.Genre
 import com.example.rhythmbox.core.PlaybackEngine
+import com.example.rhythmbox.core.STEPS_PER_BAR
 import com.example.rhythmbox.core.Song
 import kotlinx.browser.document
 import kotlinx.browser.window
@@ -79,7 +80,6 @@ object AppreciationScreen {
 
         val button = byId<HTMLButtonElement>("appr-generate")
         window.addEventListener("resize", { if (currentScreen == "appreciate") show() })
-        button.textContent = "開始"
 
         button.onclick = { if (engine == null) play() else stop() }
     }
@@ -117,7 +117,7 @@ object AppreciationScreen {
                     sounding = true
                     status.textContent = PLAYING
                     byId<HTMLElement>("screen-appreciate").classList.add("playing")
-                    button.textContent = "停止"
+                    button.showPlaying(true)
                     button.disabled = false
                     // 準備を待つあいだに、選び直していた。
                     if (genre != asked) live.change(genre)
@@ -141,7 +141,7 @@ object AppreciationScreen {
         byId<HTMLElement>("screen-appreciate").classList.remove("playing")
         stopPicture()
         val button = byId<HTMLButtonElement>("appr-generate")
-        button.textContent = "開始"
+        button.showPlaying(false)
         button.disabled = false
         Tools.redraw()
     }
@@ -167,6 +167,7 @@ object AppreciationScreen {
         rafHandle = null
         shown = null
         showInfo(null)
+        for (id in listOf("appr-now", "appr-next")) showProgression(id, null, -1)
         show()
     }
 
@@ -185,7 +186,7 @@ object AppreciationScreen {
         rafHandle = window.requestAnimationFrame(::frame)
     }
 
-    private const val PLAYING = "再生中です。「停止」を押すまで、新しい曲が続きます。"
+    private const val PLAYING = "再生中です。「■」を押すまで、新しい曲が続きます。"
     private const val CHANGING = "選んだジャンルの曲を用意しています…"
 
     private var shown: List<String>? = null
@@ -200,6 +201,49 @@ object AppreciationScreen {
                 "${status.genre.label} ・ ${status.key.name} ・ ${status.bpm} BPM",
             ),
         )
+        // 次の進行は、始まる 1 小節前から見せる。
+        val next = live.seenAt(step + STEPS_PER_BAR)?.takeIf { it !== block && it.status.progression.name != status.progression.name }
+        showProgression("appr-now", block, step - block.startStep)
+        showProgression("appr-next", next, -1)
+    }
+
+    /** 右上に出している進行。同じあいだは書き換えない。 */
+    private val progressions = HashMap<String, SeenBlock?>()
+
+    /** [block] で使っている進行の名前とコードを出し、[at] ステップ目で鳴っているコードを目立たせる。 */
+    private fun showProgression(id: String, block: SeenBlock?, at: Int) {
+        val card = byId<HTMLElement>(id)
+        if (progressions[id] !== block) {
+            progressions[id] = block
+            card.classList.toggle("shown", block != null)
+            // 消えていくあいだは、名前を残しておく。
+            if (block != null) fillProgression(card, block)
+        }
+        val chords = card.querySelectorAll("[data-from]")
+        for (index in 0 until chords.length) {
+            val chord = chords.item(index) as HTMLElement
+            val from = chord.getAttribute("data-from")!!.toInt()
+            val until = (chords.item(index + 1) as? HTMLElement)?.getAttribute("data-from")?.toInt() ?: Int.MAX_VALUE
+            val on = at in from until until
+            if (chord.classList.contains("on") != on) chord.classList.toggle("on", on)
+        }
+    }
+
+    private fun fillProgression(card: HTMLElement, block: SeenBlock) {
+        card.querySelector("b")!!.textContent = block.status.progression.name
+        val bars = card.querySelector(".appr-bars") as HTMLElement
+        bars.innerHTML = ""
+        for (start in block.chords.indices step STEPS_PER_BAR) {
+            val bar = document.createElement("span") as HTMLElement
+            for (step in start until start + STEPS_PER_BAR) {
+                if (step > start && block.chords[step] == block.chords[step - 1]) continue
+                val chord = document.createElement("i") as HTMLElement
+                chord.textContent = block.chords[step].name
+                chord.setAttribute("data-from", step.toString())
+                bar.appendChild(chord)
+            }
+            bars.appendChild(bar)
+        }
     }
 
     /** 和音・場所・ジャンルと調とテンポ（本家と同じ中身）。変わったときだけ書き換える。 */

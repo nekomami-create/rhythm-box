@@ -396,6 +396,33 @@ button.primary:disabled {
   cursor: default;
 }
 
+/* 再生（▶）と停止（■）。文字は読み上げ用で、画面には記号だけを出す。 */
+button.play {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 60px;
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 0;
+}
+
+button.play::before {
+  content: "";
+  width: 17px;
+  height: 18px;
+  background: currentColor;
+  clip-path: polygon(12% 0, 100% 50%, 12% 100%);
+}
+
+button.play.on::before {
+  width: 16px;
+  height: 16px;
+  border-radius: 2px;
+  clip-path: none;
+}
+
 button.secondary {
   background: none;
   color: var(--text);
@@ -818,6 +845,7 @@ button.secondary:disabled {
   position: absolute;
   top: 14px;
   left: 18px;
+  right: 196px;
   pointer-events: none;
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
 }
@@ -837,6 +865,99 @@ button.secondary:disabled {
 .appr-scene {
   font-size: 13px;
   opacity: 0.85;
+}
+
+/* 使っている進行の名前とコード。次の進行は、始まる少し前に下へ出る。 */
+.appr-progressions {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 172px;
+  pointer-events: none;
+}
+
+.appr-progression {
+  padding: 7px 10px 8px;
+  border-radius: 10px;
+  background: rgba(10, 18, 40, 0.5);
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: opacity 0.35s, transform 0.35s;
+}
+
+.appr-progression.shown {
+  opacity: 1;
+  transform: none;
+}
+
+.appr-progression.next.shown {
+  opacity: 0.8;
+}
+
+.appr-progression small {
+  display: block;
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.appr-progression b {
+  display: block;
+  font-size: 13px;
+}
+
+.appr-bars {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px 8px;
+  margin-top: 4px;
+}
+
+.appr-bars span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+}
+
+.appr-bars i {
+  padding: 0 3px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-style: normal;
+}
+
+.appr-bars i.on {
+  background: var(--accent);
+  color: #0d1510;
+  font-weight: 700;
+}
+
+@media (max-width: 480px) {
+  .appr-chord {
+    font-size: 38px;
+  }
+}
+
+@media (max-width: 380px) {
+  .appr-chord {
+    font-size: 29px;
+  }
+
+  .appr-progressions {
+    width: 150px;
+  }
+
+  .appr-info {
+    right: 172px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .appr-progression {
+    transition: none;
+  }
 }
 
 .chip {

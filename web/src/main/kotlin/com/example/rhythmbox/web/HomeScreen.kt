@@ -125,7 +125,7 @@ object HomeScreen {
             byId<HTMLElement>("home-made-name").textContent = song.name
             byId<HTMLElement>("home-made-about").textContent =
                 "${song.totalBars()} 小節 ・ ${formatDuration(song.totalSeconds())} ・ ${song.bpm} BPM"
-            byId<HTMLElement>("home-play").textContent = if (SequencerScreen.playingSong) "停止" else "再生"
+            byId<HTMLElement>("home-play").showPlaying(SequencerScreen.playingSong)
         }
         val blank = SongStore.untouched
         byId<HTMLElement>("home-continue").textContent = if (blank) "音を並べ始める" else "「${song.name}」の続きを作る"

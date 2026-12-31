@@ -242,7 +242,7 @@ object SongEditor {
         var melodyKey = key
         if (options.chords) {
             // 進行の型が音階を決めているなら、そちらに合わせて解決する。
-            // 主音は曲のまま残すので、同じ音を中心にしたまま雰囲気だけが変わる。
+            // 使う音は曲の調と同じままで、中心の音だけが変わる。
             val progression = recipe.pickProgression(random)
             melodyKey = progression.keyFor(key)
             // 曲構成がまだ無いときは、進行の長さぶんの構成を作ってから埋める。
@@ -257,6 +257,7 @@ object SongEditor {
             for (index in arrangement.map { it.patternIndex }.distinct() + patternIndex) {
                 next = next.withPattern(index, next.pattern(index).withoutChords())
             }
+            next = withPassingChords(next, progression, melodyKey)
             // 曲構成に無いパターンを単体で鳴らしたときも、進行の頭の響きになるように。
             chords.firstOrNull()?.let { next = next.withPatternChord(patternIndex, it) }
         }
@@ -273,11 +274,34 @@ object SongEditor {
                 key = melodyKey,
                 random = random,
                 density = recipe.melodyDensity,
+                chordChanges = List(plan.barCount) { plan.changesIn(it) },
             )
             // 前の旋律に付けた強弱が新しい音に残らないよう、消してから書く。
             next = next.withPattern(patternIndex, next.pattern(patternIndex).withLeads(emptyList()).withLeads(leads))
         }
         return next
+    }
+
+    /**
+     * [progression] の、小節の途中で変わる和音を置いた曲。
+     *
+     * 途中の和音はパターンに書くので、同じ小節が進行のいろいろな場所で繰り返される
+     * 短いパターンには置けない。置くのは、いつも進行の同じ場所で鳴る小節だけ。
+     */
+    private fun withPassingChords(song: Song, progression: ProgressionTemplate, key: MusicKey): Song {
+        if (progression.passing.isEmpty()) return song
+        val changes = progression.changes(key)
+        return PlaybackPlan.arrangement(song).bars.withIndex()
+            .groupBy(
+                { (_, bar) -> bar.patternIndex to bar.patternBar.mod(song.pattern(bar.patternIndex).barCount) },
+                { it.index % changes.size },
+            )
+            .filterValues { it.distinct().size == 1 }
+            .entries.fold(song) { acc, (place, at) ->
+                val (index, bar) = place
+                // コードを置いた小節は、その小節に置いたコードだけで鳴る。
+                acc.withPattern(index, acc.pattern(index).withChangesAt(bar, changes[at.first()]))
+            }
     }
 
     /**

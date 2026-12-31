@@ -231,8 +231,9 @@ object ChordSuggester {
         /** これは出さない（今そこにあるコード）。 */
         exclude: Chord? = null,
     ): Chord? {
-        val candidates = suggest(previous, key, next, limit = 6)
-            .filter { it.chord != exclude && it.weight > 0.0 }
+        // 減三和音は、行き先が決まっていないところに置くと外れて聞こえる。
+        val candidates = suggest(previous, key, next, limit = 7)
+            .filter { it.chord != exclude && it.weight > 0.0 && it.chord.quality != ChordQuality.DIMINISHED }
         if (candidates.isEmpty()) return null
         val total = candidates.sumOf { it.weight }
         var ticket = random.nextDouble() * total
@@ -361,7 +362,13 @@ object ChordSuggester {
             return head + cadence(MAX_CADENCE, key, head.lastOrNull() ?: previous, random)
         }
 
-        val templates = CADENCES.getValue(length)
+        fun diminished(degree: Int) = diatonic[degree].quality == ChordQuality.DIMINISHED
+        // 減三和音は、V へ進むところにだけ置く。
+        val templates = CADENCES.getValue(length).let { all ->
+            all.filter { template ->
+                template.withIndex().none { (at, degree) -> degree != 4 && diminished(degree) && template.getOrNull(at + 1) != 4 }
+            }.ifEmpty { all }
+        }
         // 直前のコードから入りやすい型を、重み付きで選ぶ。
         val fromDegree = previous?.let { key.degreeOf(it) }
         val weights = templates.map { template ->
@@ -378,8 +385,13 @@ object ChordSuggester {
         return template.mapIndexed { index, degree ->
             when {
                 index == template.lastIndex -> tonic
+                // フリジアンの V は減三和音なので、代わりにこの音階らしい ♭II から下りる。
+                degree == 4 && diminished(4) -> diatonic[1]
                 // マイナーキーの V は、メジャーにすると終わった感じが強くなる（和声的短音階）。
-                degree == 4 && key.minor && random.nextDouble() < HARMONIC_MINOR_CHANCE ->
+                // 減三和音のあとは、メジャーでないと行き先が決まらない。
+                degree == 4 && key.minor && (
+                    template.getOrNull(index - 1)?.let(::diminished) == true || random.nextDouble() < HARMONIC_MINOR_CHANCE
+                    ) ->
                     Chord((key.tonic + 7).mod(12), ChordQuality.MAJOR)
                 // メジャーキーの V は、ときどき 7th にして終止感を強める。
                 degree == 4 && !key.minor && random.nextDouble() < DOMINANT_SEVENTH_CHANCE ->
@@ -435,8 +447,8 @@ object ChordSuggester {
             }
             val fromDegree = last?.let { key.degreeOf(it) }
             val weights = diatonic.indices.map { degree ->
-                if (diatonic[degree] == last) {
-                    0.0 // 同じコードを続けない
+                if (diatonic[degree] == last || diatonic[degree].quality == ChordQuality.DIMINISHED) {
+                    0.0 // 同じコードを続けない。減三和音は、行き先を決められないところには置かない
                 } else {
                     val flow = if (fromDegree != null) transitions(key)[fromDegree][degree] else 0.6
                     flow * roleWeights[degree]

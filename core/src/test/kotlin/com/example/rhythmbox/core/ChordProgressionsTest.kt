@@ -36,9 +36,10 @@ class ChordProgressionsTest {
                 val seeds = ChordProgressions.seeds(key, random = Random(attempt.toLong()))
                 assertEquals(
                     "$key の $attempt 回目で重なった: " +
-                        seeds.map { "${it.name}=${it.chords.map { c -> c.name }}" },
+                        seeds.map { "${it.name}=${it.chords.indices.map(it::label)}" },
                     seeds.size,
-                    seeds.map { it.chords }.distinct().size,
+                    // 小節の途中で変わるコードまで見て、違うもの。
+                    seeds.map { it.chords to it.changes }.distinct().size,
                 )
             }
         }

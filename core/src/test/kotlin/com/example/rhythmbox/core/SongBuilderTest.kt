@@ -102,8 +102,10 @@ class SongBuilderTest {
             val block = song.arrangement.first()
             val pattern = song.pattern(block.patternIndex)
             block.chords.forEachIndexed { bar, chord ->
-                val tones = chord.voicing().map { it.mod(12) }.toSet()
+                val moves = pattern.gridAt(bar).chords
                 for (step in 0 until STEPS_PER_BAR step 4) {
+                    val sounding = moves.lastOrNull { it.step <= step }?.chord ?: chord
+                    val tones = sounding.voicing().map { it.mod(12) }.toSet()
                     val midi = pattern.leadAt(bar, step)
                     if (Pattern.isNote(midi)) {
                         assertTrue(
@@ -352,10 +354,10 @@ class SongBuilderTest {
     fun `chords placed before do not sound over the new song`() {
         val placed = base().let { it.withPattern(0, it.pattern(0).withChordAt(0, 4, Chord(6))) }
         val song = SongBuilder.build(placed, Genre.JPOP.recipe(), key, 8, Random(1))
-        assertTrue(song.patterns.take(2).none { it.hasChords })
+        assertTrue(song.patterns.flatMap { p -> (0 until p.barCount).flatMap { p.gridAt(it).chords } }.none { it.chord == Chord(6) })
         assertEquals(
             song.arrangement.flatMap { it.chords },
-            PlaybackPlan.arrangement(song).changes.map { it.chord },
+            PlaybackPlan.arrangement(song).changes.filter { it.step == 0 }.map { it.chord },
         )
     }
 }

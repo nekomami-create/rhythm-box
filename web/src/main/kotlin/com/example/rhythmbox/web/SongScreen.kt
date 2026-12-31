@@ -216,7 +216,7 @@ object SongScreen {
         if (currentScreen != "song") return
         val at = SequencerScreen.songBar
         val loop = SequencerScreen.loopSong
-        byId<HTMLElement>("song-play").textContent = if (at != null) "停止" else "再生"
+        byId<HTMLElement>("song-play").showPlaying(at != null)
         byId<HTMLElement>("song-place").textContent = "${SongStore.song.bpm} BPM ・ ループ " + (if (loop) "オン" else "オフ") +
             (if (at != null) " ・ ${at + 1} 小節目" else "")
         for (block in blocks) {

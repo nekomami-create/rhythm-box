@@ -34,11 +34,20 @@ object Bassline {
         val root = chord.bass ?: chord.root
         if (style == BassStyle.ROOT) return chord.bassMidi()
         val target = next.bass ?: next.root
-        if (style == BassStyle.WALK && last && target.mod(12) != root.mod(12)) {
+        // 1 拍ごとに和音が変わるときは、打点が 1 つしか無い。そこは入り口ではなくルートを弾く。
+        if (style == BassStyle.WALK && last && hitIndex > 0 && target.mod(12) != root.mod(12)) {
             return pitch(target - 1)
         }
         // 頭は必ずルート。そこが和音を決めているので、5 度から始めると
         // 何のコードなのかが分からなくなる。
-        return if (hitIndex % 2 == 0) chord.bassMidi() else pitch(root + 7)
+        return if (hitIndex % 2 == 0) chord.bassMidi() else pitch(root + fifthOf(chord))
+    }
+
+    /** 和音が減 5 度や増 5 度なら、ベースもそちらを弾く。完全 5 度だと半音でぶつかる。 */
+    private fun fifthOf(chord: Chord): Int = when {
+        chord.bass != null -> 7
+        6 in chord.quality.intervals && 7 !in chord.quality.intervals -> 6
+        8 in chord.quality.intervals && 7 !in chord.quality.intervals -> 8
+        else -> 7
     }
 }

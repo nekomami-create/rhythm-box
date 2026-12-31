@@ -141,6 +141,20 @@ class PlaybackPlan(
             ?: STEPS_PER_BAR
     }
 
+    /**
+     * いまの和音になってから、ベースの打点が何回あったか。
+     * 小節の頭から数えると、途中で変わった和音がルートではなく 5 度から始まることがある。
+     */
+    fun bassHitIndex(bar: Int, step: Int): Int {
+        val pattern = patternAt(bar)
+        val since = changeAt(bar, step)?.step ?: 0
+        return pattern.hitIndex(ROW_BASS, step) - pattern.hitIndex(ROW_BASS, since)
+    }
+
+    /** [bar] の途中で変わる和音。旋律を作るときに渡す。 */
+    fun changesIn(bar: Int): List<MelodyGenerator.ChordChange> =
+        changes.filter { it.bar == bar && it.step > 0 }.map { MelodyGenerator.ChordChange(it.chord, it.step) }
+
     /** その小節で鳴らす、パターンの中の小節番号。 */
     fun patternBarAt(bar: Int): Int = barAt(bar).patternBar
 

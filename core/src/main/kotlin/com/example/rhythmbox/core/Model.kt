@@ -489,6 +489,17 @@ data class Pattern(
         return editBar(bar) { it.copy(chords = it.chords + ChordAt(at, chord)) }
     }
 
+    /**
+     * [bar] の途中で [changes] のとおりに和音を変える。変わったところで必ず聞こえるよう、
+     * コードとベースの打点も置く（無いと、前の和音が鳴り続けて旋律とぶつかる）。
+     */
+    fun withChangesAt(bar: Int, changes: List<MelodyGenerator.ChordChange>): Pattern =
+        changes.fold(this) { acc, change ->
+            acc.withChordAt(bar, change.atStep, change.chord)
+                .setAt(bar, ROW_CHORD, change.atStep, true)
+                .setAt(bar, ROW_BASS, change.atStep, true)
+        }
+
     /** [bar] の [step] の枠に置いたコードを外す。 */
     fun withoutChordAt(bar: Int, step: Int): Pattern {
         val at = chordStepOf(chordSlotOf(step))

@@ -154,7 +154,7 @@ class MelodyGeneratorTest {
         val newTones = fSharp.voicing().map { it.mod(12) }.toSet()
         val change = MelodyGenerator.ChordChange(fSharp, atStep = 8)
         repeat(80) { seed ->
-            val lead = MelodyGenerator.generate(c, cMajor, Random(seed), chordChange = change)
+            val lead = MelodyGenerator.generate(c, cMajor, Random(seed), chordChanges = listOf(change))
             lead.forEachIndexed { step, midi ->
                 if (Pattern.isNote(midi) && step % 4 == 0 && step >= 8) {
                     assertTrue(
@@ -171,7 +171,7 @@ class MelodyGeneratorTest {
         val oldTones = c.voicing().map { it.mod(12) }.toSet()
         val change = MelodyGenerator.ChordChange(fSharp, atStep = 8)
         repeat(80) { seed ->
-            val lead = MelodyGenerator.generate(c, cMajor, Random(seed), chordChange = change)
+            val lead = MelodyGenerator.generate(c, cMajor, Random(seed), chordChanges = listOf(change))
             lead.forEachIndexed { step, midi ->
                 if (Pattern.isNote(midi) && step % 4 == 0 && step < 8) {
                     assertTrue(
@@ -189,7 +189,7 @@ class MelodyGeneratorTest {
         // 後ろの和音の上で鳴り続けてぶつかってしまう。
         val change = MelodyGenerator.ChordChange(fSharp, atStep = 8)
         repeat(80) { seed ->
-            val lead = MelodyGenerator.generate(c, cMajor, Random(seed), chordChange = change)
+            val lead = MelodyGenerator.generate(c, cMajor, Random(seed), chordChanges = listOf(change))
             assertTrue("seed=$seed", lead[8] != Pattern.TIE)
         }
     }
@@ -199,7 +199,7 @@ class MelodyGeneratorTest {
         repeat(30) { seed ->
             assertEquals(
                 MelodyGenerator.generate(c, cMajor, Random(seed)),
-                MelodyGenerator.generate(c, cMajor, Random(seed), chordChange = null),
+                MelodyGenerator.generate(c, cMajor, Random(seed), chordChanges = emptyList()),
             )
         }
     }

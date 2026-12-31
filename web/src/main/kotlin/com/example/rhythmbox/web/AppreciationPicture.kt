@@ -23,15 +23,17 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * 鑑賞モードの絵。夜の景色が右から左へ流れ、鳴っている音がそのまま景色になる。
+ * 鑑賞モードの絵。景色が右から左へ流れ、鳴っている音がそのまま景色になる。
+ * 時刻と天気は [AppreciationWeather] が移していく。
  *
  * - 和音 … 空の色と光の帯。構成音ごとに 1 つ光り、和音が変わると溶けるように移る
  * - ベース … 木の立つ手前の丘の高さ
  * - リード … 空を流れる光の帯。色は本家と同じく、和音の音・音階の音・それ以外で分ける。
  *   「今」に来た音は粒を散らし、音名が付く。これから鳴る音は薄く見える
  * - 拍 … 光の粒のたぬき（[LightTanuki]）が、丘の上を 1 拍で 1 周の足取りで歩く。
- *   歩幅を伸び縮みさせて、前へ出たり後ろへ下がったりする
- * - キック … 月が脈打つ。スネア・クラップ … 丘から火花。ハット … 星がまたたく
+ *   歩幅を伸び縮みさせて、前へ出たり後ろへ下がったりする。ジャンルが替わるあいだは、
+ *   光の粒にほどけている
+ * - キック … 月や太陽が脈打つ。スネア・クラップ … 丘から火花。ハット … 星がまたたく
  *
  * 音を鳴らす処理と取り合わないよう、軽く描く。
  * - にじんだ光は、あらかじめ描いた小さな絵を重ねて出す（影のぼかしは重い）
@@ -57,6 +59,10 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
     private val calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
     private val tanuki = LightTanuki(calm)
+    private val weather = AppreciationWeather(calm)
+
+    /** 最後に見たブロックの始まり。句が替わったところで天気を進める。 */
+    private var lastBlock = 0
 
     private class Star(val x: Double, val y: Double, val size: Double, val phase: Double) {
         var flash = 0.0
@@ -100,6 +106,8 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
     fun still() {
         lastTime = null
         lastStep = -1
+        lastBlock = 0
+        tanuki.gather()
         sparks.clear()
         rings.clear()
         moon = 0.0
@@ -167,6 +175,13 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         lastStep = max(lastStep, step)
 
         val block = live.seenAt(step) ?: return
+        if (block.startStep != lastBlock) {
+            if (block.status.section == SongBuilder.Section.A_MELODY) weather.advance()
+            lastBlock = block.startStep
+        }
+        weather.follow(dt)
+        // ジャンルを選び直したときと、おまかせで次のジャンルへ移る少し前からほどける。
+        tanuki.scattered = live.changing || live.seenAt(step + SCATTER_STEPS)?.let { it.status.genre != block.status.genre } == true
         val chord = block.chords[step - block.startStep]
         val tones = chord.voicing().map { it.mod(12) }
         val slow = 1 - exp(-dt * 2.2)
@@ -201,6 +216,11 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         }
         if (hit(Voice.CLOSED_HAT, Voice.OPEN_HAT, Voice.WOODBLOCK)) {
             repeat(if (hit(Voice.OPEN_HAT)) 9 else 4) { stars[random.nextInt(stars.size)].flash = 1.0 }
+            // 雨の日は、ハットに合わせて地面で雨がはねる。
+            if (weather.rain > 0.5 && !calm) repeat(3) {
+                val x = random.nextDouble() * width
+                burst(2, x, ground(live, step + (x - nowX()) / stepWidth()), 205.0, spread = 26.0, rise = 34.0)
+            }
         }
         if (step in block.chordHits) chordHit = 1.0
         for (note in block.lead) if (note.step == step) {
@@ -234,17 +254,34 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         ctx.clearRect(0.0, 0.0, width, height)
         paintStars(at)
         paintMoon()
+        paintSun()
+        weather.paintClouds(ctx, width, height, at, clock)
+        weather.paintBirds(ctx, width, height, at / STEPS_PER_BEAT, clock)
         paintHills(live, at)
         paintTanuki(live, at)
+        weather.paintRain(ctx, width, height, clock)
         if (live != null) paintLead(live, at)
         paintSparks()
     }
 
     private fun paintSky() {
         val sky = ctx.createLinearGradient(0.0, 0.0, 0.0, height * HORIZON)
-        sky.addColorStop(0.0, hsl(hue - 14, 50, 7))
-        sky.addColorStop(0.55, hsl(hue, 48, 11.0 + 7 * energy))
-        sky.addColorStop(1.0, hsl(hue + 46, 50, 24.0 + 17 * energy))
+        // 昼と夕方も、和音に合わせて少し色が動く。
+        val sway = (hue - MIDDLE_HUE) * 0.22
+        fun stop(at: Double, night: Tint, day: Tint, dusk: Tint, grey: Tint) =
+            sky.addColorStop(at, weather.blend(night, day, dusk, grey, 0.85).css())
+        stop(
+            0.0, Tint.of(hue - 14, 50.0, 7.0), Tint.of(DAY_HUE + sway, 62.0, 35.0 + 4 * energy),
+            Tint.of(262 + sway, 40.0, 24.0), Tint.of(216 + sway, 15.0, 36.0),
+        )
+        stop(
+            0.55, Tint.of(hue, 48.0, 11 + 7 * energy), Tint.of(DAY_HUE - 6 + sway, 62.0, 46.0 + 7 * energy),
+            Tint.of(328 + sway, 42.0, 38 + 6 * energy), Tint.of(212 + sway, 14.0, 46.0 + 4 * energy),
+        )
+        stop(
+            1.0, Tint.of(hue + 46, 50.0, 24 + 17 * energy), Tint.of(DAY_HUE - 14 + sway, 66.0, 68.0 + 8 * energy),
+            Tint.of(24 + sway * 0.5, 80.0, 58 + 8 * energy), Tint.of(206 + sway, 16.0, 60.0 + 6 * energy),
+        )
         ctx.fillStyle = sky
         ctx.fillRect(0.0, 0.0, width, height)
 
@@ -258,26 +295,49 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
             val drift = if (calm) 0.0 else sin(clock * 0.23 + place)
             val x = width * ((place + 0.5) / 12) + drift * width * 0.05
             val y = height * (0.26 + 0.10 * sin(place * 1.7) + 0.02 * sin(clock * 0.31 + pitch))
-            glow(spriteHue(hueOf(pitch)), x, y, width * 0.30 + 40, height * 0.27, level * (0.20 + 0.10 * energy + 0.12 * chordHit))
+            glow(spriteHue(hueOf(pitch)), x, y, width * 0.30 + 40, height * 0.27, level * (0.20 + 0.10 * energy + 0.12 * chordHit) * (1 - 0.45 * weather.bright))
         }
         ctx.asDynamic().globalCompositeOperation = "source-over"
     }
 
     private fun paintStars(at: Double) {
+        val dark = weather.night * (1 - weather.overcast)
         for (star in stars) {
             val twinkle = if (calm) 0.0 else 0.18 * sin(clock * 1.3 + star.phase)
             val x = (star.x * width - at * 0.35).mod(width)
             val size = star.size * (1 + star.flash * 1.3)
-            ctx.fillStyle = "rgba(255,255,255,${(0.34 + twinkle + star.flash * 0.6).coerceIn(0.0, 1.0)})"
+            ctx.fillStyle = "rgba(255,255,255,${((0.34 + twinkle) * dark + star.flash * (0.45 + 0.15 * dark)).coerceIn(0.0, 1.0)})"
             ctx.fillRect(x, star.y * height * HORIZON * 0.8, size, size)
         }
     }
 
+    private fun paintSun() {
+        val shown = (1 - weather.night * 1.6).coerceAtLeast(0.0) * (1 - 0.88 * weather.overcast)
+        if (shown < 0.02) return
+        val x = width * SKY_X
+        // 夕方は沈みかける。
+        val y = height * (0.23 + 0.33 * weather.dusk + 0.4 * weather.night)
+        val warm = 46 - 24 * weather.dusk
+        val radius = min(width, height) * 0.07 * (1 + 0.10 * moon)
+        glowRound(30, x, y, radius * (4.2 + 1.6 * moon), (0.45 + 0.30 * moon) * shown)
+        ctx.globalAlpha = shown
+        val face = ctx.createRadialGradient(x, y, radius * 0.1, x, y, radius)
+        face.addColorStop(0.0, hsl(warm + 6, 100, 94))
+        face.addColorStop(0.75, hsl(warm, 100, 80 - 8 * weather.dusk))
+        face.addColorStop(1.0, hsl(warm - 4, 96, 70 - 8 * weather.dusk))
+        ctx.fillStyle = face
+        circle(x, y, radius)
+        ctx.globalAlpha = 1.0
+    }
+
     private fun paintMoon() {
-        val x = width * 0.76
-        val y = height * 0.24
+        val shown = ((weather.night - 0.35) / 0.65).coerceAtLeast(0.0) * (1 - 0.88 * weather.overcast)
+        if (shown < 0.02) return
+        val x = width * SKY_X
+        val y = height * (0.24 + 0.30 * (1 - weather.night))
         val radius = min(width, height) * 0.075 * (1 + 0.10 * moon)
-        glowRound(spriteHue(hue + 20), x, y, radius * (3.6 + 1.4 * moon), 0.40 + 0.30 * moon)
+        glowRound(spriteHue(hue + 20), x, y, radius * (3.6 + 1.4 * moon), (0.40 + 0.30 * moon) * shown)
+        ctx.globalAlpha = shown
         val face = ctx.createRadialGradient(x - radius * 0.35, y - radius * 0.35, radius * 0.1, x, y, radius)
         face.addColorStop(0.0, hsl(hue + 20, 60, 95))
         face.addColorStop(0.7, hsl(hue + 20, 45, 84))
@@ -286,6 +346,7 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         circle(x, y, radius)
         ctx.fillStyle = hsl(hue + 20, 35, 66, 0.35)
         for ((dx, dy, size) in CRATERS) circle(x + dx * radius, y + dy * radius, size * radius)
+        ctx.globalAlpha = 1.0
     }
 
     private fun paintHills(live: LiveAppreciation?, at: Double) {
@@ -294,15 +355,25 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
             val base = height * (HORIZON + 0.02 + layer * 0.055)
             val tall = height * (0.10 - layer * 0.03)
             val shift = at * (1.1 + layer * 1.6)
-            ctx.fillStyle = hsl(hue + 22 - layer * 12, 36, 19.0 + 5 * energy - layer * 6)
+            ctx.fillStyle = weather.blend(
+                Tint.of(hue + 22 - layer * 12, 36.0, 19 + 5 * energy - layer * 6),
+                Tint.of(172.0 - layer * 26, 30.0, 47.0 - layer * 9 + 4 * energy),
+                Tint.of(318.0 - layer * 22, 30.0, 34.0 - layer * 8),
+                Tint.of(200.0, 12.0, 40.0 - layer * 7), 0.6,
+            ).css()
             ridge { x ->
                 val u = (x + shift) / 70 + layer * 40
                 base - tall * (0.5 + 0.30 * sin(u) + 0.16 * sin(u * 2.3 + 1) + 0.08 * sin(u * 5.1))
             }
         }
         val near = ctx.createLinearGradient(0.0, height * 0.78, 0.0, height)
-        near.addColorStop(0.0, hsl(hue - 6, 42, 11))
-        near.addColorStop(1.0, hsl(hue - 6, 45, 4))
+        val soil = Tint.of(160.0, 14.0, 24.0)
+        near.addColorStop(
+            0.0, weather.blend(Tint.of(hue - 6, 42.0, 11.0), Tint.of(122.0, 36.0, 28.0), Tint.of(286.0, 32.0, 17.0), soil, 0.5).css(),
+        )
+        near.addColorStop(
+            1.0, weather.blend(Tint.of(hue - 6, 45.0, 4.0), Tint.of(134.0, 42.0, 13.0), Tint.of(280.0, 34.0, 7.0), soil, 0.3).css(),
+        )
         ctx.fillStyle = near
         paintTrees(live, at)
         val top = ridge { x -> ground(live, at + (x - nowX()) / stepWidth()) }
@@ -419,6 +490,9 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         // 左の端では、溶けるように消える。
         fun fade(x: Double) = (x / (width * 0.16)).coerceIn(0.0, 1.0)
 
+        // 明るい空では、光の帯が埋もれないよう、濃くして縁を付ける。
+        val bright = weather.bright
+
         // 旋律のつながり。間が空いたところは切る。
         ctx.asDynamic().lineCap = "round"
         ctx.lineWidth = 1.5
@@ -426,9 +500,9 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
             val end = x(min(a.step + a.length, b.step.toDouble()))
             val start = x(b.step.toDouble())
             if (b.step - a.step - a.length > JOIN_STEPS || start < 0) continue
-            val alpha = (if (b.step > at) 0.16 else 0.42) * fade(end)
+            val alpha = (if (b.step > at) 0.16 + 0.24 * bright else 0.42 + 0.3 * bright) * fade(end)
             if (alpha <= 0) continue
-            ctx.strokeStyle = hsl(hueOf(b.role), 80, 74, alpha)
+            ctx.strokeStyle = hsl(hueOf(b.role), 80, 74 + 10 * bright, alpha)
             ctx.beginPath()
             ctx.moveTo(end, leadY(a.midi))
             val middle = (end + start) / 2
@@ -445,7 +519,7 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
             val y = leadY(note.midi)
             val color = hueOf(note.role)
             val sounding = at >= note.step && at < note.step + note.length
-            val alpha = (if (note.step > at) 0.26 else if (sounding) 1.0 else 0.72) * fade((left + right) / 2)
+            val alpha = (if (note.step > at) 0.26 + 0.3 * bright else if (sounding) 1.0 else 0.72) * fade((left + right) / 2)
             if (note.step <= at) {
                 ctx.asDynamic().globalCompositeOperation = "lighter"
                 // 鳴り終わったところまでを光らせる。
@@ -453,10 +527,19 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
                 glow(spriteHue(color), (left + lit) / 2, y, (lit - left) / 2 + 22, 24.0, alpha * (if (sounding) 0.75 else 0.34))
                 ctx.asDynamic().globalCompositeOperation = "source-over"
             }
-            ctx.fillStyle = hsl(color, 82, if (sounding) 84 else 70, alpha)
+            if (bright > 0.05) {
+                ctx.fillStyle = "rgba(10,24,58,${0.5 * bright * alpha})"
+                pill(left - 2.5, y - THICK / 2 - 2.5, right - left + 5, THICK + 5)
+            }
+            ctx.fillStyle = hsl(color, 82, if (sounding) 84 + 4 * bright else 70 + 4 * bright, alpha)
             pill(left, y - THICK / 2, right - left, THICK)
             if (note.step <= at && left - labelled >= LABEL_SPACING) {
                 labelled = left
+                if (bright > 0.05) {
+                    ctx.strokeStyle = "rgba(10,24,58,${0.55 * bright * alpha})"
+                    ctx.lineWidth = 2.6
+                    ctx.strokeText(midiName(note.midi), left, y - THICK)
+                }
                 ctx.fillStyle = "rgba(255,255,255,${0.85 * alpha})"
                 ctx.fillText(midiName(note.midi), left, y - THICK)
             }
@@ -581,6 +664,13 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         const val NOW = 0.5
 
         const val HORIZON = 0.80
+
+        /** 月と太陽の、横の位置。右上には進行の名前が出る。 */
+        const val SKY_X = 0.47
+        const val DAY_HUE = 210.0
+
+        /** ジャンルが替わる何ステップ前から、たぬきが光にほどけるか。 */
+        const val SCATTER_STEPS = 10
         const val RIDGE_STEP = 6.0
 
         /** 丘は半拍ごとの高さをつないで作る。 */

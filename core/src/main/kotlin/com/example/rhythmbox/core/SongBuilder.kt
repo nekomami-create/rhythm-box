@@ -126,45 +126,49 @@ object SongBuilder {
         //
         // 旋律を作る前に済ませるのも大事で、あとから足すと旋律が元のコードの
         // 3 度を歌ってしまい、預けたはずの音とぶつかる。
-        // 7th の色付けが先。あとから掛けると、sus4 にして 3 度を預けた和音に
-        // また 3 度が戻ってくる（7th は 3 度の上に積む音なので）。
         val chordsByPattern = LinkedHashMap<Int, List<Chord>>()
+        val changesByPattern = HashMap<Int, List<List<MelodyGenerator.ChordChange>>>()
+        val keyByPattern = HashMap<Int, MusicKey>()
+        fun lay(patternIndex: Int, dressed: Harmony.Dressed, offset: Int, melodyKey: MusicKey) {
+            if (patternIndex in chordsByPattern) return
+            val size = dressed.chords.size
+            chordsByPattern[patternIndex] = List(BLOCK) { dressed.chords[(offset + it).mod(size)] }
+            changesByPattern[patternIndex] = List(BLOCK) { dressed.changes[(offset + it).mod(size)] }
+            keyByPattern[patternIndex] = melodyKey
+        }
         if (structured) {
             // 幕ごとに進行をまるごと選び直す。曲のどこを切っても同じ数本の
             // 進行を使い回すだけだと曲の中での「幅」が出ないので、パターン
             // （＝幕の役割）が初めて出てくるたびに別の進行を引き、出だしの
-            // 位置もその進行の中からランダムに決める。
+            // 位置もその進行の中から決める。行き先を待っている和音で始めたり
+            // 終わったりすると、幕の変わり目が不自然に聞こえるので、そこは避ける。
             for (slot in slots) {
-                chordsByPattern.getOrPut(slot.patternIndex) {
-                    val progression = recipe.pickProgression(random)
-                    val coloured = Harmony.enrichSevenths(
-                        progression.chords(key),
-                        progression.keyFor(key),
-                        recipe.seventhChance,
-                        random,
-                    )
-                    val cycle = Harmony.sprinkleSus4(coloured, random)
-                    val offset = random.nextInt(cycle.size)
-                    List(BLOCK) { cycle[(offset + it).mod(cycle.size)] }
+                if (slot.patternIndex in chordsByPattern) continue
+                val progression = recipe.pickProgression(random)
+                val melodyKey = progression.keyFor(key)
+                val dressed = Harmony.dress(progression, key, recipe.seventhChance, random)
+                lay(slot.patternIndex, dressed, Harmony.startsOf(dressed.chords, melodyKey, BLOCK).random(random), melodyKey)
+            }
+            // I7 のように次の行き先が決まっている和音で終わる幕は、次の幕がそこから
+            // 始まらないなら、ふつうの和音に戻す。
+            layout.forEachIndexed { block, patternIndex ->
+                val next = layout.getOrNull(block + 1)
+                if (next == patternIndex) return@forEachIndexed
+                val here = chordsByPattern.getValue(patternIndex)
+                val target = next?.let { chordsByPattern.getValue(it).first().root }
+                if (target != (here.last().root + 5).mod(12)) {
+                    chordsByPattern[patternIndex] =
+                        here.dropLast(1) + Harmony.settled(here.last(), keyByPattern.getValue(patternIndex))
                 }
             }
         } else {
             // 曲としてのまとまりを持たせるには短すぎる曲は、進行を 1 本だけ選び、
             // 頭から流れのまま敷く（今までどおりの振る舞い）。
             val progression = recipe.pickProgression(random)
-            val coloured = Harmony.enrichSevenths(
-                progression.chords(key),
-                progression.keyFor(key),
-                recipe.seventhChance,
-                random,
-            )
-            val cycle = Harmony.sprinkleSus4(coloured, random)
+            val dressed = Harmony.dress(progression, key, recipe.seventhChance, random)
             var barCursor = 0
             for (slot in slots) {
-                val offset = barCursor % cycle.size
-                chordsByPattern.getOrPut(slot.patternIndex) {
-                    List(BLOCK) { cycle[(offset + it).mod(cycle.size)] }
-                }
+                lay(slot.patternIndex, dressed, barCursor, progression.keyFor(key))
                 barCursor += slot.blocks * BLOCK
             }
         }
@@ -181,6 +185,7 @@ object SongBuilder {
 
         var previousLead: List<Int>? = null
         firstBlockOf.entries.sortedBy { it.key }.forEach { (patternIndex, blockIndex) ->
+            val changes = changesByPattern.getValue(patternIndex)
             val blockChords = chords.subList(blockIndex * BLOCK, blockIndex * BLOCK + BLOCK)
             val generated = PatternGenerator.generate(style, random, song.pattern(patternIndex).name)
             // ブロックと同じ長さのパターンにして、最後の 1 小節だけ崩す。
@@ -191,14 +196,16 @@ object SongBuilder {
                 .withRhythmOf(generated)
                 .withBarCount(BLOCK)
                 .withRhythmAt(BLOCK - 1, PatternGenerator.fill(generated, random))
+            changes.forEachIndexed { bar, moves -> pattern = pattern.withChangesAt(bar, moves) }
             if (withMelody) {
                 // ブロックのコード 1 つにつき 1 小節ぶんの旋律を作る。
                 val leads = MelodyGenerator.generateBars(
                     chords = blockChords,
-                    key = key,
+                    key = keyByPattern.getValue(patternIndex),
                     random = random,
                     density = recipe.melodyDensity,
                     previous = previousLead,
+                    chordChanges = changes,
                 )
                 pattern = pattern.withLeads(leads)
                 previousLead = leads.lastOrNull()

@@ -55,7 +55,7 @@ object Tutorial {
         steps = listOf(
             place(kick, listOf(0, 4, 8, 12), "まずはドラムです。「キック」の行で光っている 4 つのマスを押してください。「ドン」という低い音が入ります。"),
             Step(
-                "pattern", "「再生」を押してください。入れた音が、くり返し鳴ります。",
+                "pattern", "「▶」を押してください。入れた音が、くり返し鳴ります。",
                 { all("#seq-toggle") }, done = { SequencerScreen.playingPattern },
             ),
             place(snare, listOf(4, 12), "再生したまま、音を足せます。「スネア」の行で光っている 2 つのマスを押してください。「ドン・タン」というリズムになります。"),
@@ -80,7 +80,7 @@ object Tutorial {
             ),
             go("song", "曲構成", "最後に、曲として通して聴きます。画面の上に並ぶタブから「曲構成」を押してください。"),
             Step(
-                "song", "「再生」を押してください。4 小節が通して鳴ります。小節ごとにコードが変わる様子を聴いてみてください。",
+                "song", "「▶」を押してください。4 小節が通して鳴ります。小節ごとにコードが変わる様子を聴いてみてください。",
                 { all("#song-play") }, done = { SequencerScreen.playingSong },
             ),
         ),
@@ -94,11 +94,11 @@ object Tutorial {
         screen = "pattern",
         steps = listOf(
             Step(
-                "pattern", "「再生」を押してください。パターン A の 4 小節が、くり返し鳴ります。",
+                "pattern", "「▶」を押してください。パターン A の 4 小節が、くり返し鳴ります。",
                 { all("#seq-toggle") }, done = { SequencerScreen.playingPattern },
             ),
             Step(
-                "pattern", "4 小節目だけを変えます。「再生」の下に並ぶ 1〜4 のボタンは、小節の番号です。「4」を押すと、4 小節目のマスが表示されます。",
+                "pattern", "4 小節目だけを変えます。「▶」の下に並ぶ 1〜4 のボタンは、小節の番号です。「4」を押すと、4 小節目のマスが表示されます。",
                 ::lastBarTab, done = { SequencerScreen.heldBar == LAST_BAR },
             ),
             place(
@@ -135,7 +135,7 @@ object Tutorial {
                 done = { before -> hits(SongStore.song, clap) >= hits(before, clap) + 2 },
             ),
             Step(
-                "pad", "「停止」を押してください。録音が終わります。録音をやり直したいときは、画面の下の「戻す」を押すと、録音した音がまとめて消えます。",
+                "pad", "「■」を押してください。録音が終わります。録音をやり直したいときは、画面の下の「戻す」を押すと、録音した音がまとめて消えます。",
                 { all("#seq-toggle") }, done = { !SequencerScreen.recording },
             ),
             go("lead", "リード", "サビ用のメロディを作ります。画面の上に並ぶタブから「リード」を押してください。"),
@@ -152,7 +152,7 @@ object Tutorial {
                 { listOfNotNull(endCell()) }, done = { it.patterns != SongStore.song.patterns },
             ),
             Step(
-                "lead", "「再生」を押して、できあがったサビを聴いてみてください。",
+                "lead", "「▶」を押して、できあがったサビを聴いてみてください。",
                 { all("#seq-toggle") }, done = { SequencerScreen.playingPattern },
             ),
         ),
@@ -180,7 +180,7 @@ object Tutorial {
                 done = { (SongStore.song.arrangement.lastOrNull()?.repeat ?: 0) >= 2 * PRACTICE_BARS },
             ),
             Step(
-                "song", "「再生」を押してください。並べたパターンが上から順に鳴ります。鳴っている小節のコード名が光ります。",
+                "song", "「▶」を押してください。並べたパターンが上から順に鳴ります。鳴っている小節のコード名が光ります。",
                 { all("#song-play") }, done = { SequencerScreen.playingSong },
             ),
             dialog(

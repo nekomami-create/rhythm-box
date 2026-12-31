@@ -56,21 +56,18 @@ object MelodyGenerator {
         /** 音の詰め込み具合。ジャンルによって変える。 */
         density: MelodyDensity = MelodyDensity.NORMAL,
         /**
-         * 小節の途中で和音が変わる場合はここに渡す。無ければ小節じゅう
+         * 小節の途中で和音が変わる場合は、変わる順にここへ渡す。無ければ小節じゅう
          * [chord] のまま。呼び出し側（コード/ベースの打ち込み）と食い違うと
          * 拍の頭で「合わせたはずの構成音」が別の和音とぶつかって聞こえる。
          */
-        chordChange: ChordChange? = null,
+        chordChanges: List<ChordChange> = emptyList(),
     ): List<Int> {
-        val positions = pickPositions(density, random)
-        val scale = pitchClasses(key)
-        val chordTones = chord.voicing().map { it.mod(12) }.toSet()
-        val laterChordTones = chordChange?.chord?.voicing()?.map { it.mod(12) }?.toSet()
+        val changeSteps = chordChanges.map { it.atStep }
+        val positions = withLandings(pickPositions(density, random), changeSteps)
 
-        // 拍の頭・終わりに使う構成音。切り替わりのステップ以降は、後から
-        // 鳴っている和音のほうに合わせる（そちらが実際に鳴っているため）。
-        fun chordTonesAt(step: Int): Set<Int> =
-            if (laterChordTones != null && step >= chordChange!!.atStep) laterChordTones else chordTones
+        // 切り替わりのステップ以降は、後から鳴っている和音のほうに合わせる
+        // （そちらが実際に鳴っているため）。
+        fun chordAt(step: Int): Chord = chordChanges.lastOrNull { it.atStep <= step }?.chord ?: chord
 
         val lead = MutableList(STEPS_PER_BAR) { Pattern.REST }
         // 出だしは前の小節の最後の音の近くから。無ければ真ん中あたり。
@@ -78,17 +75,54 @@ object MelodyGenerator {
         var sameCount = 0
 
         positions.forEachIndexed { index, step ->
-            val strongBeat = step % 4 == 0
+            val strongBeat = step % 4 == 0 || step in changeSteps
             val last = index == positions.lastIndex
             // 拍の頭と終わりの音はコードの構成音に置いて、響きを外さないようにする。
-            val pool = if (strongBeat || last) chordTonesAt(step) else scale
+            val sounding = chordAt(step)
+            val pool = if (strongBeat || last) tonesOf(sounding) else passingTones(key, sounding)
             val next = pickPitch(pool, current, sameCount, random)
             sameCount = if (next == current) sameCount + 1 else 0
             current = next
             lead[step] = next
         }
-        holdLongNotes(lead, positions, chordChange?.atStep)
+        holdLongNotes(lead, positions, changeSteps)
         return lead
+    }
+
+    private fun tonesOf(chord: Chord): Set<Int> = chord.voicing().map { it.mod(12) }.toSet()
+
+    /**
+     * 拍の裏で使ってよい音。ふつうは音階の音そのまま。
+     *
+     * 和音が調の外の音を借りているあいだは、借りた音に置き換わったもとの音を外す
+     * （ハ長調の E7 なら、G# が鳴っているので G は使わない）。
+     */
+    private fun passingTones(key: MusicKey, chord: Chord): Set<Int> {
+        val scale = pitchClasses(key)
+        val tones = tonesOf(chord)
+        val own = MusicKey(key.tonic, key.scale.chordSource).scalePitches()
+        val replaced = chord.quality.intervals.mapNotNull { interval ->
+            if ((chord.root + interval).mod(12) in own) return@mapNotNull null
+            when (interval) {
+                3, 6, 10 -> chord.root + interval + 1
+                4, 7, 8, 11 -> chord.root + interval - 1
+                else -> null
+            }?.mod(12)
+        }
+        if (replaced.isEmpty()) return scale
+        return scale - (replaced.toSet() - tones) + tones
+    }
+
+    /**
+     * 和音が変わったあとまで前の音が残るところに、音を足す。
+     * タイの無い音も 1 拍は鳴るので、直前の音が次の和音の上に残ってしまう。
+     */
+    private fun withLandings(positions: List<Int>, changeSteps: List<Int>): List<Int> {
+        val added = changeSteps.filter { change ->
+            val before = positions.lastOrNull { it <= change } ?: return@filter false
+            before != change && change - before < HOLD_MIN_STEPS
+        }
+        return if (added.isEmpty()) positions else (positions + added).distinct().sorted()
     }
 
     /**
@@ -97,18 +131,14 @@ object MelodyGenerator {
      * 伸ばさないと 1 拍で切れてしまい、間の広い旋律がぶつ切りに聞こえる。
      * 1 拍未満の空きはそのまま残して、歯切れの良さを保つ。
      *
-     * [chordChangeStep] より前で鳴り始めた音は、そこをまたいでは伸ばさない。
+     * [changeSteps] より前で鳴り始めた音は、そこをまたいでは伸ばさない。
      * 伸ばしたままだと、選んだときには無かった別の和音の上で鳴り続けて
      * ぶつかって聞こえる。
      */
-    private fun holdLongNotes(lead: MutableList<Int>, positions: List<Int>, chordChangeStep: Int? = null) {
+    private fun holdLongNotes(lead: MutableList<Int>, positions: List<Int>, changeSteps: List<Int>) {
         positions.forEachIndexed { index, step ->
             val until = positions.getOrElse(index + 1) { STEPS_PER_BAR }
-            val limit = if (chordChangeStep != null && step < chordChangeStep) {
-                minOf(until, chordChangeStep)
-            } else {
-                until
-            }
+            val limit = minOf(until, changeSteps.firstOrNull { it > step } ?: until)
             if (limit - step < HOLD_MIN_STEPS) return@forEachIndexed
             for (tie in (step + 1) until limit) lead[tie] = Pattern.TIE
         }
@@ -128,11 +158,11 @@ object MelodyGenerator {
         density: MelodyDensity = MelodyDensity.NORMAL,
         previous: List<Int>? = null,
         /** [chords] と同じ並びの、小節ごとの [ChordChange]（無ければ渡さない）。 */
-        chordChanges: List<ChordChange?>? = null,
+        chordChanges: List<List<ChordChange>>? = null,
     ): List<List<Int>> {
         var last = previous
         return chords.mapIndexed { index, chord ->
-            val bar = generate(chord, key, random, last, density, chordChanges?.getOrNull(index))
+            val bar = generate(chord, key, random, last, density, chordChanges?.getOrNull(index).orEmpty())
             last = bar
             bar
         }

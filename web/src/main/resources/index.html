@@ -49,7 +49,7 @@
         <p id="home-made-name" class="home-made-name" role="status"></p>
         <p id="home-made-about" class="home-made-about"></p>
         <div class="home-buttons">
-          <button id="home-play" class="primary" type="button">再生</button>
+          <button id="home-play" class="primary play" type="button" title="再生">再生</button>
           <button id="home-again" class="secondary" type="button">別の曲にする</button>
           <button id="home-edit" class="secondary" type="button">曲を編集する</button>
         </div>
@@ -70,7 +70,7 @@
   <section id="screen-song" class="screen">
     <h2 class="unseen">曲構成</h2>
     <div class="song-transport">
-      <button id="song-play" class="primary" type="button">再生</button>
+      <button id="song-play" class="primary play" type="button" title="再生">再生</button>
       <div>
         <p id="song-length" class="song-length"></p>
         <p id="song-place" class="song-place"></p>
@@ -112,19 +112,23 @@
 
   <section id="screen-appreciate" class="screen">
     <h2>鑑賞モード</h2>
-    <p class="hint">ジャンルを押すと曲が流れ始め、「停止」を押すまで新しい曲が続きます。流れている途中で、別のジャンルに変えることもできます。</p>
+    <p class="hint">ジャンルを押すと曲が流れ始め、「■」を押すまで新しい曲が続きます。流れている途中で、別のジャンルに変えることもできます。「おまかせ」では、約 90 秒ごとにジャンルが変わります。</p>
     <div id="appr-genres" class="appr-genres" role="group" aria-label="ジャンル"></div>
     <div class="appr-controls">
-      <button id="appr-generate" class="primary" type="button">開始</button>
+      <button id="appr-generate" class="primary play" type="button" title="再生">再生</button>
       <p id="appr-status" class="status" role="status"></p>
     </div>
     <div class="appr-picture">
       <canvas id="appr-sky" aria-hidden="true"></canvas>
-      <canvas id="appr-canvas" role="img" aria-label="鳴っている音に合わせて動く夜の景色"></canvas>
+      <canvas id="appr-canvas" role="img" aria-label="鳴っている音に合わせて動く景色"></canvas>
       <div class="appr-info">
         <div id="appr-chord" class="appr-chord"></div>
         <div id="appr-section" class="appr-section"></div>
         <div id="appr-scene" class="appr-scene"></div>
+      </div>
+      <div class="appr-progressions">
+        <div id="appr-now" class="appr-progression"><b></b><div class="appr-bars"></div></div>
+        <div id="appr-next" class="appr-progression next"><small>次の進行</small><b></b><div class="appr-bars"></div></div>
       </div>
     </div>
   </section>
@@ -133,7 +137,7 @@
     <h2 id="seq-heading" class="unseen">パターン</h2>
     <div id="seq-patterns" class="seq-patterns"></div>
     <div class="button-row">
-      <button id="seq-toggle" class="primary" type="button">再生</button>
+      <button id="seq-toggle" class="primary play" type="button" title="再生">再生</button>
       <button id="seq-randomize" class="secondary for-rhythm" type="button">ランダム</button>
       <button id="lead-randomize" class="secondary for-lead" type="button">ランダム</button>
       <button id="pad-record" class="secondary for-pad" type="button">録音</button>

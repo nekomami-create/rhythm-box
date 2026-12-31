@@ -20,8 +20,13 @@ data class ProgressionTemplate(
      * 短三和音の iv。型ごとに持たせないと、静かに違う響きになってしまう。
      */
     val scale: Scale? = null,
+    /** 小節の途中で変わる和音。1 拍ごとに変わる進行もここで表す。 */
+    val passing: List<Passing> = emptyList(),
 ) {
-    /** [key] での実際の和音。この型が音階を決めているなら、そちらで解決する。 */
+    /** [bar] 小節目（0 始まり）の [step] から、[degree] 度の和音に変わる。 */
+    data class Passing(val bar: Int, val step: Int, val degree: Int)
+
+    /** [key] での実際の和音。1 小節に 1 つ（小節の頭のぶん）。 */
     fun chords(key: MusicKey): List<Chord> {
         val diatonic = keyFor(key).diatonicChords()
         return degrees.mapIndexed { index, degree ->
@@ -31,8 +36,25 @@ data class ProgressionTemplate(
         }
     }
 
-    /** この型を当てるときの調。主音は曲のまま、音階だけ型に合わせる。 */
-    fun keyFor(key: MusicKey): MusicKey = if (scale == null) key else MusicKey(key.tonic, scale)
+    /** [key] での、小節の途中で変わる和音。[degrees] と同じ数だけ、小節ごとに並ぶ。 */
+    fun changes(key: MusicKey): List<List<MelodyGenerator.ChordChange>> {
+        val diatonic = keyFor(key).diatonicChords()
+        return degrees.indices.map { bar ->
+            passing.filter { it.bar == bar }.sortedBy { it.step }
+                .map { MelodyGenerator.ChordChange(diatonic[it.degree], it.step) }
+        }
+    }
+
+    /**
+     * この型を当てるときの調。使う音は曲の調と同じまま、中心の音だけを型に合わせる。
+     *
+     * 主音を残して音階を入れ替えると、ハ長調の曲にハ短調の和音が混ざる。
+     * 同じ曲の中で型を替えるたびに調が飛んで聞こえるので、ハ長調の曲に短調の型を
+     * 当てるときはイ短調で解決する。
+     */
+    fun keyFor(key: MusicKey): MusicKey =
+        if (scale == null || scale == key.scale) key
+        else MusicKey((key.tonic + key.scale.relativeMajorOffset - scale.relativeMajorOffset).mod(12), scale)
 
     /** [bars] 小節ぶんに敷き詰める（足りなければ繰り返し、多ければ切る）。 */
     fun fill(key: MusicKey, bars: Int): List<Chord> {
@@ -43,27 +65,27 @@ data class ProgressionTemplate(
 
     companion object {
         /** I - V - vi - IV。ロックやポップスの定番。 */
-        val POP_PUNK = ProgressionTemplate("I-V-vi-IV", listOf(0, 4, 5, 3))
+        val POP_PUNK = ProgressionTemplate("I-V-vi-IV", listOf(0, 4, 5, 3), scale = Scale.MAJOR)
 
         /** 王道進行 IV - V - iii - vi。J-POP でいちばんよく聞く形。 */
-        val ROYAL_ROAD = ProgressionTemplate("王道進行", listOf(3, 4, 2, 5))
+        val ROYAL_ROAD = ProgressionTemplate("王道進行", listOf(3, 4, 2, 5), scale = Scale.MAJOR)
 
         /** 小室進行 vi - IV - V - I。 */
-        val KOMURO = ProgressionTemplate("小室進行", listOf(5, 3, 4, 0))
+        val KOMURO = ProgressionTemplate("小室進行", listOf(5, 3, 4, 0), scale = Scale.MAJOR)
 
         /** カノン進行。8 小節で 1 周する。 */
-        val CANON = ProgressionTemplate("カノン進行", listOf(0, 4, 5, 2, 3, 0, 3, 4))
+        val CANON = ProgressionTemplate("カノン進行", listOf(0, 4, 5, 2, 3, 0, 3, 4), scale = Scale.MAJOR)
 
         /** 50 年代進行 I - vi - IV - V。バラードに合う。 */
-        val FIFTIES = ProgressionTemplate("I-vi-IV-V", listOf(0, 5, 3, 4))
+        val FIFTIES = ProgressionTemplate("I-vi-IV-V", listOf(0, 5, 3, 4), scale = Scale.MAJOR)
 
         /**
          * 丸サ進行 IVM7 - III7 - vi7 - vi7。シティポップの手触り。
          * III7 は vi へ向かうセカンダリードミナント（V/vi）で、
          * ここが調の外へ一瞬だけ出る。この型の色はほぼこれで決まる。
          *
-         * 長調の型なので音階を持たせてある。持たせないと、短調の曲に
-         * 当てたときに DM7 - C7 - Fm7 のような別物になる（種類だけ
+         * 長調の型なので音階を持たせてある（ほかの長調の型も同じ）。持たせないと、
+         * 短調の曲に当てたときに DM7 - C7 - Fm7 のような別物になる（種類だけ
          * 強制して、土台の音階は曲のまま解決してしまうため）。
          */
         val CITY = ProgressionTemplate(
@@ -79,7 +101,7 @@ data class ProgressionTemplate(
         )
 
         /** vi - IV - I - V。ダンス系でよく回す形。 */
-        val DANCE_LOOP = ProgressionTemplate("vi-IV-I-V", listOf(5, 3, 0, 4))
+        val DANCE_LOOP = ProgressionTemplate("vi-IV-I-V", listOf(5, 3, 0, 4), scale = Scale.MAJOR)
 
         // ゲーム音楽の進行。♭III / ♭VI / ♭VII はナチュラルマイナーの中の和音なので、
         // 調外のものを持ち込む必要はない。音階を切り替えるだけで出てくる。
@@ -261,13 +283,58 @@ data class ProgressionTemplate(
         )
 
         /** vi - iii - IV - I。暗く始まって、開けて終わる。 */
-        val RISING = ProgressionTemplate("vi-iii-IV-I", listOf(5, 2, 3, 0))
+        val RISING = ProgressionTemplate("vi-iii-IV-I", listOf(5, 2, 3, 0), scale = Scale.MAJOR)
 
         /** I - vi - ii - V。循環進行の VI7 を短三和音のままにした、柔らかいほう。 */
         val SOFT_TURNAROUND = ProgressionTemplate("I-vi-ii-V", listOf(0, 5, 1, 4), scale = Scale.MAJOR)
 
         /** vi - ii - iii - vi。主和音に一度も着地しない。速い曲で押し続けるとき。 */
         val RESTLESS = ProgressionTemplate("vi-ii-iii-vi", listOf(5, 1, 2, 5), scale = Scale.MAJOR)
+
+        // ここから下は、小節の途中でも和音が変わる形。
+
+        /** vi V - IV - V - I。TM NETWORK「Get Wild」のサビの形。 */
+        val GET_WILD = ProgressionTemplate(
+            "Get Wild進行",
+            listOf(5, 3, 4, 0),
+            scale = Scale.MAJOR,
+            passing = listOf(Passing(0, 8, 4)),
+        )
+
+        /**
+         * i ♭VII - ♭VI v - iv v ♭VI ♭VII - i。「雪幻 -winter dust-」の前奏の形。
+         * 2 拍ずつ下りてきて、3 小節目だけ 1 拍ずつ上がって帰る。
+         */
+        val YUKI_INTRO = ProgressionTemplate(
+            "雪幻進行（前奏）",
+            listOf(0, 5, 3, 0),
+            scale = Scale.NATURAL_MINOR,
+            passing = listOf(Passing(0, 8, 6), Passing(1, 8, 4), Passing(2, 4, 4), Passing(2, 8, 5), Passing(2, 12, 6)),
+        )
+
+        /** IV V - vi - IV V - I。同じ曲のサビの形。同じ上がり方で、暗いほうと明るいほうへ着く。 */
+        val YUKI_CHORUS = ProgressionTemplate(
+            "雪幻進行（サビ）",
+            listOf(3, 5, 3, 0),
+            scale = Scale.MAJOR,
+            passing = listOf(Passing(0, 8, 4), Passing(2, 8, 4)),
+        )
+
+        /** vi - IV - I - ii iii IV V。最後の小節だけ、1 拍ずつ駆け上がって頭へ戻る。 */
+        val CLIMB = ProgressionTemplate(
+            "駆け上がり進行",
+            listOf(5, 3, 0, 1),
+            scale = Scale.MAJOR,
+            passing = listOf(Passing(3, 4, 2), Passing(3, 8, 3), Passing(3, 12, 4)),
+        )
+
+        /** I - V - vi - IV iii ii V。最後の小節だけ、1 拍ずつ下りてから V で折り返す。 */
+        val DESCENT = ProgressionTemplate(
+            "駆け下り進行",
+            listOf(0, 4, 5, 3),
+            scale = Scale.MAJOR,
+            passing = listOf(Passing(3, 4, 2), Passing(3, 8, 1), Passing(3, 12, 4)),
+        )
     }
 }
 
@@ -424,6 +491,8 @@ enum class Genre(
             ProgressionTemplate.RISING,
             // II7 から V へ落ちる形は、ロックでは 7th を重ねなくても効く。
             ProgressionTemplate.DOUBLE_DOMINANT,
+            ProgressionTemplate.GET_WILD,
+            ProgressionTemplate.CLIMB,
         ),
         MelodyDensity.NORMAL,
         bassStyle = BassStyle.FIFTH,
@@ -441,6 +510,7 @@ enum class Genre(
             ProgressionTemplate.GAME_FIELD,
             ProgressionTemplate.GAME_BOSS,
             ProgressionTemplate.MINOR_TWO_FIVE,
+            ProgressionTemplate.YUKI_INTRO,
         ),
         MelodyDensity.NORMAL,
         // 7th は足さない。角が取れて、歪んだギターで押す感じが消える。
@@ -461,6 +531,11 @@ enum class Genre(
             ProgressionTemplate.CITY_LOOP,
             ProgressionTemplate.MINOR_SUBDOMINANT,
             ProgressionTemplate.RISING,
+            ProgressionTemplate.GET_WILD,
+            ProgressionTemplate.YUKI_INTRO,
+            ProgressionTemplate.YUKI_CHORUS,
+            ProgressionTemplate.CLIMB,
+            ProgressionTemplate.DESCENT,
         ),
         MelodyDensity.NORMAL,
         seventhChance = 0.25,
@@ -478,6 +553,7 @@ enum class Genre(
             ProgressionTemplate.SOFT_TURNAROUND,
             // 短調のツーファイブ。ゆっくりだと導音の効き目がよく見える。
             ProgressionTemplate.MINOR_TWO_FIVE,
+            ProgressionTemplate.DESCENT,
         ),
         MelodyDensity.SPARSE,
         seventhChance = 0.45,
@@ -509,6 +585,7 @@ enum class Genre(
             ProgressionTemplate.KOMURO,
             ProgressionTemplate.FIFTIES,
             ProgressionTemplate.CITY_LOOP,
+            ProgressionTemplate.GET_WILD,
         ),
         MelodyDensity.NORMAL,
         seventhChance = 0.15,
@@ -526,6 +603,10 @@ enum class Genre(
             ProgressionTemplate.KOMURO,
             // サビで持ち上げる形。長調の型に混ぜると、明暗の落差が付く。
             ProgressionTemplate.GAME_BOSS,
+            ProgressionTemplate.GET_WILD,
+            ProgressionTemplate.YUKI_INTRO,
+            ProgressionTemplate.YUKI_CHORUS,
+            ProgressionTemplate.CLIMB,
         ),
         MelodyDensity.BUSY,
         // 少しだけ色を付ける。素の三和音だと、速さのわりに平たく聞こえる。
@@ -558,6 +639,9 @@ enum class Genre(
             ProgressionTemplate.KOMURO,
             ProgressionTemplate.ROYAL_ROAD_DOMINANT,
             ProgressionTemplate.RESTLESS,
+            ProgressionTemplate.YUKI_INTRO,
+            ProgressionTemplate.CLIMB,
+            ProgressionTemplate.DESCENT,
         ),
         MelodyDensity.BUSY,
         // 素の三和音だと速さに音の情報量が追いつかない。色を付けて密度を出す。

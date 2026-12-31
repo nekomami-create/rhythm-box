@@ -991,6 +991,7 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
             // ひとつ前の小節の終わりから書き始めるので、繋ぎ目で音が飛ばない。
             previous = if (bar > 0) pattern.leadBars.getOrNull(bar - 1) else null,
             density = MelodyDensity.NORMAL,
+            chordChanges = chordChangesIn(song, index, bar),
         )
         return pattern.withLeads(
             pattern.leadBars.mapIndexed { line, notes -> if (line == bar) generated else notes },
@@ -1006,8 +1007,15 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
             random = Random,
             density = MelodyDensity.NORMAL,
             previous = if (index > 0) song.pattern(index - 1).leadBars.lastOrNull() else null,
+            chordChanges = List(bars) { chordChangesIn(song, index, it) },
         )
         return song.pattern(index).withLeads(leads)
+    }
+
+    /** パターン [index] の [bar] 小節目で、途中に置いたコード。旋律を合わせるために渡す。 */
+    private fun chordChangesIn(song: Song, index: Int, bar: Int): List<MelodyGenerator.ChordChange> {
+        val plan = PlaybackPlan.single(song, index)
+        return if (plan.isEmpty) emptyList() else plan.changesIn(bar % plan.barCount)
     }
 
     /**
@@ -1124,14 +1132,9 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
         val state = _uiState.value
         val index = state.selectedPattern
         val from = state.selectedBar
-        val bars = state.pattern.barCount
         snapshotForUndo()
         repository.updateCurrentSong { song ->
-            var pattern = song.pattern(index)
-            ChordProgressions.overBars(seed.chords, from, bars).forEach { at ->
-                pattern = pattern.withoutChordsAt(at.bar).withChordAt(at.bar, 0, at.chord)
-            }
-            song.withPattern(index, pattern)
+            song.withPattern(index, ChordProgressions.place(song.pattern(index), seed, from))
         }
     }
 

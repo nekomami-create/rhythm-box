@@ -43,6 +43,20 @@ enum class Scale(val label: String, val intervals: List<Int>) {
         else -> MAJOR
     }
 
+    /**
+     * 同じ音を使う長調の主音が、この音階の主音から見て何半音上か。
+     * イ短調とハ長調のように、主音は違っても使う音が同じ調どうしを結び付ける。
+     */
+    val relativeMajorOffset: Int get() = when (this) {
+        MAJOR, MAJOR_PENTATONIC -> 0
+        MIXOLYDIAN -> 5
+        LYDIAN -> 7
+        PHRYGIAN -> 8
+        DORIAN -> 10
+        LOCRIAN -> 1
+        NATURAL_MINOR, HARMONIC_MINOR, MELODIC_MINOR, MINOR_PENTATONIC, BLUES -> 3
+    }
+
     /** その音階の音（C=0 起点の半音番号）。 */
     fun pitches(tonic: Int): Set<Int> = intervals.map { (tonic + it).mod(12) }.toSet()
 }
