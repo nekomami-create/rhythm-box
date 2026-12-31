@@ -216,6 +216,10 @@ main {
   gap: 6px;
 }
 
+.guide .hidden {
+  display: none;
+}
+
 .guide-ring {
   position: fixed;
   z-index: 6;
@@ -236,6 +240,52 @@ main {
   .guide-ring {
     animation: none;
   }
+}
+
+.guide-parts {
+  display: grid;
+  gap: 10px;
+}
+
+.guide-parts button {
+  padding: 13px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.guide-parts button:hover {
+  border-color: var(--accent);
+}
+
+.guide-parts b {
+  font-size: 15px;
+}
+
+.guide-parts i {
+  float: right;
+  color: var(--accent);
+  font-size: 12px;
+  font-style: normal;
+}
+
+.guide-parts small {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+ul.hint {
+  padding-left: 20px;
+}
+
+ul.hint li {
+  margin-bottom: 6px;
 }
 
 .home-guide {
@@ -1933,5 +1983,10 @@ input[type="text"] {
 @media (max-width: 350px) {
   h1 {
     font-size: 15px;
+  }
+
+  .tools button {
+    font-size: 10px;
+    letter-spacing: -0.04em;
   }
 }

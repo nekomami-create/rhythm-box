@@ -109,17 +109,17 @@ internal class PadPanel(private val host: Host) {
         byId<HTMLElement>("pad-sevenths").classList.toggle("hidden", !alone)
         byId<HTMLElement>("pad-reset").classList.toggle("hidden", alone)
         byId<HTMLButtonElement>("pad-reset").disabled = song.chordPads.isEmpty()
-        byId<HTMLElement>("pad-clear").textContent = if (chordMode) "コードを消す" else "打ち込みを消す"
+        byId<HTMLElement>("pad-clear").textContent = if (chordMode) "コードをすべて消す" else "メロディ以外の音をすべて消す"
         keyPicker.draw(song)
 
         val message = byId<HTMLElement>("pad-message")
         message.classList.toggle("recording", recording)
         message.textContent = when {
-            recording && chordMode -> "弾いたコードが、いま鳴っている所に入ります。"
-            recording -> "叩いた音が、いちばん近いマスに入ります。"
-            chordMode && alone -> "このキーの、基本のコードです。"
-            chordMode -> "長押し（右クリック）でコードを選び直せます。"
-            else -> "叩くと鳴ります。「録音」で打ち込みに入ります。"
+            recording && chordMode -> "録音中です。弾いたコードがパターンに入ります。"
+            recording -> "録音中です。叩いた音がパターンに入ります。"
+            chordMode && alone -> "曲のキーの、基本のコード 7 つです。"
+            chordMode -> "パッドを長押しすると、別のコードに替えられます。"
+            else -> "「録音」を押して叩くと、パターンに音が入ります。"
         }
 
         val grid = byId<HTMLElement>("pad-grid")

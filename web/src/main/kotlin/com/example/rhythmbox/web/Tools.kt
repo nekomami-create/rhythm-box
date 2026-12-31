@@ -29,7 +29,7 @@ object Tools {
         val buttons = bar.children
         for (i in 0 until buttons.length) {
             val button = buttons.item(i) as HTMLElement
-            val always = button.id in listOf("seq-mixer", "tool-sound", "tool-tempo")
+            val always = button.id in listOf("seq-mixer", "tool-sound", "tool-tempo", "tool-guide")
             // 戻すと編集の画面へ移るので、入口では出さない。
             button.classList.toggle("hidden", !always && listening || button.id == "seq-undo" && currentScreen == "home")
         }

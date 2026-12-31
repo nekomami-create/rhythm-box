@@ -125,7 +125,7 @@ object AppreciationScreen {
                     startPicture(live)
                 }
             } catch (e: Throwable) {
-                status.textContent = "失敗しました: ${e.message}"
+                status.textContent = "曲を始められませんでした: ${e.message}"
                 engine = null
                 button.disabled = false
             }
@@ -185,8 +185,8 @@ object AppreciationScreen {
         rafHandle = window.requestAnimationFrame(::frame)
     }
 
-    private const val PLAYING = "再生中。止めるまで続きます。"
-    private const val CHANGING = "次の曲調を用意しています…"
+    private const val PLAYING = "再生中です。「停止」を押すまで、新しい曲が続きます。"
+    private const val CHANGING = "選んだジャンルの曲を用意しています…"
 
     private var shown: List<String>? = null
 

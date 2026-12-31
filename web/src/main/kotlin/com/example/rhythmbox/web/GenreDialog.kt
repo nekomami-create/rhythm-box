@@ -74,8 +74,8 @@ object GenreDialog {
         byId<HTMLElement>("genre-about").textContent = when {
             genre == null -> ""
             // 場面ごとに速さが違うので、場面のほうを説明する。
-            scene != null -> "${genre.description} ・ ${scene.label}: ${scene.description}"
-            else -> "${genre.description} ・ ${genre.bpmRange.first}〜${genre.bpmRange.last} BPM"
+            scene != null -> "${Words.about(genre)} ・ ${scene.label}: ${Words.about(scene)}"
+            else -> "${Words.about(genre)} ・ ${genre.bpmRange.first}〜${genre.bpmRange.last} BPM"
         }
     }
 

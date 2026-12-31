@@ -145,11 +145,11 @@ object ChordPicker {
             button.setAttribute("aria-pressed", (overBars == value).toString())
         }
         byId<HTMLElement>("progression-hint").textContent = when {
-            !overBars -> "この小節に、1 拍に 1 つずつ置きます。鳴るのは「コード」の行にマスを入れた所です。"
+            !overBars -> "開いている小節の中に、1 拍に 1 つずつコードを置きます。コードは、「コード」の行にマスを入れた位置で鳴ります。"
             barsLeft < ChordProgressions.BARS ->
-                "この小節から、1 小節に 1 つずつ置きます。残りが $barsLeft 小節なので、（ ）のコードは入りません。" +
-                    "「＋」で小節を増やすと入ります。"
-            else -> "この小節から、1 小節に 1 つずつ置きます。"
+                "開いている小節から、1 小節に 1 つずつコードを置きます。パターンの残りが $barsLeft 小節なので、（ ）の付いたコードは入りません。" +
+                    "全部入れるには、先に「＋」で小節を増やしてください。"
+            else -> "開いている小節から、1 小節に 1 つずつコードを置きます。"
         }
         val list = byId<HTMLElement>("progression-list")
         list.innerHTML = ""

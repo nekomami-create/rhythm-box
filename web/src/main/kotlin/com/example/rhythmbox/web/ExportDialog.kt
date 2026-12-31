@@ -90,11 +90,11 @@ object ExportDialog {
     private fun choose(midi: Boolean) {
         this.midi = midi
         byId<HTMLElement>("export-note").textContent = if (midi) {
-            "標準 MIDI ファイル (.mid) で保存します。DAW に読み込んで続きを作れます。ドラムはチャンネル 10、" +
-                "コード / ベース / リードはそれぞれ別のトラックに入ります。強弱とハネもそのまま入ります。" +
-                "音そのものではないので、ミュートや音量は反映されません。"
+            "音符のデータ（.mid）を保存します。作曲ソフト（DAW）で開くと、続きを作れます。" +
+                "ドラム（チャンネル 10）・コード・ベース・リードは、別々のトラックに分かれます。" +
+                "音の強さとハネは入りますが、音量・ミュート・音色は入りません。"
         } else {
-            "MP3 で保存します。ミュートしたトラックは入りません。"
+            "そのまま聴ける音声ファイル（.mp3）を保存します。ミュートした楽器の音は入りません。"
         }
         redraw()
     }
@@ -115,7 +115,7 @@ object ExportDialog {
             val button = buttons.item(index) as HTMLButtonElement
             val empty = option == ExportScope.SONG && song.arrangement.isEmpty()
             val detail = when {
-                empty -> "曲構成がまだ空です"
+                empty -> "曲構成にパターンがありません"
                 option == ExportScope.CHAIN -> SongEditor.chainLabel(song, SongEditor.usedPatterns(song, pattern))
                 option == ExportScope.PATTERN -> "パターン ${song.pattern(pattern).name}"
                 else -> "${song.totalBars()} 小節"

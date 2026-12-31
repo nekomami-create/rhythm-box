@@ -128,7 +128,7 @@ object HomeScreen {
             byId<HTMLElement>("home-play").textContent = if (SequencerScreen.playingSong) "停止" else "再生"
         }
         val blank = SongStore.untouched
-        byId<HTMLElement>("home-continue").textContent = if (blank) "打ち込みを始める" else "「${song.name}」の続き"
+        byId<HTMLElement>("home-continue").textContent = if (blank) "音を並べ始める" else "「${song.name}」の続きを作る"
         byId<HTMLElement>("home-new").classList.toggle("hidden", blank)
     }
 }

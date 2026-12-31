@@ -46,7 +46,7 @@ object SongScreen {
         byId<HTMLButtonElement>("song-play").onclick = { SequencerScreen.toggle(PlayMode.SONG) }
         byId<HTMLButtonElement>("song-add").onclick = {
             PatternPicker.open("追加するパターン", PICK_HINT, SongStore.song.patterns) { picked ->
-                SequencerScreen.changeSong { SongEditor.withBlockAdded(it, picked) }
+                SequencerScreen.changeSong { added(it, picked) }
             }
         }
         initChords()
@@ -136,14 +136,14 @@ object SongScreen {
             return made
         }
         fun change(edit: (Song) -> Song) = SequencerScreen.changeSong(edit)
-        fun repeat(count: Int) = change { SongEditor.withBlockRepeat(it, index, count) }
+        fun repeat(count: Int) = change { withRealChords(SongEditor.withBlockRepeat(it, index, count), index) }
 
         head.appendChild(element("span", "song-block-order", "$order"))
         val name = look.pattern
         head.appendChild(
             button("pattern", name, "パターン $name", enabled = true) {
                 PatternPicker.open("$order 番目のパターン", PICK_HINT, SongStore.song.patterns) { picked ->
-                    change { SongEditor.withBlockPattern(it, index, picked) }
+                    change { withRealChords(SongEditor.withBlockPattern(it, index, picked), index) }
                 }
             }.also { it.className = "song-block-pattern" },
         )
@@ -168,9 +168,26 @@ object SongScreen {
             }.also { row.appendChild(it) }
         }
         if (look.overridden) {
-            view.appendChild(element("small", "", "パターン $name には「コード名」の段で置いたコードがあり、そちらが優先されます。"))
+            view.appendChild(element("small", "", "パターン $name は、「パターン」画面の「コード名」の段に置いたコードで鳴ります。すぐ上に並ぶコードは、段が空いている位置だけで使います。"))
         }
         return Block(look, view, chords)
+    }
+
+    /** [picked] 番目のパターンを、曲の最後に足す。 */
+    fun added(song: Song, picked: Int): Song =
+        SongEditor.withBlockAdded(song, picked).let { withRealChords(it, it.arrangement.lastIndex) }
+
+    /**
+     * [index] 番目のブロックに並べるコードを、実際に鳴るものに合わせる。パターンの「コード名」の段で小節の頭に
+     * 置いたコードは、曲構成のコードより優先して鳴る。違うものが並んでいると紛らわしい。聞こえる音は変わらない。
+     */
+    private fun withRealChords(song: Song, index: Int): Song {
+        val step = song.arrangement[index]
+        val pattern = song.pattern(step.patternIndex)
+        return (0 until step.repeat).fold(song) { made, bar ->
+            val placed = pattern.gridAt(bar).chords.firstOrNull { it.step == 0 } ?: return@fold made
+            SongEditor.withBlockChord(made, index, bar, placed.chord)
+        }
     }
 
     private fun pickChord(index: Int, bar: Int) {
@@ -180,7 +197,7 @@ object SongScreen {
         val (before, after) = SongEditor.chordsAround(song, index, bar)
         ChordPicker.open(
             title = "${index + 1}-${bar + 1} 小節目",
-            suggestionTitle = (before?.let { "${it.name} のつぎに合うコード" } ?: "このキーでよく使うコード") + "（${key.name}）",
+            suggestionTitle = before?.let { "${it.name} の次に合うコード（${key.name}）" } ?: "${key.name} でよく使うコード",
             current = step.chordAt(bar, song.patternChord(step.patternIndex)),
             suggestions = ChordSuggester.suggest(before, key, after),
             onPreview = SequencerScreen::previewChord,
@@ -209,5 +226,5 @@ object SongScreen {
         }
     }
 
-    private const val PICK_HINT = "枠の付いたパターンには中身があります。"
+    private const val PICK_HINT = "枠が付いているパターンには、音が入っています。"
 }

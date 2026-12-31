@@ -80,7 +80,7 @@ object SongsDialog {
             for (label in all("save-status")) {
                 label.textContent = if (failed) "保存できません" else "保存済み"
                 label.classList.toggle("error", failed)
-                label.title = if (failed) "ブラウザの保存容量がいっぱいか、保存が禁止されています。" else ""
+                label.title = if (failed) "ブラウザの保存容量がいっぱいか、ブラウザの設定で保存が止められています。" else ""
             }
         }
         if (SongStore.unreadable > 0) {
@@ -104,11 +104,11 @@ object SongsDialog {
     private fun importSong(text: String) {
         val library = SongStore.read(text)
         if (library == null) {
-            message("Rhythm-boX の曲ファイルではないようです。", error = true)
+            message("読み込めませんでした。Rhythm-boX で書き出した曲のファイルを選んでください。", error = true)
             return
         }
         if (library.songs.size > 1) {
-            message("${library.songs.size} 曲入りのバックアップです。「バックアップを戻す」で読んでください。", error = true)
+            message("${library.songs.size} 曲入りのバックアップです。「バックアップから戻す」を使ってください。", error = true)
             return
         }
         SongStore.add(library.songs.first())
@@ -119,14 +119,14 @@ object SongsDialog {
     private fun restore(text: String) {
         val library = SongStore.read(text)
         if (library == null) {
-            message("Rhythm-boX のファイルではないようです。", error = true)
+            message("読み込めませんでした。Rhythm-boX のバックアップのファイルを選んでください。", error = true)
             return
         }
         val here = SongStore.library.songs.map { it.id }.toSet()
         val replaced = library.songs.count { it.id in here }
-        if (replaced > 0 && !window.confirm("今ある $replaced 曲が、バックアップの内容に置き換わります。戻しますか？")) return
+        if (replaced > 0 && !window.confirm("保存してある曲のうち $replaced 曲が、バックアップの内容に置き換わります。バックアップから戻しますか？")) return
         SongStore.restore(library)
-        message("${library.songs.size} 曲を戻しました。")
+        message("${library.songs.size} 曲をバックアップから戻しました。")
         render()
     }
 
@@ -164,7 +164,7 @@ object SongsDialog {
             delete.setAttribute("aria-label", "${song.name} を削除")
             delete.disabled = songs.size <= 1
             delete.addEventListener("click", {
-                if (window.confirm("「${song.name}」を削除します。元には戻せません。")) {
+                if (window.confirm("「${song.name}」を削除しますか？ 削除した曲は、元に戻せません。")) {
                     SongStore.delete(song.id)
                     message("「${song.name}」を削除しました。")
                     render()

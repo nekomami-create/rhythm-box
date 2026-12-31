@@ -19,7 +19,7 @@ import org.w3c.dom.events.Event
  *
  * 本家ではミキサーの中にあるもの。音量のつまみに埋もれて見つけにくいので、別の道具に分けた。
  * 鑑賞モードで開いたときは、流れている音の音色を変える（[AppreciationScreen.sound]）。そこでは
- * 「曲調にまかせる」も選べる。
+ * 「ジャンルに合わせる」も選べる。
  */
 object SoundDialog {
     private val listening: Boolean get() = currentScreen == "appreciate"
@@ -39,8 +39,8 @@ object SoundDialog {
             dialog.classList.toggle("listening", listening)
             byId<HTMLElement>("sound-title").textContent = if (listening) "音色（鑑賞モード）" else "音色"
             byId<HTMLElement>("sound-about").textContent =
-                if (listening) "流れている音だけに効きます。曲は変わりません。選んだ音は、曲調を変えてもそのままです。"
-                else "どんな音で鳴らすかを選びます。再生しながら変えられます。全パターンに効きます。"
+                if (listening) "鑑賞モードで流れる曲の音色を変えます。自分で作った曲の音色は変わりません。選んだ音色は、別のジャンルに変えても続きます。"
+                else "開いている曲の音色を選びます。すべてのパターンの音色が変わります。再生しながらでも選べます。"
             refresh()
             dialog.asDynamic().showModal()
         }
@@ -61,7 +61,7 @@ object SoundDialog {
             "mix-lead-voice", ToneSynth.LeadVoice.entries, { it.label },
             { it.leadVoice }, { song, it -> song.copy(leadVoice = it) }, { it.leadVoice },
         ) { sound, it -> sound.copy(leadVoice = it) }
-        fields.choice("mix-chord-style", ChordStyle.entries, { it.chordStyle }, { it.label }) { change(song.copy(chordStyle = it)) }
+        fields.choice("mix-chord-style", ChordStyle.entries, { it.chordStyle }, Words::of) { change(song.copy(chordStyle = it)) }
         fields.choice("mix-voicing", ChordVoicing.entries, { it.chordVoicing }, { it.label }) { change(song.copy(chordVoicing = it)) }
         fields.choice("mix-arp-speed", ArpeggioSpeed.entries, { it.arpeggioSpeed }, { it.label }) { change(song.copy(arpeggioSpeed = it)) }
         fields.slider("mix-vibrato", { it.leadVibrato }, ::vibratoLabel, onChange = { change(song.copy(leadVibrato = it)) })
@@ -81,7 +81,7 @@ object SoundDialog {
 
     /**
      * 曲でも鑑賞モードでも選べる欄。曲では [inSong] を読んで [toSong] で書き、
-     * 鑑賞モードでは [heard] を読んで [toHeard] で書く（null は「曲調にまかせる」）。
+     * 鑑賞モードでは [heard] を読んで [toHeard] で書く（null は「ジャンルに合わせる」）。
      */
     private fun <T : Enum<T>> voice(
         id: String,
@@ -96,7 +96,7 @@ object SoundDialog {
         val named = entries.map { it.name to label(it) }
         var shownFor: Boolean? = null
         voices += {
-            if (shownFor != listening) select.setOptions(if (listening) listOf("" to "曲調にまかせる") + named else named)
+            if (shownFor != listening) select.setOptions(if (listening) listOf("" to "ジャンルに合わせる") + named else named)
             shownFor = listening
             select.value = (if (listening) heard(AppreciationScreen.sound) else inSong(SongStore.song))?.name ?: ""
         }

@@ -38,32 +38,32 @@
     </div>
     <div class="home-card">
       <h3>聴く</h3>
-      <p>押すだけで、終わりのない曲が流れ続けます。</p>
+      <p>ボタンを 1 つ押すだけで、止めるまで新しい曲が流れ続けます。</p>
       <button id="home-listen" class="primary" type="button">聴きはじめる</button>
     </div>
     <div class="home-card">
       <h3>おまかせで曲を作る</h3>
-      <p>ジャンルを押すと、1 曲できてすぐ鳴ります。</p>
+      <p>ジャンルを押すと、新しい曲が 1 曲できて、すぐに鳴ります。</p>
       <div id="home-genres" class="home-genres"></div>
       <div id="home-made" class="home-made hidden">
         <p id="home-made-name" class="home-made-name" role="status"></p>
         <p id="home-made-about" class="home-made-about"></p>
         <div class="home-buttons">
           <button id="home-play" class="primary" type="button">再生</button>
-          <button id="home-again" class="secondary" type="button">作り直す</button>
-          <button id="home-edit" class="secondary" type="button">この曲を直す</button>
+          <button id="home-again" class="secondary" type="button">別の曲にする</button>
+          <button id="home-edit" class="secondary" type="button">曲を編集する</button>
         </div>
-        <p class="home-note">曲は自動で保存されます。</p>
+        <p class="home-note">できた曲は自動で保存されます。</p>
       </div>
     </div>
     <div class="home-card">
       <h3>自分で打ち込む</h3>
-      <p>マスを押して、ドラムやコードを並べます。</p>
+      <p>マスを押して音を並べ、曲を組み立てます。</p>
       <div class="home-buttons">
         <button id="home-continue" class="primary" type="button"></button>
         <button id="home-new" class="secondary" type="button">新しい曲を始める</button>
       </div>
-      <button id="home-guide" class="home-guide" type="button">はじめてなら: 教わりながら作ってみる（3 分くらい）</button>
+      <button id="home-guide" class="home-guide" type="button">はじめての方へ: 練習（チュートリアル）</button>
     </div>
   </section>
 
@@ -75,11 +75,11 @@
         <p id="song-length" class="song-length"></p>
         <p id="song-place" class="song-place"></p>
       </div>
-      <button id="song-loop" class="loop-toggle pad-toggle" type="button" title="最後まで鳴らしたら頭に戻る">ループ</button>
+      <button id="song-loop" class="loop-toggle pad-toggle" type="button" title="最後まで鳴らしたら、最初に戻ってくり返す">ループ</button>
     </div>
     <details id="song-compose" class="more">
-      <summary>オート作曲<small>ジャンルを選んで、曲をまるごと作る</small></summary>
-      <p class="hint">テンポ・コード・リズム・メロディを決めて、4 小節ずつのまとまりで曲を作ります。開いている曲のパターン A〜D と曲構成が置き換わります（「戻す」で戻せます）。</p>
+      <summary>オート作曲<small>ジャンルを選んで、1 曲ぶん自動で作る</small></summary>
+      <p class="hint">テンポ・コード・リズム・メロディを自動で決めて、1 曲ぶん作ります。いま開いている曲のパターン A〜D と曲構成は、新しく作った内容に置き換わります。「戻す」を押すと、置き換わる前に戻ります。</p>
       <div class="form-row">
         <label>ジャンル<select id="song-genre"></select></label>
         <label id="song-scene-field">場面<select id="song-scene"></select></label>
@@ -90,27 +90,30 @@
     <details id="song-recompose" class="more">
       <summary>コードをまとめて変える<small>曲の流れ・終わり方</small></summary>
       <div class="seq-tools song-tools">
-        <button id="song-story" class="secondary" type="button" title="曲全体のコードを、始まり・続き・変化・まとめ の流れで作り直す">起承転結の流れにする</button>
-        <select id="song-cadence" aria-label="終わりのコードを作り直す"></select>
+        <button id="song-story" class="secondary" type="button" title="曲全体のコードを、「始まり → 続き → 変化 → まとめ」の流れで作り直す">起承転結の流れにする</button>
+        <select id="song-cadence" aria-label="曲の最後のコードを、終わりらしく作り直す"></select>
         <label class="song-follow"><input id="song-follow-melody" type="checkbox" />コードを変えたらメロディも作り直す</label>
       </div>
     </details>
-    <p id="song-empty" class="hint">パターンを並べて曲を組み立てます。「パターンを追加」から始めてください。</p>
+    <p id="song-empty" class="hint">まだパターンが並んでいません。「＋ パターンを追加」を押して、鳴らしたい順にパターンを足してください。</p>
     <div id="song-blocks"></div>
     <button id="song-add" class="secondary song-add" type="button">＋ パターンを追加</button>
     <details class="more">
       <summary>使い方</summary>
-      <p class="hint">
-        並んだ順に鳴ります。パターン名を押すと入れ替え、− と ＋ で小節数、↑ と ↓ で順番を変えられます。
-        コード名を押すと、その小節のコード（和音）を選べます。
-      </p>
+      <ul class="hint">
+        <li>パターンは、上から順に鳴ります。</li>
+        <li>「A」などのパターン名を押すと、別のパターンに入れ替えられます。</li>
+        <li>「−」「＋」で、パターンを鳴らす小節数を変えられます。</li>
+        <li>「↑」「↓」で順番を変え、「×」で曲から外します。</li>
+        <li>「C」などのコード名を押すと、小節ごとにコードを選べます。</li>
+      </ul>
     </details>
   </section>
 
   <section id="screen-appreciate" class="screen">
     <h2>鑑賞モード</h2>
-    <p class="hint">曲調を押すと、終わりのない曲が流れ始めます。流れているあいだも、いつでも別の曲調に変えられます。</p>
-    <div id="appr-genres" class="appr-genres" role="group" aria-label="曲調"></div>
+    <p class="hint">ジャンルを押すと曲が流れ始め、「停止」を押すまで新しい曲が続きます。流れている途中で、別のジャンルに変えることもできます。</p>
+    <div id="appr-genres" class="appr-genres" role="group" aria-label="ジャンル"></div>
     <div class="appr-controls">
       <button id="appr-generate" class="primary" type="button">開始</button>
       <p id="appr-status" class="status" role="status"></p>
@@ -138,16 +141,16 @@
     <div id="seq-bars" class="seq-bars" role="group" aria-label="編集する小節">
       <button id="seq-bar-add" class="seq-bar-tool" type="button" aria-label="小節を増やす" title="小節を増やす">＋</button>
       <button id="seq-bar-remove" class="seq-bar-tool" type="button" aria-label="小節を減らす" title="小節を減らす">−</button>
-      <button id="seq-follow" class="seq-bar-tool" type="button" title="再生中、鳴っている小節を表示する">追う</button>
+      <button id="seq-follow" class="seq-bar-tool" type="button" title="再生中に、鳴っている小節を自動で表示する">追う</button>
     </div>
     <div class="seq-grid">
-      <div id="seq-chords" class="seq-row"><span class="seq-band-label" title="どのコードを鳴らすか">コード名</span></div>
+      <div id="seq-chords" class="seq-row"><span class="seq-band-label" title="「コード」の行で鳴らすコード">コード名</span></div>
       <div id="seq-grid" class="for-rhythm"></div>
       <div class="for-lead">
         <div id="lead-head" class="lead-head">
           <button id="lead-mute" class="seq-mute melodic" type="button" aria-label="リードをミュート"></button>
           <p class="lead-legend">青＝コードに合う音<br /><span id="lead-key"></span></p>
-          <label>長押し<select id="lead-hold">
+          <label>長押しで<select id="lead-hold">
             <option value="stretch">伸ばす</option>
             <option value="level">強弱</option>
           </select></label>
@@ -160,13 +163,13 @@
         <button id="pad-drum" class="pad-toggle" type="button">ドラム</button>
         <button id="pad-chord" class="pad-toggle" type="button">コード</button>
         <span class="pad-gap"></span>
-        <button id="pad-accent" class="pad-toggle" type="button" aria-pressed="false" title="録音する音を強くする">強く置く</button>
+        <button id="pad-accent" class="pad-toggle" type="button" aria-pressed="false" title="録音する音を、強い音で入れる">強く録音</button>
         <button id="pad-metronome" class="pad-toggle" type="button" aria-pressed="false">メトロノーム</button>
       </div>
       <div id="pad-chord-tools" class="pad-tools">
-        <button id="pad-standalone" class="pad-toggle" type="button" title="このキーの基本のコード 7 つだけを並べる">7 つだけ</button>
-        <button id="pad-sevenths" class="pad-toggle" type="button" title="1 音足して、やわらかい響きにする">おしゃれに</button>
-        <button id="pad-reset" class="pad-toggle" type="button" title="自分で選んだコードをやめて、キーから並べ直す">並びを戻す</button>
+        <button id="pad-standalone" class="pad-toggle" type="button" title="曲のキーの、基本のコード 7 つだけを並べる">基本だけ</button>
+        <button id="pad-sevenths" class="pad-toggle" type="button" title="コードに 1 音足して、やわらかい響きにする">1 音足す</button>
+        <button id="pad-reset" class="pad-toggle" type="button" title="入れ替えたパッドのコードを、最初の並びに戻す">最初の並び</button>
         <select id="pad-key-root" aria-label="キー" title="キー"></select>
         <select id="pad-key-scale" aria-label="音階"></select>
       </div>
@@ -179,77 +182,82 @@
     <details id="lead-more" class="more for-lead">
       <summary>その他<small>音を消す・ランダムの範囲</small></summary>
       <div class="seq-tools">
-        <button id="lead-clear-bar" class="secondary" type="button">この小節の音を消す</button>
+        <button id="lead-clear-bar" class="secondary" type="button">開いている小節の音を消す</button>
         <button id="lead-clear" class="secondary" type="button">メロディをすべて消す</button>
       </div>
       <div class="form-row">
         <label>ランダムの範囲<select id="lead-scope">
-          <option value="pattern">このパターン</option>
-          <option value="bar">この小節</option>
-          <option value="all">中身のある全パターン</option>
+          <option value="pattern">開いているパターン全体</option>
+          <option value="bar">開いている小節だけ</option>
+          <option value="all">音が入っているパターンすべて</option>
         </select></label>
       </div>
     </details>
     <details id="seq-more" class="more for-rhythm">
       <summary>その他<small>続けて再生・コピー・消す・ランダムの設定</small></summary>
       <div class="seq-tools seq-chain">
-        <button id="seq-chain" class="secondary" type="button" title="中身のあるパターンを順に鳴らす"></button>
-        <button class="loop-toggle pad-toggle" type="button" title="最後まで鳴らしたら頭に戻る">ループ</button>
+        <button id="seq-chain" class="secondary" type="button" title="音が入っているパターンを、A から順に鳴らす"></button>
+        <button class="loop-toggle pad-toggle" type="button" title="最後まで鳴らしたら、最初に戻ってくり返す">ループ</button>
       </div>
       <div class="seq-tools">
         <button id="seq-copy" class="secondary" type="button">コピー</button>
-        <button id="seq-clear-bar" class="secondary" type="button">この小節を消す</button>
-        <button id="seq-clear" class="secondary" type="button">パターンを空にする</button>
+        <button id="seq-clear-bar" class="secondary" type="button">開いている小節の音を消す</button>
+        <button id="seq-clear" class="secondary" type="button">パターンの音をすべて消す</button>
       </div>
       <div class="form-row">
         <label>ランダムのスタイル<select id="seq-rhythm-style"></select></label>
         <label>ランダムの範囲<select id="seq-rhythm-scope">
-          <option value="pattern">このパターン</option>
-          <option value="bar">この小節</option>
+          <option value="pattern">開いているパターン全体</option>
+          <option value="bar">開いている小節だけ</option>
         </select></label>
       </div>
     </details>
     <details class="more">
       <summary>使い方</summary>
-    <p class="hint for-pad">
-      「録音」を押すと、叩いた音がいま開いているパターンに入ります。止まっていれば自動で再生が
-      始まるので、合わせて叩いてください。重ね録りなので、前に置いた音は消えません。1 回の録音は
-      「戻す」1 回でまとめて取り消せます。「コード」に切り替えると、曲のキーに合うコードが並びます。
-    </p>
-    <p class="hint for-lead">
-      縦が音の高さ、横が時間（1 小節が 16 マス）です。マスをタップで音を置き、同じマスをもう一度タップで消します。
-      音を長くするには、伸ばしたい所までを長押し（パソコンは右クリック）します。音の頭を長押しすると
-      元の長さに戻ります。左の鍵盤をタップすると、その音を試聴できます。「ランダム」で、コードに合う
-      メロディを作れます。音色や揺れは、下の「音色」で変えられます。
-    </p>
-    <p class="hint for-rhythm">
-      マスをタップでオン・オフ、長押し（パソコンは右クリック）で強さ（普通→強→弱→普通）が
-      変わります。行の名前をタップするとミュートできます。A〜H は再生中でも切り替えられます。
-      譜面のすぐ上の番号が小節で、＋ と − でパターンの長さ（1〜8 小節）を変えられます。
-      「コード名」の段をタップすると、その位置からコードを変えられます（長押しか右クリックで
-      外す）。鳴るのは、下の「コード」の行にマスを入れた所です。音量は「ミキサー」、
-      音色やベースの動きは「音色」で変えられます。打ち込みとコードの変更は「戻す」で取り消せます。変えた内容は自動で保存されます。上の曲名から、
-      曲の切り替えやファイルへの書き出しができます。
-    </p>
+    <ul class="hint for-pad">
+        <li>パッドを叩くと、音が鳴ります。</li>
+        <li>「録音」を押してから叩くと、叩いた音がパターンに入ります。止まっているときに「録音」を押すと、再生も始まります。</li>
+        <li>録音しても、前に入れた音は消えません。</li>
+        <li>録音を取り消すには「戻す」を押します。1 回の録音で入れた音が、まとめて消えます。</li>
+        <li>「コード」を押すと、曲のキーに合うコードのパッドに切り替わります。</li>
+      </ul>
+    <ul class="hint for-lead">
+        <li>上のマスほど高い音です。左から右へ時間が進み、横 16 マスで 1 小節です。</li>
+        <li>マスを押すと音が入ります。音が入ったマスをもう一度押すと消えます。</li>
+        <li>音を伸ばすには、音の右側で、音を終わらせたい位置のマスを長押し（パソコンは右クリック）します。</li>
+        <li>伸ばした音を元の長さに戻すには、音の始まりのマスを長押しします。</li>
+        <li>左端の音名を押すと、音の高さを確かめられます。</li>
+        <li>「ランダム」を押すと、コードに合うメロディが自動でできます。</li>
+      </ul>
+    <ul class="hint for-rhythm">
+        <li>マスを押すと音が入り、もう一度押すと消えます。</li>
+        <li>音が入ったマスを長押し（パソコンは右クリック）すると、音の強さが「普通 → 強 → 弱」の順に変わります。</li>
+        <li>左端の「キック」などの名前を押すと、名前を押した楽器の音だけが止まります。もう一度押すと、また鳴ります。</li>
+        <li>「A」〜「H」を押すと、別のパターンに切り替わります。</li>
+        <li>「＋」「−」で、パターンの長さを 1〜8 小節に変えられます。</li>
+        <li>「コード名」の段を押すと、コードを選べます。長押し（パソコンは右クリック）すると、置いたコードが消えます。</li>
+        <li>コードは、「コード」の行にマスを入れた位置で鳴ります。</li>
+      </ul>
     </details>
   </section>
 
   <section id="screen-help" class="screen">
     <h2>ヘルプ</h2>
-    <button id="help-guide" class="primary" type="button">教わりながら 1 曲作ってみる</button>
-    <p class="hint">光った所を順に押していくだけです。練習用の新しい曲で進めるので、いまの曲は変わりません。</p>
+    <button id="help-guide" class="primary" type="button">練習（チュートリアル）を始める</button>
+    <p class="hint">光ったマスやボタンを順番に押しながら、曲の作り方を覚えられます。下の質問は、押すと答えが開きます。</p>
     <div id="help-content"></div>
   </section>
 </main>
 <!-- どの画面からも使える道具。上のタブが場所、下の帯が道具（Tools.kt）。 -->
 <div id="tools" class="tools hidden" role="toolbar" aria-label="どの画面でも使える道具">
-  <button id="seq-undo" type="button" title="打ち込みと曲構成の変更を 1 手戻す"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6 4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3" /></svg>戻す</button>
+  <button id="seq-undo" type="button" title="直前の変更を取り消す"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6 4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3" /></svg>戻す</button>
   <button id="seq-mixer" type="button" title="音量・左右・響き"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16M12 4v16M18 4v16M3.5 14h5M9.5 8h5M15.5 16h5" /></svg>ミキサー</button>
   <button id="tool-sound" type="button" title="楽器の音と弾き方"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12h3l2-7 4 14 4-14 2.5 7h3.5" /></svg>音色</button>
   <button id="tool-tempo" type="button" title="速さとハネ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l4 16H5zM12 15l5-9" /></svg>テンポ</button>
-  <button id="song-transpose" type="button" title="曲のキーと、まるごとの上げ下げ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l10-2v13M9 18a3 2.5 0 1 1-6 0 3 2.5 0 0 1 6 0zM19 16a3 2.5 0 1 1-6 0 3 2.5 0 0 1 6 0z" /></svg>キー</button>
-  <button class="genre-open" type="button" title="ジャンルから作る"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 6.5 6.5 2-6.5 2L12 20l-2-6.5-6.5-2 6.5-2z" /></svg>ジャンル</button>
-  <button id="tool-export" type="button" title="音声 (MP3) や MIDI にする"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10.5l5 5 5-5M4 20h16" /></svg>書き出し</button>
+  <button id="song-transpose" type="button" title="曲のキーと、曲全体の高さ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l10-2v13M9 18a3 2.5 0 1 1-6 0 3 2.5 0 0 1 6 0zM19 16a3 2.5 0 1 1-6 0 3 2.5 0 0 1 6 0z" /></svg>キー</button>
+  <button class="genre-open" type="button" title="開いている曲を、選んだジャンルらしく作り直す"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 6.5 6.5 2-6.5 2L12 20l-2-6.5-6.5-2 6.5-2z" /></svg>ジャンル</button>
+  <button id="tool-export" type="button" title="曲を音声 (MP3) や MIDI のファイルにする"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10.5l5 5 5-5M4 20h16" /></svg>書き出し</button>
+  <button id="tool-guide" type="button" title="練習（チュートリアル）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5 2.5 9.5 12 14l9.5-4.5zM6.5 11.5V16c2.5 2.3 8.5 2.3 11 0v-4.5M21.5 9.5V15" /></svg>練習</button>
 </div>
 <!-- どの画面からも開けるよう、画面の外に置く（隠れた画面の中の dialog は出せない）。 -->
 <dialog id="chord-dialog" class="chord-dialog" aria-labelledby="chord-title">
@@ -260,48 +268,48 @@
     <details id="chord-progressions">
       <summary class="chord-heading">定番のコード進行を置く</summary>
       <div class="chord-chips two">
-        <button id="progression-bars" class="chord-chip" type="button">小節ごと</button>
-        <button id="progression-one" class="chord-chip" type="button">この小節に</button>
+        <button id="progression-bars" class="chord-chip" type="button">1 小節に 1 コード</button>
+        <button id="progression-one" class="chord-chip" type="button">1 拍に 1 コード</button>
       </div>
       <p id="progression-hint" class="chord-heading"></p>
       <div id="progression-list"></div>
     </details>
-    <p class="chord-heading">もとになる音</p>
+    <p class="chord-heading">コードの土台の音（ルート）</p>
     <div id="chord-roots" class="chord-chips six"></div>
-    <p class="chord-heading">響き</p>
+    <p class="chord-heading">コードの種類</p>
     <div id="chord-qualities" class="chord-chips six"></div>
-    <p class="chord-heading">いちばん低い音を変える（ふつうは「なし」）</p>
+    <p class="chord-heading">いちばん低い音を変える（変えないときは「なし」）</p>
     <div id="chord-basses" class="chord-chips six"></div>
     <div class="button-row">
       <button id="chord-ok" class="primary" type="button">決定</button>
-      <button id="chord-remove" class="secondary" type="button">外す</button>
+      <button id="chord-remove" class="secondary" type="button">コードを消す</button>
       <button id="chord-cancel" class="secondary" type="button">キャンセル</button>
     </div>
     <div class="button-row">
-      <button id="chord-clear-all" class="secondary" type="button">このパターンに置いたコードをすべて外す</button>
+      <button id="chord-clear-all" class="secondary" type="button">「コード名」の段のコードをすべて消す</button>
     </div>
   </div>
 </dialog>
 <dialog id="genre-dialog" class="chord-dialog" aria-labelledby="genre-title">
   <div class="chord-body">
-    <h3 id="genre-title">ジャンルから作る</h3>
+    <h3 id="genre-title">ジャンルらしく作り直す</h3>
     <div class="form-row">
       <label>ジャンル<select id="genre-genre"></select></label>
       <label id="genre-scene-field">場面<select id="genre-scene"></select></label>
     </div>
     <p id="genre-about" class="chord-heading"></p>
     <fieldset class="genre-options">
-      <legend>当てはめるもの</legend>
+      <legend>作り直すもの</legend>
       <label><input id="genre-tempo" type="checkbox" />テンポ</label>
       <label><input id="genre-chords" type="checkbox" />コード進行（曲構成）</label>
       <label><input id="genre-rhythm" type="checkbox" /><span id="genre-rhythm-label"></span></label>
       <label><input id="genre-melody" type="checkbox" /><span id="genre-melody-label"></span></label>
-      <label><input id="genre-sound" type="checkbox" />音色（チップ音源のジャンルのみ）</label>
+      <label><input id="genre-sound" type="checkbox" />音色（ゲーム音楽など、専用の音色があるジャンルだけ）</label>
     </fieldset>
-    <p class="chord-heading">コード進行は定番の型をそのまま並べます。曲構成がまだ無いときは作ります。</p>
+    <p class="chord-heading">チェックを付けたものだけが、開いている曲で置き換わります。「戻す」を押すと、置き換わる前に戻ります。</p>
     <div class="button-row">
       <button id="genre-cancel" class="secondary" type="button">キャンセル</button>
-      <button id="genre-apply" class="primary" type="button">当てはめる</button>
+      <button id="genre-apply" class="primary" type="button">作り直す</button>
     </div>
   </div>
 </dialog>
@@ -309,9 +317,9 @@
   <div class="chord-body">
     <h3 id="transpose-title">キー</h3>
     <p id="transpose-key" class="transpose-key" role="status"></p>
-    <p class="chord-heading">曲のキー（コードの候補や、自動で作るメロディに使います。鳴る音は変わりません）</p>
+    <p class="chord-heading">曲のキー。コードの候補と、自動で作るメロディが、選んだキーに合うようになります。すでに入れた音は変わりません。</p>
     <div class="song-key"><select id="song-key-root" aria-label="キー"></select><select id="song-key-scale" aria-label="音階"></select></div>
-    <p class="chord-heading">曲まるごと上げ下げする。コード・ベース・リードをまとめて動かします。曲の形は変わりません。メロディが高すぎ・低すぎになるときは、出せる高さに折り返します。</p>
+    <p class="chord-heading">曲全体の高さ。コード・ベース・リードが、選んだ幅だけまとめて上下します。メロディの音が高すぎる・低すぎるときは、1 オクターブ動かして収めます。</p>
     <div id="transpose-steps" class="transpose-steps"></div>
     <div id="transpose-octaves" class="transpose-octaves"></div>
     <div class="button-row">
@@ -344,10 +352,10 @@
     </div>
     <div id="export-scopes" class="export-scopes"></div>
     <div id="export-repeat" class="export-repeat">
-      <span>繰り返し</span>
-      <button id="export-less" class="pad-toggle" type="button" aria-label="繰り返しを減らす">−</button>
+      <span>くり返し</span>
+      <button id="export-less" class="pad-toggle" type="button" aria-label="くり返しを減らす">−</button>
       <output id="export-times"></output>
-      <button id="export-more" class="pad-toggle" type="button" aria-label="繰り返しを増やす">＋</button>
+      <button id="export-more" class="pad-toggle" type="button" aria-label="くり返しを増やす">＋</button>
     </div>
     <p id="export-length" class="transpose-key"></p>
     <p id="export-note" class="chord-heading"></p>
@@ -357,6 +365,16 @@
       <button id="export-start" class="primary" type="button">書き出す</button>
       <a id="export-download" class="download-link hidden">ダウンロード</a>
     </div>
+  </div>
+</dialog>
+<dialog id="guide-dialog" class="chord-dialog" aria-labelledby="guide-title">
+  <div class="chord-body">
+    <div class="mix-header">
+      <h3 id="guide-title">練習（チュートリアル）</h3>
+      <button id="guide-close" class="secondary" type="button">閉じる</button>
+    </div>
+    <p class="chord-heading">光ったマスやボタンを順番に押しながら、曲の作り方を覚えます。「練習の曲」という新しい曲を使うので、いま開いている曲は変わりません。</p>
+    <div id="guide-parts" class="guide-parts"></div>
   </div>
 </dialog>
 <dialog id="copy-dialog" class="chord-dialog" aria-labelledby="copy-title">
@@ -379,16 +397,16 @@
     <label class="mix-field">曲名<input id="song-name" type="text" maxlength="60" /></label>
     <div class="button-row">
       <button id="song-new" class="secondary" type="button">新しい曲</button>
-      <button id="song-duplicate" class="secondary" type="button">この曲を複製</button>
+      <button id="song-duplicate" class="secondary" type="button">開いている曲を複製</button>
     </div>
     <p class="chord-heading">保存した曲</p>
     <div id="songs-list"></div>
-    <p class="chord-heading">ファイル（Android 版と共通の形式）</p>
+    <p class="chord-heading">ファイル（Android 版でも同じファイルを使えます）</p>
     <div class="song-files">
-      <button id="song-export" class="secondary" type="button">この曲を書き出す</button>
-      <button id="song-import" class="secondary" type="button">曲を読み込む</button>
+      <button id="song-export" class="secondary" type="button">開いている曲を書き出す</button>
+      <button id="song-import" class="secondary" type="button">曲のファイルを読み込む</button>
       <button id="songs-backup" class="secondary" type="button">全曲をバックアップ</button>
-      <button id="songs-restore" class="secondary" type="button">バックアップを戻す</button>
+      <button id="songs-restore" class="secondary" type="button">バックアップから戻す</button>
     </div>
     <input id="song-file" type="file" accept=".json,application/json,text/plain" hidden />
   </div>
@@ -401,14 +419,14 @@
     </div>
     <p id="mix-about" class="chord-heading"></p>
     <div class="mix-fields">
-      <label class="mix-field">響き<input id="mix-reverb" type="range" min="0" max="100" /><output id="mix-reverb-label"></output></label>
-      <label id="mix-room-field" class="mix-field">広さ<select id="mix-room"></select></label>
+      <label class="mix-field">響きの量<input id="mix-reverb" type="range" min="0" max="100" /><output id="mix-reverb-label"></output></label>
+      <label id="mix-room-field" class="mix-field">部屋の広さ<select id="mix-room"></select></label>
     </div>
-    <p class="chord-heading">音ごとの音量と左右（名前を押すとミュート）</p>
+    <p class="chord-heading">楽器ごとの音量と、左右の位置。楽器の名前を押すと、音が止まります（ミュート）。</p>
     <div id="mix-tracks"></div>
     <div class="button-row">
-      <button id="mix-unmute" class="secondary" type="button">全ミュート解除</button>
-      <button id="mix-centre" class="secondary" type="button">左右を中央に</button>
+      <button id="mix-unmute" class="secondary" type="button">すべてのミュートを解除</button>
+      <button id="mix-centre" class="secondary" type="button">すべて左右の中央へ</button>
     </div>
   </div>
 </dialog>
@@ -433,12 +451,12 @@
     <div class="mix-fields">
       <label class="mix-field song-only">弾き方<select id="mix-chord-style"></select></label>
       <label id="mix-arp-field" class="mix-field song-only">速さ<select id="mix-arp-speed"></select></label>
-      <label class="mix-field song-only">重ね方<select id="mix-voicing"></select></label>
+      <label class="mix-field song-only">音の重ね方<select id="mix-voicing"></select></label>
       <label class="mix-field">音の長さ<input id="mix-chord-hold" type="range" min="0" max="100" /><output id="mix-chord-hold-label"></output></label>
     </div>
     <h4>ベース（低い音）</h4>
     <div class="mix-fields">
-      <label class="mix-field">動き<select id="seq-bass-style"></select></label>
+      <label class="mix-field">音の動き<select id="seq-bass-style"></select></label>
       <label class="mix-field">音の長さ<input id="mix-bass-hold" type="range" min="0" max="100" /><output id="mix-bass-hold-label"></output></label>
     </div>
     <h4>ドラム</h4>

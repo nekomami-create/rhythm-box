@@ -2,8 +2,11 @@ package com.example.rhythmbox.web
 
 import com.example.rhythmbox.core.BassStyle
 import com.example.rhythmbox.core.ChordQuality
+import com.example.rhythmbox.core.ChordStyle
 import com.example.rhythmbox.core.DRUM_COUNT
 import com.example.rhythmbox.core.ExportScope
+import com.example.rhythmbox.core.GameScene
+import com.example.rhythmbox.core.Genre
 import com.example.rhythmbox.core.Instrument
 import com.example.rhythmbox.core.Scale
 import com.example.rhythmbox.core.Voice
@@ -48,14 +51,43 @@ object Words {
     }
 
     fun of(style: BassStyle): String = when (style) {
-        BassStyle.ROOT -> "同じ高さ"
-        BassStyle.FIFTH -> "ときどき上へ"
-        BassStyle.WALK -> "次のコードへ動く"
+        BassStyle.ROOT -> "同じ高さで鳴らす"
+        BassStyle.FIFTH -> "ときどき高くする"
+        BassStyle.WALK -> "次のコードへつなぐ"
     }
 
     fun of(scope: ExportScope): String = when (scope) {
-        ExportScope.CHAIN -> "パターンを続けて繰り返し"
-        else -> scope.label
+        ExportScope.SONG -> "曲構成どおりに 1 回"
+        ExportScope.CHAIN -> "音が入っているパターンを順番に"
+        ExportScope.PATTERN -> "開いているパターンだけ"
+    }
+
+    fun of(style: ChordStyle): String = when (style) {
+        ChordStyle.BLOCK -> "いっせいに"
+        ChordStyle.UP -> "低い音から順に"
+        ChordStyle.DOWN -> "高い音から順に"
+        ChordStyle.UP_DOWN -> "上がって下がる"
+        ChordStyle.CHIP_ARPEGGIO -> "とても速く順に"
+    }
+
+    fun about(genre: Genre): String = when (genre) {
+        Genre.ROCK -> "速めで、まっすぐなリズム"
+        Genre.HARD_ROCK -> "速くて、暗めの力強い曲"
+        Genre.JPOP -> "ヒット曲でおなじみのコード進行"
+        Genre.BALLAD -> "ゆっくりで、音の少ない静かな曲"
+        Genre.CITY_POP -> "細かいリズムと、おしゃれなコード"
+        Genre.DANCE -> "キックが 1 拍ごとに鳴る、踊れる曲"
+        Genre.DIGITAL -> "速くて、ベースが細かく動く電子音楽"
+        Genre.GAME -> "昔のゲーム機のような音。場面を選べます"
+        Genre.VOCALOID -> "とても速く、メロディの音が多い曲"
+    }
+
+    fun about(scene: GameScene): String = when (scene) {
+        GameScene.TITLE -> "堂々とした、明るい曲"
+        GameScene.FIELD -> "少し速めの、冒険の曲"
+        GameScene.TOWN -> "のんびりした、明るい曲"
+        GameScene.DUNGEON -> "遅めの、暗い曲"
+        GameScene.BOSS -> "とても速い、緊張感のある曲"
     }
 
     /** コードの種類が、どう聞こえるか。 */
@@ -87,9 +119,9 @@ object Tips {
     private const val KEY = "breakbox.tips."
 
     private val texts = mapOf(
-        "song" to "作ったパターン（A〜H）を上から順に並べると、1 曲になります。",
-        "pattern" to "左から右へ時間が進みます。マスを押すと音が入り、「再生」しながらでも変えられます。",
-        "lead" to "メロディを書く所です。上ほど高い音で、青いマスを選ぶと外れにくくなります。",
+        "song" to "パターンを並べて、1 曲にする画面です。並べたパターンが、上から順に鳴ります。",
+        "pattern" to "ドラム・コード・ベースを並べる画面です。マスを押すと音が入り、左から右へ順に鳴ります。",
+        "lead" to "メロディを作る画面です。上のマスほど高い音です。青いマスは、コードに合う音です。",
     )
 
     fun init() {

@@ -129,7 +129,9 @@ object SequencerScreen {
     private val sampleRate = PlaybackEngine.DEFAULT_SAMPLE_RATE
 
     private val patterns: List<Pattern> get() = SongStore.song.patterns
-    private var selected = 0
+    /** 開いているパターンの番号。 */
+    var selected = 0
+        private set
 
     /** グリッドに出している、パターンの中の小節。 */
     private var bar = 0
@@ -313,7 +315,8 @@ object SequencerScreen {
     private var nextBeat = 0.0
 
     /** 叩いた音を打ち込みに入れているか。 */
-    private var recording = false
+    var recording = false
+        private set
 
     /** 今回の録音の最初の 1 打。ここまでを 1 手で戻せるようにする。 */
     private var take: Snapshot? = null
@@ -351,6 +354,9 @@ object SequencerScreen {
     private var followSuspended = false
     private val following get() = follow && !followSuspended
 
+    /** 開いたままになっている小節。再生を追いかけて次々に変わるあいだは null。 */
+    val heldBar: Int? get() = bar.takeUnless { playing && following }
+
     /** マスを押している最中。指の下で小節が入れ替わらないようにする。 */
     private var pressing = false
 
@@ -383,7 +389,7 @@ object SequencerScreen {
             muteButton.type = "button"
             muteButton.textContent = label
             muteButton.setAttribute("aria-label", "$label をミュート")
-            muteButton.title = "${Words.sound(row).about} ・ 押すとミュート"
+            muteButton.title = "${Words.sound(row).about} ・ 押すと音が止まる（ミュート）"
             // 行の番号は、ミキサーのトラック番号と同じ並び（コードとベースはドラムの後ろ）。
             muteButton.addEventListener("click", { MixerDialog.toggleMute(row) })
             rowViews[row] = rowDiv to muteButton
@@ -724,7 +730,7 @@ object SequencerScreen {
         val before = chords.getOrNull(index - 1)
         ChordPicker.open(
             title = "${index + 1} 番のパッド",
-            suggestionTitle = "並びに合うコード（${key.name}）",
+            suggestionTitle = "${key.name} に合うコード",
             current = chords[index],
             suggestions = ChordSuggester.suggest(before, key, chords.getOrNull(index + 1)),
             onPreview = ::previewChord,
@@ -905,7 +911,7 @@ object SequencerScreen {
 
     /** 打ち込みを消して 1 小節に戻す。リードも消えるが、この画面には出ていないので先に知らせる。 */
     private fun clearPattern() {
-        val question = "パターン ${pattern.name} には、リード画面で作ったメロディも入っています。一緒に消しますか？"
+        val question = "パターン ${pattern.name} の音をすべて消します。「リード」の画面で作ったメロディも消えます。消しますか？"
         if (pattern.leadNoteCount() > 0 && !window.confirm(question)) return
         pattern = pattern.cleared()
         bar = 0
@@ -918,7 +924,7 @@ object SequencerScreen {
             holdPattern()
             PatternPicker.open(
                 title = "パターン ${pattern.name} のコピー先",
-                hint = "打ち込み・コード・メロディを写して、写した先を開きます。枠の付いたパターンには中身があり、置き換わります。",
+                hint = "音・コード・メロディをコピーして、コピー先のパターンを開きます。枠が付いているパターンには、すでに音が入っています。選ぶと、入っている音は消えて置き換わります。",
                 patterns = patterns,
                 disabled = selected,
                 onPick = ::copyTo,
@@ -1011,7 +1017,7 @@ object SequencerScreen {
         }
         ChordPicker.open(
             title = (if (plan.barCount > 1) "${bar + 1} 小節目・" else "") + "${slot / 2 + 1} 拍目" + (if (slot % 2 == 1) "の裏" else ""),
-            suggestionTitle = (before?.let { "${it.name} のつぎに合うコード" } ?: "このキーでよく使うコード") + "（${key.name}）",
+            suggestionTitle = before?.let { "${it.name} の次に合うコード（${key.name}）" } ?: "${key.name} でよく使うコード",
             current = placed ?: plan.chordAt(bar, step),
             removable = placed != null,
             suggestions = ChordSuggester.suggest(before, key),

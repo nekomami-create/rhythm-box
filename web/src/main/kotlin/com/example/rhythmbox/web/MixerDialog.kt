@@ -44,7 +44,7 @@ object MixerDialog {
         byId<HTMLButtonElement>("seq-mixer").onclick = {
             dialog.classList.toggle("listening", listening)
             byId<HTMLElement>("mixer-title").textContent = if (listening) "ミキサー（鑑賞モード）" else "ミキサー"
-            byId<HTMLElement>("mix-about").textContent = if (listening) "流れている音だけに効きます。曲は変わりません。" else "この曲の音量と響きです。どんな音で鳴らすかは「音色」で選べます。"
+            byId<HTMLElement>("mix-about").textContent = if (listening) "鑑賞モードで流れる曲の音量と響きを変えます。自分で作った曲の設定は変わりません。" else "開いている曲の音量と響きを変えます。楽器の音は「音色」で選べます。"
             refresh()
             dialog.asDynamic().showModal()
         }

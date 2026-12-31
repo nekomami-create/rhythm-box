@@ -40,8 +40,8 @@ object TempoDialog {
         byId<HTMLElement>("tempo-title").textContent = if (listening) "テンポ（鑑賞モード）" else "テンポ"
         byId<HTMLElement>("tempo-swing").classList.toggle("hidden", listening)
         byId<HTMLElement>("tempo-note").textContent =
-            if (listening) "いま流れている曲調のあいだ、この速さで続きます。別の曲調に変えると、その曲調の速さになります。"
-            else "ハネを上げると、「タッカタッカ」と跳ねるノリになります。"
+            if (listening) "鑑賞モードで流れる曲の速さを変えます。別のジャンルに変えると、選んだジャンルに合う速さに変わります。"
+            else "「ハネ」を右へ動かすと、「タッカタッカ」と跳ねるリズムになります。"
         refresh()
         dialog.asDynamic().showModal()
     }
