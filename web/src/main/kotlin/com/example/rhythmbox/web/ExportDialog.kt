@@ -121,7 +121,7 @@ object ExportDialog {
                 else -> "${song.totalBars()} 小節"
             }
             button.innerHTML = ""
-            for ((tag, text) in listOf("span" to option.label, "small" to detail)) {
+            for ((tag, text) in listOf("span" to Words.of(option), "small" to detail)) {
                 button.appendChild(document.createElement(tag).also { it.textContent = text })
             }
             button.setAttribute("aria-pressed", (option == scope).toString())

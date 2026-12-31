@@ -31,7 +31,7 @@ object MidiExporter {
         Voice.CLAP to 39,
         Voice.RIM to 37,
         Voice.TOM to 45,
-        Voice.COWBELL to 56,
+        Voice.WOODBLOCK to 76,
     )
 
     private const val DRUM_CHANNEL = 9

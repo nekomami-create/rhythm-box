@@ -45,7 +45,7 @@ enum class Voice(val label: String, val shortLabel: String) {
     CLAP("クラップ", "CP"),
     RIM("リムショット", "RS"),
     TOM("タム", "TM"),
-    COWBELL("カウベル", "CB"),
+    WOODBLOCK("ウッドブロック", "WB"),
 }
 
 /**
@@ -1048,7 +1048,7 @@ data class Song(
                     "................", // CP
                     "................", // RS
                     "................", // TM
-                    "................", // CB
+                    "................", // WB
                     "x.......x.......", // コード
                     "x...x..x..x.x...", // ベース
                 )

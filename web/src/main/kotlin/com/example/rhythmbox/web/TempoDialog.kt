@@ -41,7 +41,7 @@ object TempoDialog {
         byId<HTMLElement>("tempo-swing").classList.toggle("hidden", listening)
         byId<HTMLElement>("tempo-note").textContent =
             if (listening) "いま流れている曲調のあいだ、この速さで続きます。別の曲調に変えると、その曲調の速さになります。"
-            else "ハネを上げると、裏の 16 分音符が後ろにずれて、跳ねるノリになります。"
+            else "ハネを上げると、「タッカタッカ」と跳ねるノリになります。"
         refresh()
         dialog.asDynamic().showModal()
     }

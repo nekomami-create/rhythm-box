@@ -29,6 +29,7 @@ fun main() {
         SongsDialog.init()
         HomeScreen.init()
         Tools.init()
+        Tips.init()
         HelpContent.render()
         Unit
     }

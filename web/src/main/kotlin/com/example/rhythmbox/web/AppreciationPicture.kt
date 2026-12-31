@@ -199,7 +199,7 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
             val x = nowX()
             burst(if (calm) 3 else 9, x, ground(live, step.toDouble()), hue + 40, spread = 90.0, rise = 95.0)
         }
-        if (hit(Voice.CLOSED_HAT, Voice.OPEN_HAT, Voice.COWBELL)) {
+        if (hit(Voice.CLOSED_HAT, Voice.OPEN_HAT, Voice.WOODBLOCK)) {
             repeat(if (hit(Voice.OPEN_HAT)) 9 else 4) { stars[random.nextInt(stars.size)].flash = 1.0 }
         }
         if (step in block.chordHits) chordHit = 1.0

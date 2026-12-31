@@ -234,7 +234,7 @@ object PatternGenerator {
             RowRule(Voice.CLOSED_HAT.ordinal, grids = DANCE_GRIDS, chances = odds(0.08)),
             RowRule(Voice.OPEN_HAT.ordinal, chances = offbeats(0.22)),
             RowRule(Voice.CLAP.ordinal, listOf(4, 12)),
-            RowRule(Voice.COWBELL.ordinal, chances = chances(7 to 0.10, 15 to 0.10)),
+            RowRule(Voice.WOODBLOCK.ordinal, chances = chances(7 to 0.10, 15 to 0.10)),
             RowRule(ROW_CHORD, listOf(0), chances(4 to 0.30, 8 to 0.50, 12 to 0.30), lateStart = 0.12),
             RowRule(ROW_BASS, listOf(0, 8), offbeats(0.55)),
         )
@@ -331,7 +331,7 @@ object PatternGenerator {
             // リムショットはソン・クラーベ（3-2）。ラテンらしさの芯になる。
             RowRule(Voice.RIM.ordinal, listOf(0, 3, 6, 10, 12)),
             RowRule(Voice.KICK.ordinal, listOf(0), chances(3 to 0.30, 8 to 0.60, 11 to 0.40)),
-            RowRule(Voice.COWBELL.ordinal, listOf(4, 12), chances(0 to 0.40, 8 to 0.50)),
+            RowRule(Voice.WOODBLOCK.ordinal, listOf(4, 12), chances(0 to 0.40, 8 to 0.50)),
             RowRule(Voice.CLOSED_HAT.ordinal, grids = listOf(EIGHTHS, EIGHTHS, QUARTERS), chances = odds(0.10)),
             RowRule(Voice.TOM.ordinal, chances = chances(7 to 0.20, 14 to 0.20, 15 to 0.20)),
             RowRule(Voice.SNARE.ordinal, chances = chances(12 to 0.15)),

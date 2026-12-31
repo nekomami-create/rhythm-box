@@ -92,15 +92,14 @@ class ChipDrumTest {
     }
 
     @Test
-    fun `the chip cowbell has a pitch because its noise repeats quickly`() {
-        // 短周期のノイズは 93 段で 1 周する。速く刻めば繰り返しが音程として聞こえる。
-        val cowbell = chip(Voice.COWBELL)
-        val length = minOf(cowbell.size, 4_410)
-        val pitch = 44_000.0 / 93.0 // 刻む速さ ÷ 1 周の段数
-        val onPitch = magnitudeAt(cowbell, pitch, length)
-        val offPitch = magnitudeAt(cowbell, pitch * 1.6, length)
+    fun `the chip woodblock has a pitch and is gone at once`() {
+        val block = chip(Voice.WOODBLOCK)
+        val length = minOf(block.size, 4_410)
+        val onPitch = magnitudeAt(block, 820.0, length)
+        val offPitch = magnitudeAt(block, 820.0 * 1.6, length)
 
-        assertTrue("繰り返しが音程になっている ($onPitch / $offPitch)", onPitch > offPitch * 2)
+        assertTrue("胴の高さが聞こえる ($onPitch / $offPitch)", onPitch > offPitch * 2)
+        assertTrue("タムより短い", tail(block) < tail(chip(Voice.TOM)))
     }
 
     @Test

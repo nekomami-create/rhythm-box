@@ -2,7 +2,6 @@ package com.example.rhythmbox.web
 
 import com.example.rhythmbox.core.Chord
 import com.example.rhythmbox.core.ChordPads
-import com.example.rhythmbox.core.Instrument
 import com.example.rhythmbox.core.MusicKey
 import com.example.rhythmbox.core.Pattern
 import com.example.rhythmbox.core.ROW_BASS
@@ -117,9 +116,9 @@ internal class PadPanel(private val host: Host) {
         message.classList.toggle("recording", recording)
         message.textContent = when {
             recording && chordMode -> "弾いたコードが、いま鳴っている所に入ります。"
-            recording -> "叩いた音が、近いステップに寄せて入ります。"
-            chordMode && alone -> "この調の主和音です。"
-            chordMode -> "長押し（右クリック）で和音を選び直せます。"
+            recording -> "叩いた音が、いちばん近いマスに入ります。"
+            chordMode && alone -> "このキーの、基本のコードです。"
+            chordMode -> "長押し（右クリック）でコードを選び直せます。"
             else -> "叩くと鳴ります。「録音」で打ち込みに入ります。"
         }
 
@@ -133,11 +132,10 @@ internal class PadPanel(private val host: Host) {
     }
 
     private fun rowPads(): List<Pad> {
-        val rows = Voice.entries.map { Triple(it.ordinal, it.shortLabel, it.label) } +
-            Triple(ROW_CHORD, Instrument.CHORD.shortLabel, "コード") +
-            Triple(ROW_BASS, Instrument.BASS.shortLabel, "ベース")
-        return rows.map { (row, label, caption) ->
-            val view = padView(label, caption, { host.hitRow(row, it) }, onHold = null)
+        val rows = Voice.entries.map { it.ordinal } + ROW_CHORD + ROW_BASS
+        return rows.map { row ->
+            val sound = Words.sound(row)
+            val view = padView(sound.name, sound.about, { host.hitRow(row, it) }, onHold = null)
             if (row >= ROW_CHORD) view.classList.add("melodic")
             // 9 個のあとに 1 つ余る。幅いっぱいに置いて押しやすくする（本家と同じ）。
             if (row == ROW_BASS) view.classList.add("wide")

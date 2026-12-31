@@ -112,6 +112,7 @@ object ChordPicker {
 
     private fun render() {
         byId<HTMLElement>("chord-name").textContent = chord.name
+        byId<HTMLElement>("chord-feel").textContent = Words.feel(chord.quality)
         fill(
             "chord-suggestions",
             suggestions.map { Triple("${it.chord.name}  ${it.degree}", it.chord == chord, it.chord) },
@@ -144,7 +145,7 @@ object ChordPicker {
             button.setAttribute("aria-pressed", (overBars == value).toString())
         }
         byId<HTMLElement>("progression-hint").textContent = when {
-            !overBars -> "この小節に、1 拍に 1 つずつ置きます。鳴るのは CHD の行を打った所です。"
+            !overBars -> "この小節に、1 拍に 1 つずつ置きます。鳴るのは「コード」の行にマスを入れた所です。"
             barsLeft < ChordProgressions.BARS ->
                 "この小節から、1 小節に 1 つずつ置きます。残りが $barsLeft 小節なので、（ ）のコードは入りません。" +
                     "「＋」で小節を増やすと入ります。"

@@ -44,6 +44,7 @@ fun showScreen(name: String) {
     SongScreen.redraw()
     HomeScreen.redraw()
     Tools.redraw()
+    Tips.redraw()
     if (name == "appreciate") AppreciationScreen.show()
     val nav = byId<HTMLElement>("nav")
     val buttons = nav.querySelectorAll(".nav-btn")

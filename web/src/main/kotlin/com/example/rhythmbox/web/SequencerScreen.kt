@@ -370,8 +370,7 @@ object SequencerScreen {
 
     /** グリッドの行。ドラムのあとにコード・ベースが並ぶ（Android 版の stepRows と同じ順）。 */
     private val rows: List<Pair<Int, String>> =
-        Voice.entries.map { it.ordinal to it.shortLabel } +
-            listOf(ROW_CHORD to Instrument.CHORD.shortLabel, ROW_BASS to Instrument.BASS.shortLabel)
+        (Voice.entries.map { it.ordinal } + ROW_CHORD + ROW_BASS).map { it to Words.sound(it).name }
 
     fun init() {
         val grid = byId<HTMLElement>("seq-grid")
@@ -384,6 +383,7 @@ object SequencerScreen {
             muteButton.type = "button"
             muteButton.textContent = label
             muteButton.setAttribute("aria-label", "$label をミュート")
+            muteButton.title = "${Words.sound(row).about} ・ 押すとミュート"
             // 行の番号は、ミキサーのトラック番号と同じ並び（コードとベースはドラムの後ろ）。
             muteButton.addEventListener("click", { MixerDialog.toggleMute(row) })
             rowViews[row] = rowDiv to muteButton
@@ -449,6 +449,8 @@ object SequencerScreen {
                 redrawMutes()
                 graph?.apply(SongStore.song)
             },
+        )
+        SoundDialog.init(
             onSound = {
                 prepareWaves(thenRefresh = true)
                 if (ctx != null) prepareKit(SongStore.song.drumKit)
@@ -507,6 +509,7 @@ object SequencerScreen {
         SongsDialog.showName()
         TempoDialog.refresh()
         MixerDialog.refresh()
+        SoundDialog.refresh()
         redrawMutes()
         if (currentScreen == "song" || currentScreen == "home") refreshHidden() else showSelectedPattern()
         val t = transport
@@ -754,7 +757,7 @@ object SequencerScreen {
         )
         val mute = byId<HTMLButtonElement>("lead-mute")
         val track = Instrument.LEAD.trackIndex
-        mute.textContent = Instrument.LEAD.shortLabel
+        mute.textContent = Words.sound(track).name
         mute.onclick = { MixerDialog.toggleMute(track) }
         rowViews[track] = byId<HTMLElement>("lead-head") to mute
 
@@ -857,7 +860,7 @@ object SequencerScreen {
     private fun redrawRoll() {
         if (view != SeqView.LEAD) return
         roll.draw(plan, bar, key)
-        byId<HTMLElement>("lead-key").textContent = "暗＝キー ${key.name} の外"
+        byId<HTMLElement>("lead-key").textContent = "暗＝キー ${key.name} に無い音"
     }
 
     /** パターンの [index] 小節目を画面に出す。 */
@@ -902,7 +905,7 @@ object SequencerScreen {
 
     /** 打ち込みを消して 1 小節に戻す。リードも消えるが、この画面には出ていないので先に知らせる。 */
     private fun clearPattern() {
-        val question = "パターン ${pattern.name} には、リード画面で作った旋律も入っています。一緒に消しますか？"
+        val question = "パターン ${pattern.name} には、リード画面で作ったメロディも入っています。一緒に消しますか？"
         if (pattern.leadNoteCount() > 0 && !window.confirm(question)) return
         pattern = pattern.cleared()
         bar = 0
@@ -915,7 +918,7 @@ object SequencerScreen {
             holdPattern()
             PatternPicker.open(
                 title = "パターン ${pattern.name} のコピー先",
-                hint = "打ち込み・和音・リードを写して、写した先を開きます。枠の付いたパターンには中身があり、置き換わります。",
+                hint = "打ち込み・コード・メロディを写して、写した先を開きます。枠の付いたパターンには中身があり、置き換わります。",
                 patterns = patterns,
                 disabled = selected,
                 onPick = ::copyTo,
@@ -1147,7 +1150,7 @@ object SequencerScreen {
 
     /** 編集のたびに呼ばれるので、変わったときだけ書き換える。 */
     private fun redrawChain() {
-        val label = (if (playing && mode == PlayMode.CHAIN) "■" else "▶") + " チェーン " + SongEditor.chainLabel(SongStore.song, chain)
+        val label = (if (playing && mode == PlayMode.CHAIN) "■" else "▶") + " 続けて再生 " + SongEditor.chainLabel(SongStore.song, chain)
         if (label == chainShown) return
         chainShown = label
         byId<HTMLElement>("seq-chain").textContent = label

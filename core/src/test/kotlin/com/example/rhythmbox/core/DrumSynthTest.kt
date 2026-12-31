@@ -82,12 +82,15 @@ class DrumSynthTest {
     }
 
     @Test
-    fun `the cowbell sits in the middle instead of piercing`() {
-        val samples = DrumSynth.render(Voice.COWBELL, sampleRate)
+    fun `the woodblock sits in the middle and is gone at once`() {
+        val samples = DrumSynth.render(Voice.WOODBLOCK, sampleRate)
         val body = bandRatio(samples, 200.0, 4_000.0)
         val harsh = bandRatio(samples, 4_000.0, 14_000.0)
         assertTrue("胴鳴りが %.0f%% しかない".format(body * 100), body > 0.85)
         assertTrue("高域が %.0f%% も出ている".format(harsh * 100), harsh < 0.15)
+        // 余韻を引かない。0.1 秒あとには、頭の 5% も残っていない。
+        val later = samples.drop(sampleRate / 10).maxOf { kotlin.math.abs(it) }
+        assertTrue("余韻が残っている ($later)", later < 0.05f)
     }
 
     @Test

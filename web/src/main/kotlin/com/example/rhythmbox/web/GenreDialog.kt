@@ -43,7 +43,7 @@ object GenreDialog {
         pattern = SequencerScreen.holdPattern()
         val name = SongStore.song.pattern(pattern).name
         byId<HTMLElement>("genre-rhythm-label").textContent = "リズム（パターン $name）"
-        byId<HTMLElement>("genre-melody-label").textContent = "旋律（パターン $name）"
+        byId<HTMLElement>("genre-melody-label").textContent = "メロディ（パターン $name）"
         // 開くたびに既定へ戻す（本家と同じ）。旋律は、外し忘れて消してしまわないように。
         select.select(Genre.JPOP)
         val defaults = GenreOptions()

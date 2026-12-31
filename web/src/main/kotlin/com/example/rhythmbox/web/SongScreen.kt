@@ -86,7 +86,7 @@ object SongScreen {
         Tools.showUndo()
         byId<HTMLElement>("song-empty").classList.toggle("hidden", total > 0)
         byId<HTMLSelectElement>("song-cadence").setOptions(
-            listOf("" to "終わり…") + listOf(2, 4, 8).filter { it <= total }.map { "$it" to "最後の $it 小節を終止形に" },
+            listOf("" to "終わり方…") + listOf(2, 4, 8).filter { it <= total }.map { "$it" to "最後の $it 小節を、終わりらしく" },
         )
 
         drawBlocks(song)
@@ -168,7 +168,7 @@ object SongScreen {
             }.also { row.appendChild(it) }
         }
         if (look.overridden) {
-            view.appendChild(element("small", "", "パターン $name には「コード」の帯で置いた和音があり、そちらが優先されます。"))
+            view.appendChild(element("small", "", "パターン $name には「コード名」の段で置いたコードがあり、そちらが優先されます。"))
         }
         return Block(look, view, chords)
     }

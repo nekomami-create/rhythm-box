@@ -18,7 +18,7 @@ internal class KeyPicker(rootId: String, scaleId: String, onPick: (MusicKey?) ->
     private var key = MusicKey(0)
 
     init {
-        scale.setOptions(Scale.entries.map { it.name to it.label })
+        scale.setOptions(Scale.entries.map { it.name to Words.of(it) })
         root.addEventListener("change", {
             onPick(root.value.toIntOrNull()?.let { MusicKey(it, Scale.valueOf(scale.value)) })
         })

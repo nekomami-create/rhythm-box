@@ -49,7 +49,7 @@ object DrumSynth {
         Voice.CLAP -> clap(sampleRate)
         Voice.RIM -> rim(sampleRate)
         Voice.TOM -> tom(sampleRate)
-        Voice.COWBELL -> cowbell(sampleRate)
+        Voice.WOODBLOCK -> woodblock(sampleRate)
     }
 
     /**
@@ -68,7 +68,7 @@ object DrumSynth {
         Voice.CLAP -> chipClap(sampleRate)
         Voice.RIM -> chipRim(sampleRate)
         Voice.TOM -> chipTom(sampleRate)
-        Voice.COWBELL -> chipCowbell(sampleRate)
+        Voice.WOODBLOCK -> chipWoodblock(sampleRate)
     }
 
     // --- チップ音源のドラム -----------------------------------------------
@@ -171,13 +171,14 @@ object DrumSynth {
         return normalize(out, 0.9f)
     }
 
-    /** 短周期ノイズを速く刻んだカウベル。93 段の繰り返しがそのまま音程になる。 */
-    private fun chipCowbell(sampleRate: Int): FloatArray {
-        val out = FloatArray(frames(sampleRate, 0.30))
-        val noise = ChipNoise(sampleRate, 44_000.0, shortPeriod = true)
+    /** 木の「ポク」。高めの三角波を一瞬だけ鳴らす。 */
+    private fun chipWoodblock(sampleRate: Int): FloatArray {
+        val out = FloatArray(frames(sampleRate, 0.16))
+        var phase = 0.0
         for (i in out.indices) {
             val t = i.toDouble() / sampleRate
-            out[i] = softClip(noise.next() * exp(-t / 0.070) * 0.9)
+            phase += (WOODBLOCK_HZ + 180.0 * exp(-t / 0.004)) / sampleRate
+            out[i] = softClip(ToneSynth.chipTriangle(phase) * exp(-t / 0.026))
         }
         return normalize(out, 0.8f)
     }
@@ -311,31 +312,21 @@ object DrumSynth {
     }
 
     /**
-     * 矩形波 2 本（540Hz / 800Hz）のカウベル。
-     * そのままだと高次倍音が耳に刺さるので、中域だけを残して「コーン」という胴鳴りにする。
+     * 木を叩いた「ポク」。
+     *
+     * 整数倍でないサイン 3 本を、高いものほど早く消す。金物のように余韻を引かないので、
+     * 拍に続けて置いてもほかの音のじゃまをしない。
      */
-    private fun cowbell(sampleRate: Int): FloatArray {
-        val out = FloatArray(frames(sampleRate, 0.55))
-        val lowFrequency = 540.0
-        val highFrequency = 800.0
-        var lowPhase = 0.0
-        var highPhase = 0.0
-        val lowHarmonics = oddHarmonicCount(lowFrequency, sampleRate)
-        val highHarmonics = oddHarmonicCount(highFrequency, sampleRate)
-        val body = Biquad.lowPass(COWBELL_LOW_PASS_HZ, sampleRate)
-        val cut = Biquad.highPass(COWBELL_HIGH_PASS_HZ, sampleRate)
-
+    private fun woodblock(sampleRate: Int): FloatArray {
+        val out = FloatArray(frames(sampleRate, 0.20))
         for (i in out.indices) {
             val t = i.toDouble() / sampleRate
-            val mix = square(lowPhase, lowHarmonics) * 0.5 + square(highPhase, highHarmonics) * 0.5
-            lowPhase += lowFrequency / sampleRate
-            highPhase += highFrequency / sampleRate
-            val filtered = body.process(cut.process(mix))
-            // 立ち上がりは速く、余韻はカウベルらしく少し長め。
-            val env = exp(-t / 0.16) * (1 - exp(-t / 0.001))
-            out[i] = softClip(filtered * env * 1.4)
+            val body = sin(2 * PI * WOODBLOCK_HZ * t) * exp(-t / 0.030) +
+                sin(2 * PI * 1_370.0 * t) * 0.45 * exp(-t / 0.016) +
+                sin(2 * PI * 2_650.0 * t) * 0.18 * exp(-t / 0.006)
+            out[i] = (body * (1 - exp(-t / 0.0005))).toFloat()
         }
-        return normalize(out, 0.75f)
+        return normalize(out, 0.8f)
     }
 
     // --- ユーティリティ --------------------------------------------------
@@ -348,9 +339,8 @@ object DrumSynth {
     /** ハイハットの最上部を少し抑えるカットオフ。 */
     private const val HAT_LOW_PASS_HZ = 13_000.0
 
-    /** カウベルで残す帯域（実機と同じく中域を主役にする）。 */
-    private const val COWBELL_LOW_PASS_HZ = 5_000.0
-    private const val COWBELL_HIGH_PASS_HZ = 900.0
+    /** ウッドブロックの胴の高さ。 */
+    private const val WOODBLOCK_HZ = 820.0
 
     /** [frequency] の矩形波が、折り返さずに持てる奇数倍音の数。 */
     private fun oddHarmonicCount(frequency: Double, sampleRate: Int): Int {
