@@ -8,6 +8,7 @@ import com.example.rhythmbox.core.ExportScope
 import com.example.rhythmbox.core.GameScene
 import com.example.rhythmbox.core.Genre
 import com.example.rhythmbox.core.Instrument
+import com.example.rhythmbox.core.RhythmStyle
 import com.example.rhythmbox.core.Scale
 import com.example.rhythmbox.core.Voice
 import kotlinx.browser.window
@@ -82,6 +83,17 @@ object Words {
         Genre.VOCALOID -> "とても速く、メロディの音が多い曲"
     }
 
+    fun about(style: RhythmStyle): String = when (style) {
+        RhythmStyle.EIGHT_BEAT -> "キックとスネアが交互に鳴る、基本の形"
+        RhythmStyle.FOUR_ON_FLOOR -> "キックが 1 拍ごとに鳴る、ダンスの形"
+        RhythmStyle.BREAKBEAT -> "キックを拍からずらし、ハットを細かく"
+        RhythmStyle.HIPHOP -> "キックを拍からずらし、音は少なめに"
+        RhythmStyle.LATIN -> "リムの「カッ」という音が主役"
+        RhythmStyle.CHIP_DRIVE -> "ゲーム音楽向け。キックもベースも休まない"
+        RhythmStyle.HARD_ROCK -> "コードとベースを休まず刻む"
+        RhythmStyle.DIGITAL -> "ベースがとても細かく動く、電子音楽の形"
+    }
+
     fun about(scene: GameScene): String = when (scene) {
         GameScene.TITLE -> "堂々とした、明るい曲"
         GameScene.FIELD -> "少し速めの、冒険の曲"
@@ -112,7 +124,7 @@ object Words {
 }
 
 /**
- * 初めて開いた画面に出す、ひとことの案内。「わかった」を押すと、次からは出ない。
+ * 初めて開いた画面に出す、ひとことの案内。「OK」を押すと、次からは出ない。
  * 同じことは「使い方」にも書いてあるので、消しても困らない。
  */
 object Tips {

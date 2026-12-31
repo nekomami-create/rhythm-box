@@ -30,7 +30,7 @@
     <p><b id="guide-step"></b><span id="guide-text"></span></p>
     <div><button id="guide-next" class="secondary" type="button"></button><button id="guide-quit" class="secondary" type="button">やめる</button></div>
   </div>
-  <div id="tip" class="tip hidden"><p id="tip-text"></p><button id="tip-close" class="secondary" type="button">わかった</button></div>
+  <div id="tip" class="tip hidden"><p id="tip-text"></p><button id="tip-close" class="secondary" type="button">OK</button></div>
   <section id="screen-home" class="screen active">
     <div class="home-top">
       <h2>何をしますか？</h2>
@@ -194,7 +194,7 @@
       </div>
     </details>
     <details id="seq-more" class="more for-rhythm">
-      <summary>その他<small>続けて再生・コピー・消す・ランダムの設定</small></summary>
+      <summary>その他<small>続けて再生・コピー・消す</small></summary>
       <div class="seq-tools seq-chain">
         <button id="seq-chain" class="secondary" type="button" title="音が入っているパターンを、A から順に鳴らす"></button>
         <button class="loop-toggle pad-toggle" type="button" title="最後まで鳴らしたら、最初に戻ってくり返す">ループ</button>
@@ -203,13 +203,6 @@
         <button id="seq-copy" class="secondary" type="button">コピー</button>
         <button id="seq-clear-bar" class="secondary" type="button">開いている小節の音を消す</button>
         <button id="seq-clear" class="secondary" type="button">パターンの音をすべて消す</button>
-      </div>
-      <div class="form-row">
-        <label>ランダムのスタイル<select id="seq-rhythm-style"></select></label>
-        <label>ランダムの範囲<select id="seq-rhythm-scope">
-          <option value="pattern">開いているパターン全体</option>
-          <option value="bar">開いている小節だけ</option>
-        </select></label>
       </div>
     </details>
     <details class="more">
@@ -235,6 +228,7 @@
         <li>左端の「キック」などの名前を押すと、名前を押した楽器の音だけが止まります。もう一度押すと、また鳴ります。</li>
         <li>「A」〜「H」を押すと、別のパターンに切り替わります。</li>
         <li>「＋」「−」で、パターンの長さを 1〜8 小節に変えられます。</li>
+        <li>「ランダム」を押すと、「4つ打ち」などのリズムを選んで、ドラム・コード・ベースを自動で作れます。</li>
         <li>「コード名」の段を押すと、コードを選べます。長押し（パソコンは右クリック）すると、置いたコードが消えます。</li>
         <li>コードは、「コード」の行にマスを入れた位置で鳴ります。</li>
       </ul>
@@ -375,6 +369,20 @@
     </div>
     <p class="chord-heading">光ったマスやボタンを順番に押しながら、曲の作り方を覚えます。「練習の曲」という新しい曲を使うので、いま開いている曲は変わりません。</p>
     <div id="guide-parts" class="guide-parts"></div>
+  </div>
+</dialog>
+<dialog id="rhythm-dialog" class="chord-dialog" aria-labelledby="rhythm-title">
+  <div class="chord-body">
+    <h3 id="rhythm-title">リズムを選ぶ</h3>
+    <p id="rhythm-hint" class="chord-heading"></p>
+    <label id="rhythm-scope-field">作り直す範囲<select id="seq-rhythm-scope">
+      <option value="pattern">開いているパターン全体</option>
+      <option value="bar">開いている小節だけ</option>
+    </select></label>
+    <div id="rhythm-styles" class="guide-parts rhythm-styles"></div>
+    <div class="button-row">
+      <button id="rhythm-cancel" class="secondary" type="button">キャンセル</button>
+    </div>
   </div>
 </dialog>
 <dialog id="copy-dialog" class="chord-dialog" aria-labelledby="copy-title">

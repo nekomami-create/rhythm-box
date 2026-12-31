@@ -20,6 +20,7 @@ fun main() {
         SongStore.load()
         ChordPicker.init()
         PatternPicker.init()
+        RhythmDialog.init()
         GenreDialog.init()
         TransposeDialog.init()
         ExportDialog.init()
@@ -33,7 +34,7 @@ fun main() {
         Tutorial.init()
         HelpContent.render()
         // 鳴らしながら開く画面。
-        for (dialog in listOf("sound-dialog", "mixer-dialog")) layOutOnce(byId(dialog))
+        for (dialog in listOf("sound-dialog", "mixer-dialog", "rhythm-dialog")) layOutOnce(byId(dialog))
         Unit
     }
 }

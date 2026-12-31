@@ -237,6 +237,14 @@ object SequencerScreen {
         showSong()
     }
 
+    /** 選んでいるパターンのリズムを作り直す。[style] が null ならリズムの種類もおまかせ。 */
+    fun generateRhythm(style: RhythmStyle?, onlyBar: Boolean) {
+        val target = bar.takeIf { onlyBar }
+        edit { SongEditor.withGeneratedRhythm(it, listOf(selected), target, style, Random) }
+        onEdited()
+        redrawGrid()
+    }
+
     /** 曲まるごとのキーを [semitones] 半音だけ動かす。 */
     fun transpose(semitones: Int) {
         edit(sound = true) { Transposer.transpose(it, semitones) }
@@ -462,18 +470,6 @@ object SequencerScreen {
                 if (ctx != null) prepareKit(SongStore.song.drumKit)
             },
         )
-
-        val styleSelect = byId<HTMLSelectElement>("seq-rhythm-style")
-        styleSelect.setOptions(listOf("auto" to "おまかせ") + RhythmStyle.entries.map { it.name to it.label })
-        val scopeSelect = byId<HTMLSelectElement>("seq-rhythm-scope")
-        val randomizeButton = byId<HTMLButtonElement>("seq-randomize")
-        randomizeButton.onclick = {
-            val style = styleSelect.value.takeUnless { it == "auto" }?.let { RhythmStyle.valueOf(it) }
-            val target = bar.takeIf { scopeSelect.value == "bar" }
-            edit { SongEditor.withGeneratedRhythm(it, listOf(selected), target, style, Random) }
-            onEdited()
-            redrawGrid()
-        }
 
         byId<HTMLButtonElement>("seq-clear-bar").onclick = {
             pattern = pattern.withRhythmAt(bar, Pattern.empty(pattern.name))

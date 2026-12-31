@@ -280,6 +280,37 @@ main {
   line-height: 1.6;
 }
 
+.rhythm-styles {
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.rhythm-styles button {
+  padding: 9px 11px;
+}
+
+.rhythm-styles button:first-child {
+  grid-column: 1 / -1;
+}
+
+.rhythm-styles small {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+#rhythm-scope-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+
+#rhythm-scope-field.hidden {
+  display: none;
+}
+
 ul.hint {
   padding-left: 20px;
 }
