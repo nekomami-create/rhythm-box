@@ -20,7 +20,7 @@ import org.w3c.dom.HTMLElement
  * （曲構成の画面にはある）。
  *
  * 曲調（ジャンル）は、流れているあいだもボタンで変えられる（本家は、止めて選び直す）。
- * 音量などの設定（[mix]）は開いている曲とは別に持ち、曲には触らない。
+ * 音量などの設定（[mix]）と音色（[sound]）は開いている曲とは別に持ち、曲には触らない。
  */
 object AppreciationScreen {
     private val sampleRate = PlaybackEngine.DEFAULT_SAMPLE_RATE
@@ -43,6 +43,17 @@ object AppreciationScreen {
             field = value
             graph?.apply(value)
         }
+
+    /** 自分で選んだ音色。ページを開き直すと、曲調まかせに戻る。 */
+    var sound = ListeningSound()
+        private set
+
+    /** 音色を変える。[levels] には、音の長さと揺れが入っている。 */
+    fun changeSound(next: ListeningSound, levels: Song = mix) {
+        sound = next
+        mix = levels
+        engine?.remake()
+    }
 
     /** 流れている音のテンポ。流れていなければ null。 */
     val bpm: Int? get() = engine?.takeIf { sounding }?.bpm
@@ -96,7 +107,7 @@ object AppreciationScreen {
         window.setTimeout({
             try {
                 val asked = genre
-                val live = LiveAppreciation(asked, drumSamples, chipDrumSamples, ::outlet, sampleRate)
+                val live = LiveAppreciation(asked, drumSamples, chipDrumSamples, ::outlet, { sound to mix }, sampleRate)
                 engine = live
                 live.start start@{
                     if (engine !== live) {

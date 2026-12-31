@@ -18,7 +18,7 @@ import kotlin.math.abs
  * 音色と弾き方は [SoundDialog] に分けてある。
  *
  * 設定は [SongStore] の開いている曲に入る。鑑賞モードの画面で開いたときは、流れている音の
- * 音量・定位・ミュート・残響を変える（[AppreciationScreen.mix]。音色は曲調が決める）。
+ * 音量・定位・ミュート・残響を変える（[AppreciationScreen.mix]）。
  */
 object MixerDialog {
     private val listening: Boolean get() = currentScreen == "appreciate"

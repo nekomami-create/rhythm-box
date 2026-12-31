@@ -411,7 +411,7 @@
       <h3 id="sound-title">音色</h3>
       <button id="sound-close" class="secondary" type="button">閉じる</button>
     </div>
-    <p class="chord-heading">どんな音で鳴らすかを選びます。再生しながら変えられます。全パターンに効きます。</p>
+    <p id="sound-about" class="chord-heading"></p>
     <h4>リード（メロディ）</h4>
     <div class="mix-fields">
       <label class="mix-field">音色<select id="mix-lead-voice"></select></label>
@@ -424,9 +424,9 @@
     </div>
     <h4>コード（和音）</h4>
     <div class="mix-fields">
-      <label class="mix-field">弾き方<select id="mix-chord-style"></select></label>
-      <label id="mix-arp-field" class="mix-field">速さ<select id="mix-arp-speed"></select></label>
-      <label class="mix-field">重ね方<select id="mix-voicing"></select></label>
+      <label class="mix-field song-only">弾き方<select id="mix-chord-style"></select></label>
+      <label id="mix-arp-field" class="mix-field song-only">速さ<select id="mix-arp-speed"></select></label>
+      <label class="mix-field song-only">重ね方<select id="mix-voicing"></select></label>
       <label class="mix-field">音の長さ<input id="mix-chord-hold" type="range" min="0" max="100" /><output id="mix-chord-hold-label"></output></label>
     </div>
     <h4>ベース（低い音）</h4>

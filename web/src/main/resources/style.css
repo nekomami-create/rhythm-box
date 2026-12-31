@@ -1562,6 +1562,10 @@ input[type="text"] {
   accent-color: var(--accent);
 }
 
+.listening .song-only {
+  display: none;
+}
+
 #sound-dialog h4 {
   margin: 14px 0 6px;
   color: var(--accent);

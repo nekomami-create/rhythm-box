@@ -15,7 +15,7 @@ import com.example.rhythmbox.core.PlaybackPlan
 import com.example.rhythmbox.core.ROW_BASS
 import com.example.rhythmbox.core.ROW_CHORD
 import com.example.rhythmbox.core.STEPS_PER_BAR
-import com.example.rhythmbox.core.SoundSet
+import com.example.rhythmbox.core.Song
 import com.example.rhythmbox.core.ToneSynth
 import com.example.rhythmbox.core.Voice
 import com.example.rhythmbox.core.noteRole
@@ -92,16 +92,14 @@ internal object RealtimeNotes {
         plan: PlaybackPlan,
         blockStartBar: Int,
         bpm: Int,
-        chip: Boolean,
-        leadVoice: ToneSynth.LeadVoice,
+        timbreOf: (Instrument) -> ToneSynth.Timbre,
         bassStyle: BassStyle,
         sampleRate: Int,
     ): List<NoteSpec> {
         val specs = mutableListOf<NoteSpec>()
-        val soundSet = if (chip) SoundSet.CHIP else SoundSet.NORMAL
-        val chordTimbre = ToneSynth.timbre(Instrument.CHORD, leadVoice, soundSet)
-        val bassTimbre = ToneSynth.timbre(Instrument.BASS, leadVoice, soundSet)
-        val leadTimbre = ToneSynth.timbre(Instrument.LEAD, if (chip) leadVoice else ToneSynth.LeadVoice.SQUARE)
+        val chordTimbre = timbreOf(Instrument.CHORD)
+        val bassTimbre = timbreOf(Instrument.BASS)
+        val leadTimbre = timbreOf(Instrument.LEAD)
 
         for (localBar in 0 until Appreciation.BLOCK) {
             val bar = blockStartBar + localBar
@@ -249,12 +247,17 @@ class LiveAppreciation internal constructor(
     private val chipDrumSamples: List<FloatArray>,
     /** 音の出口。音を出せるようになってから呼ぶ。 */
     private val mixerOn: (dynamic) -> MixerGraph,
+    /** 自分で選んだ音色と、音の長さ・揺れ。変えたら [remake] を呼ぶ。 */
+    private val soundNow: () -> Pair<ListeningSound, Song>,
     private val sampleRate: Int = PlaybackEngine.DEFAULT_SAMPLE_RATE,
 ) {
     /** 用意した（している）1 ブロック。 */
-    private class Block(val index: Int, val plan: PlaybackPlan, val seen: SeenBlock) {
+    private class Block(val index: Int, val plan: PlaybackPlan, var seen: SeenBlock) {
         /** ブロックの中のステップごとに、鳴らす音（トラックと中身）。鳴らしたら捨てる。 */
         var sounds = HashMap<Int, MutableList<Pair<Int, dynamic>>>()
+
+        /** 何回目の作り直しか。途中でまた変わったら、古いほうの続きは作らない。 */
+        var take = 0
     }
 
     /** ひとつの曲調の流れ。調は選ばせず、場面ごとに移り変わる（本家と同じ）。 */
@@ -327,6 +330,9 @@ class LiveAppreciation internal constructor(
     private var absoluteStep = 0
     private var pumping = false
 
+    /** 音色を変えて、作り直している。 */
+    private var remaking = false
+
     fun seenAt(step: Int): SeenBlock? = seenIn(tunes.lastOrNull { it.origin <= step }, step)
 
     /** いちばん新しい曲調が無かったとしたら、[step] にあったもの。 */
@@ -381,7 +387,6 @@ class LiveAppreciation internal constructor(
             tune.blocks.remove(index - KEPT_BLOCKS)
             tune.blocks[index] = block
             enqueueSounds(tune, block)
-            tune.work.addLast { tune.prepared = index + 1 }
         }
     }
 
@@ -392,37 +397,46 @@ class LiveAppreciation internal constructor(
     private fun enqueueSounds(tune: Tune, block: Block) {
         val status = block.seen.status
         val first = block.index * BLOCK_STEPS
+        val take = ++block.take
+        // まだ一度もそろっていないブロックは、古い音のままでも先に鳴らせるようにする。
+        fun stale() = take != block.take && tune.prepared > block.index
+        fun ahead(spec: RealtimeNotes.NoteSpec) = tune === pending || tune.origin + spec.absoluteStep >= absoluteStep
         val sounds = HashMap<Int, MutableList<Pair<Int, dynamic>>>()
         fun add(step: Int, track: Int, buffer: dynamic) {
             sounds.getOrPut(step - first) { mutableListOf() }.add(Pair(track, buffer))
         }
-        val specs = specsOf(block.plan, block.index, status)
+        // 作り直すときは、もう過ぎた音は要らない。
+        val specs = specsOf(block.plan, block.index, status).filter(::ahead)
         for (chunk in specs.chunked(CHUNK_SIZE)) {
-            // テンポを変えて作り直すときは、もう過ぎた音は要らない。
             tune.work.addLast {
-                for (spec in chunk) {
-                    if (tune === pending || tune.origin + spec.absoluteStep >= absoluteStep) add(spec.absoluteStep, spec.instrument.trackIndex, bufferOf(spec))
+                if (!stale()) for (spec in chunk) {
+                    if (ahead(spec)) add(spec.absoluteStep, spec.instrument.trackIndex, bufferOf(spec))
                 }
             }
         }
-        tune.work.addLast {
-            val drums = drumBuffersFor(status.recipe.chip)
+        val chipDrums = soundNow().first.chipDrums(status.recipe)
+        tune.work.addLast finish@{
+            if (stale()) return@finish
+            val drums = drumBuffersFor(chipDrums)
             for ((step, voice) in RealtimeNotes.extractDrumHits(block.plan, block.index * Appreciation.BLOCK)) {
                 add(step, voice, drums[voice])
             }
             block.sounds = sounds
+            tune.prepared = maxOf(tune.prepared, block.index + 1)
         }
     }
 
-    private fun specsOf(plan: PlaybackPlan, index: Int, status: Appreciation.Status) = RealtimeNotes.extractBlock(
-        plan,
-        index * Appreciation.BLOCK,
-        status.bpm,
-        status.recipe.chip,
-        status.recipe.leadVoice,
-        status.recipe.bassStyle,
-        sampleRate,
-    )
+    private fun specsOf(plan: PlaybackPlan, index: Int, status: Appreciation.Status): List<RealtimeNotes.NoteSpec> {
+        val (sound, levels) = soundNow()
+        return RealtimeNotes.extractBlock(
+            plan,
+            index * Appreciation.BLOCK,
+            status.bpm,
+            { sound.timbre(it, status.recipe, levels) },
+            sound.bass(status.recipe),
+            sampleRate,
+        )
+    }
 
     /** 絵に描くためのもの。番号は、[origin] から始まる全体の通しにする。 */
     private fun seenBlock(plan: PlaybackPlan, index: Int, status: Appreciation.Status, origin: Int): SeenBlock {
@@ -471,6 +485,7 @@ class LiveAppreciation internal constructor(
         val wanted = if (tune === next) 1 else blockAt(tune) + LOOKAHEAD_BLOCKS + 1
         if (tune.work.isEmpty() && tune.queued < wanted) enqueueBlock(tune)
         tune.work.removeFirstOrNull()?.invoke()
+        if (latest.work.isEmpty()) remaking = false
         if (next != null && next.prepared > 0) turnTo(next)
     }
 
@@ -480,8 +495,8 @@ class LiveAppreciation internal constructor(
         fun tick() {
             if (!pumping) return
             pumpOnce()
-            // 曲調を待っているあいだは、休みを短くして早く替える。
-            window.setTimeout(::tick, if (pending != null) HURRIED_INTERVAL_MS else PUMP_INTERVAL_MS)
+            // 曲調や音色を待っているあいだは、休みを短くして早く替える。
+            window.setTimeout(::tick, if (pending != null || remaking) HURRIED_INTERVAL_MS else PUMP_INTERVAL_MS)
         }
         tick()
     }
@@ -509,10 +524,7 @@ class LiveAppreciation internal constructor(
         pending = null
         // 絵がなじむ間をとって、1 拍は先にする。
         next.origin = (absoluteStep + TURN_STEPS + STEPS_PER_BAR - 1) / STEPS_PER_BAR * STEPS_PER_BAR
-        for ((index, block) in next.blocks.toMap()) {
-            next.blocks[index] = Block(index, block.plan, seenBlock(block.plan, index, block.seen.status, next.origin))
-                .also { it.sounds = block.sounds }
-        }
+        for (block in next.blocks.values) block.seen = seenBlock(block.plan, block.index, block.seen.status, next.origin)
         // まだ鳴り始めていない曲調は、飛ばされた。
         while (tunes.last().origin > 0 && tunes.last().origin >= next.origin) tunes.removeLast()
         tunes.addLast(next)
@@ -532,6 +544,19 @@ class LiveAppreciation internal constructor(
         for (block in upcoming) block.seen.status = block.seen.status.copy(bpm = bpm)
         if (tune.origin <= absoluteStep) transport.bpm.value = bpm
         if (done) for (block in upcoming.sortedBy { it.index }) enqueueSounds(tune, block)
+    }
+
+    /** 音色が変わった。流れている音を止めずに、これから鳴るぶんを作り直す。 */
+    fun remake() {
+        if (ctx == null) return
+        for (tune in listOfNotNull(tunes.last(), pending)) {
+            val at = if (tune === pending) 0 else blockAt(tune)
+            for (block in tune.blocks.values.filter { it.index >= at }.sortedBy { it.index }) {
+                block.seen = seenBlock(block.plan, block.index, block.seen.status, tune.origin)
+                enqueueSounds(tune, block)
+            }
+        }
+        remaking = true
     }
 
     // --- 再生 ---------------------------------------------------------------
@@ -617,7 +642,7 @@ class LiveAppreciation internal constructor(
         /** 使い回すために残しておく音の数。 */
         const val KEPT_SOUNDS = 64
 
-        /** 用意を進める間隔（ミリ秒）。後ろは、曲調を待っているあいだ。 */
+        /** 用意を進める間隔（ミリ秒）。後ろは、曲調や音色を待っているあいだ。 */
         const val PUMP_INTERVAL_MS = 15
         const val HURRIED_INTERVAL_MS = 4
     }

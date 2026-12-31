@@ -11,25 +11,36 @@ import com.example.rhythmbox.core.SoundSet
 import com.example.rhythmbox.core.ToneSynth
 import org.w3c.dom.HTMLButtonElement
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.HTMLSelectElement
 import org.w3c.dom.events.Event
 
 /**
  * 「音色」。どんな音で、どう弾くかを、ドラム・コード・ベース・リードごとに決める。
  *
  * 本家ではミキサーの中にあるもの。音量のつまみに埋もれて見つけにくいので、別の道具に分けた。
- * 鑑賞モードの音色は曲調が決めるので、そこでは出さない。
+ * 鑑賞モードで開いたときは、流れている音の音色を変える（[AppreciationScreen.sound]）。そこでは
+ * 「曲調にまかせる」も選べる。
  */
 object SoundDialog {
-    private val song: Song get() = SongStore.song
+    private val listening: Boolean get() = currentScreen == "appreciate"
+    private val song: Song get() = if (listening) AppreciationScreen.mix else SongStore.song
 
     /** 音を用意し直す。 */
     private var onSound: () -> Unit = {}
     private val fields = SettingFields { song }
 
+    /** 鑑賞モードでも選べる音色の欄を、いまの設定に合わせ直す処理。 */
+    private val voices = mutableListOf<() -> Unit>()
+
     fun init(onSound: () -> Unit) {
         this.onSound = onSound
         val dialog = byId<HTMLElement>("sound-dialog")
         byId<HTMLButtonElement>("tool-sound").onclick = {
+            dialog.classList.toggle("listening", listening)
+            byId<HTMLElement>("sound-title").textContent = if (listening) "音色（鑑賞モード）" else "音色"
+            byId<HTMLElement>("sound-about").textContent =
+                if (listening) "流れている音だけに効きます。曲は変わりません。選んだ音は、曲調を変えてもそのままです。"
+                else "どんな音で鳴らすかを選びます。再生しながら変えられます。全パターンに効きます。"
             refresh()
             dialog.asDynamic().showModal()
         }
@@ -37,13 +48,22 @@ object SoundDialog {
         // 中身は子要素が覆っているので、dialog 自身へのクリックは枠の外（背景）だけ。
         dialog.addEventListener("click", { e: Event -> if (e.target == dialog) dialog.asDynamic().close() })
 
-        fields.choice("mix-sound-set", SoundSet.entries, { it.soundSet }, { it.label }) { change(song.copy(soundSet = it)) }
-        fields.choice("mix-drum-kit", DrumKit.entries, { it.drumKit }, { it.label }) { change(song.copy(drumKit = it)) }
+        voice("mix-sound-set", SoundSet.entries, { it.label }, { it.soundSet }, { song, it -> song.copy(soundSet = it) }, { it.soundSet }) { sound, it ->
+            sound.copy(soundSet = it)
+        }
+        voice("mix-drum-kit", DrumKit.entries, { it.label }, { it.drumKit }, { song, it -> song.copy(drumKit = it) }, { it.drumKit }) { sound, it ->
+            sound.copy(drumKit = it)
+        }
+        voice("seq-bass-style", BassStyle.entries, Words::of, { it.bassStyle }, { song, it -> song.copy(bassStyle = it) }, { it.bassStyle }) { sound, it ->
+            sound.copy(bassStyle = it)
+        }
+        voice(
+            "mix-lead-voice", ToneSynth.LeadVoice.entries, { it.label },
+            { it.leadVoice }, { song, it -> song.copy(leadVoice = it) }, { it.leadVoice },
+        ) { sound, it -> sound.copy(leadVoice = it) }
         fields.choice("mix-chord-style", ChordStyle.entries, { it.chordStyle }, { it.label }) { change(song.copy(chordStyle = it)) }
         fields.choice("mix-voicing", ChordVoicing.entries, { it.chordVoicing }, { it.label }) { change(song.copy(chordVoicing = it)) }
         fields.choice("mix-arp-speed", ArpeggioSpeed.entries, { it.arpeggioSpeed }, { it.label }) { change(song.copy(arpeggioSpeed = it)) }
-        fields.choice("seq-bass-style", BassStyle.entries, { it.bassStyle }, Words::of) { change(song.copy(bassStyle = it)) }
-        fields.choice("mix-lead-voice", ToneSynth.LeadVoice.entries, { it.leadVoice }, { it.label }) { change(song.copy(leadVoice = it)) }
         fields.slider("mix-vibrato", { it.leadVibrato }, ::vibratoLabel, onChange = { change(song.copy(leadVibrato = it)) })
         val holds = listOf(
             "mix-chord-hold" to Instrument.CHORD,
@@ -59,7 +79,44 @@ object SoundDialog {
         refresh()
     }
 
+    /**
+     * 曲でも鑑賞モードでも選べる欄。曲では [inSong] を読んで [toSong] で書き、
+     * 鑑賞モードでは [heard] を読んで [toHeard] で書く（null は「曲調にまかせる」）。
+     */
+    private fun <T : Enum<T>> voice(
+        id: String,
+        entries: List<T>,
+        label: (T) -> String,
+        inSong: (Song) -> T,
+        toSong: (Song, T) -> Song,
+        heard: (ListeningSound) -> T?,
+        toHeard: (ListeningSound, T?) -> ListeningSound,
+    ) {
+        val select = byId<HTMLSelectElement>(id)
+        val named = entries.map { it.name to label(it) }
+        var shownFor: Boolean? = null
+        voices += {
+            if (shownFor != listening) select.setOptions(if (listening) listOf("" to "曲調にまかせる") + named else named)
+            shownFor = listening
+            select.value = (if (listening) heard(AppreciationScreen.sound) else inSong(SongStore.song))?.name ?: ""
+        }
+        select.addEventListener("change", {
+            val picked = entries.firstOrNull { it.name == select.value }
+            if (listening) {
+                AppreciationScreen.changeSound(toHeard(AppreciationScreen.sound, picked))
+                refresh()
+            } else if (picked != null) {
+                change(toSong(song, picked))
+            }
+        })
+    }
+
     private fun change(next: Song) {
+        if (listening) {
+            AppreciationScreen.changeSound(AppreciationScreen.sound, next)
+            refresh()
+            return
+        }
         SongStore.update { next }
         refresh()
         onSound()
@@ -68,6 +125,7 @@ object SoundDialog {
     /** 表示を、開いている曲の設定に合わせる。 */
     fun refresh() {
         fields.sync()
+        for (voice in voices) voice()
         // 効かないときに出ていても選びようがない。
         byId<HTMLElement>("mix-arp-field").classList.toggle("hidden", !song.chordStyle.chipArpeggio)
     }
