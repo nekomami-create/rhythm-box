@@ -144,7 +144,7 @@ object Tutorial {
                 { all("#lead-randomize") }, done = { it.patterns != SongStore.song.patterns },
             ),
             Step(
-                "lead", "メロディを自分で直します。光っている青いマスを押して、音を 1 つ入れてください。青いマスは、コードに合う音です。",
+                "lead", "メロディを自分で直します。光っている青緑のマスを押して、音を 1 つ入れてください。青緑のマスは、コードに合う音です。",
                 { listOfNotNull(blueCell()) }, done = { it.patterns != SongStore.song.patterns },
             ),
             Step(
@@ -449,7 +449,7 @@ object Tutorial {
     private fun cell(row: Int, step: Int): HTMLElement? =
         all("#seq-grid .seq-row").getOrNull(row)?.querySelectorAll(".seq-cell")?.item(step) as? HTMLElement
 
-    /** まだ音の無い青いマスのうち、いま見えている範囲の真ん中に近いもの。 */
+    /** まだ音の無い青緑のマスのうち、いま見えている範囲の真ん中に近いもの。 */
     private fun blueCell(): HTMLElement? {
         val roll = byId<HTMLElement>("lead-roll").getBoundingClientRect()
         val bottom = minOf(roll.bottom, byId<HTMLElement>("guide").getBoundingClientRect().top)
