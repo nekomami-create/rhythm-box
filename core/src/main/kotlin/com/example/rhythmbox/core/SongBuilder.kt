@@ -115,7 +115,11 @@ object SongBuilder {
     ): Song {
         val total = normalizeBars(bars)
         val slots = sections(total)
-        val layout = slots.flatMap { slot -> List(slot.blocks) { slot.patternIndex } }
+        // 12 小節のブルースのような長い型は、幕を作らず、曲の終わりまで繰り返す。
+        val first = recipe.pickProgression(random)
+        val layout =
+            if (first.long) List(total / BLOCK) { it % (first.degrees.size / BLOCK) }
+            else slots.flatMap { slot -> List(slot.blocks) { slot.patternIndex } }
         // 幕を全部組めるだけの長さがある曲だけ、幕ごとに進行そのものを選び直す。
         // 短い曲は今までどおり 1 本の進行を頭から敷くだけにする。
         val structured = layout.size >= SECTION_TEMPLATE.size
@@ -136,7 +140,10 @@ object SongBuilder {
             changesByPattern[patternIndex] = List(BLOCK) { dressed.changes[(offset + it).mod(size)] }
             keyByPattern[patternIndex] = melodyKey
         }
-        if (structured) {
+        if (first.long) {
+            val dressed = Harmony.dress(first, key, recipe.seventhChance, random)
+            for (patternIndex in layout.distinct()) lay(patternIndex, dressed, patternIndex * BLOCK, first.keyFor(key))
+        } else if (structured) {
             // 幕ごとに進行をまるごと選び直す。曲のどこを切っても同じ数本の
             // 進行を使い回すだけだと曲の中での「幅」が出ないので、パターン
             // （＝幕の役割）が初めて出てくるたびに別の進行を引き、出だしの
@@ -144,10 +151,11 @@ object SongBuilder {
             // 終わったりすると、幕の変わり目が不自然に聞こえるので、そこは避ける。
             for (slot in slots) {
                 if (slot.patternIndex in chordsByPattern) continue
-                val progression = recipe.pickProgression(random)
+                val progression =
+                    if (chordsByPattern.isEmpty()) first else recipe.progressions.filterNot { it.long }.random(random)
                 val melodyKey = progression.keyFor(key)
                 val dressed = Harmony.dress(progression, key, recipe.seventhChance, random)
-                lay(slot.patternIndex, dressed, Harmony.startsOf(dressed.chords, melodyKey, BLOCK).random(random), melodyKey)
+                lay(slot.patternIndex, dressed, Harmony.startsOf(dressed.chords, melodyKey, BLOCK, dressed.changes).random(random), melodyKey)
             }
             // I7 のように次の行き先が決まっている和音で終わる幕は、次の幕がそこから
             // 始まらないなら、ふつうの和音に戻す。
@@ -164,11 +172,10 @@ object SongBuilder {
         } else {
             // 曲としてのまとまりを持たせるには短すぎる曲は、進行を 1 本だけ選び、
             // 頭から流れのまま敷く（今までどおりの振る舞い）。
-            val progression = recipe.pickProgression(random)
-            val dressed = Harmony.dress(progression, key, recipe.seventhChance, random)
+            val dressed = Harmony.dress(first, key, recipe.seventhChance, random)
             var barCursor = 0
             for (slot in slots) {
-                lay(slot.patternIndex, dressed, barCursor, progression.keyFor(key))
+                lay(slot.patternIndex, dressed, barCursor, first.keyFor(key))
                 barCursor += slot.blocks * BLOCK
             }
         }

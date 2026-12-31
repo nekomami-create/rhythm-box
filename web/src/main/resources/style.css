@@ -551,6 +551,12 @@ button.secondary:disabled {
   background: var(--accent-dim);
 }
 
+.home-genre[aria-expanded="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
 .home-buttons button {
   max-width: 100%;
   overflow-wrap: anywhere;
@@ -834,6 +840,41 @@ button.secondary:disabled {
   font-weight: 600;
 }
 
+/* ゲームの場面。ジャンルの下に、ひと回り小さく。 */
+.scenes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 10px 0 12px;
+  padding-left: 10px;
+  border-left: 3px solid var(--accent);
+}
+
+.scenes.hidden {
+  display: none;
+}
+
+.appr-genres + .scenes {
+  margin-top: 0;
+}
+
+.scenes button {
+  padding: 7px 12px;
+  border: 1px solid var(--accent-dim);
+  border-radius: 999px;
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#appr-scenes button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
 /* 1 行に収めて、横に送る。 */
 @media (max-width: 720px) {
   .appr-genres {
@@ -844,6 +885,12 @@ button.secondary:disabled {
     overflow-x: auto;
     scrollbar-width: none;
   }
+}
+
+/* 「ダンジョン」のような言葉の途中では折り返さない。 */
+#appr-scene {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 #appr-sky,

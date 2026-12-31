@@ -69,7 +69,8 @@ object Harmony {
         // 7th の色付けが先。あとから掛けると、sus4 にして 3 度を預けた和音に
         // また 3 度が戻ってくる（7th は 3 度の上に積む音なので）。
         val coloured = enrichSevenths(progression.chords(key), progression.keyFor(key), seventhChance, random)
-        val hung = sprinkleSus4(coloured, random)
+        // ブルースは 3 度と 7 度のぶつかりが味なので、3 度を預けない。
+        val hung = if (progression.long) coloured else sprinkleSus4(coloured, random)
         // sus4 は次の小節の頭で解ける。途中で別の和音へ移る小節では解けない。
         return Dressed(hung.mapIndexed { bar, chord -> if (changes[bar].isEmpty()) chord else coloured[bar] }, changes)
     }
@@ -90,10 +91,19 @@ object Harmony {
         ChordQuality.SUS4, ChordQuality.SEVENTH_SUS4, ChordQuality.DIMINISHED, ChordQuality.HALF_DIMINISHED,
     )
 
-    /** [cycle] から [length] 小節を切り出すとき、始まりも終わりも不自然にならない始め方。 */
-    fun startsOf(cycle: List<Chord>, key: MusicKey, length: Int): List<Int> =
+    /**
+     * [cycle] から [length] 小節を切り出すとき、始まりも終わりも不自然にならない始め方。
+     * [changes] は小節の途中で変わる和音。あれば、終わりはその最後の和音で見る。
+     */
+    fun startsOf(
+        cycle: List<Chord>,
+        key: MusicKey,
+        length: Int,
+        changes: List<List<MelodyGenerator.ChordChange>> = emptyList(),
+    ): List<Int> =
         cycle.indices.filter { start ->
-            !hanging(cycle[start], key) && !hanging(cycle[(start + length - 1).mod(cycle.size)], key)
+            val end = (start + length - 1).mod(cycle.size)
+            !hanging(cycle[start], key) && !hanging(changes.getOrNull(end)?.lastOrNull()?.chord ?: cycle[end], key)
         }.ifEmpty { listOf(0) }
 
     /**

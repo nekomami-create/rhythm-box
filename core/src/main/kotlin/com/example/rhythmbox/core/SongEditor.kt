@@ -247,7 +247,7 @@ object SongEditor {
             melodyKey = progression.keyFor(key)
             // 曲構成がまだ無いときは、進行の長さぶんの構成を作ってから埋める。
             val arrangement = next.arrangement.ifEmpty {
-                listOf(ArrangementStep(patternIndex, progression.degrees.size.coerceAtMost(8)))
+                listOf(ArrangementStep(patternIndex, progression.degrees.size))
             }
             val chords = progression.fill(melodyKey, arrangement.sumOf { it.repeat })
             // 使った音階を曲の調として残す。残さないとコードから推定し直され、

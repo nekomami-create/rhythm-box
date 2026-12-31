@@ -195,4 +195,46 @@ class NaturalProgressionTest {
         assertEquals("C E F Fm", names(ProgressionTemplate.MAJOR_TO_MINOR))
         assertEquals("FM7 Em7 Dm7 CM7", names(ProgressionTemplate.STAIRS))
     }
+
+    @Test
+    fun `the blues goes round in twelve bars, all the way through a song`() {
+        val round = "C7 F7 C7 C7 F7 F7 C7 C7 G7 F7 C7 G7".split(" ")
+        val recipe = Genre.ROCK.recipe().copy(progressions = listOf(ProgressionTemplate.BLUES, ProgressionTemplate.KOMURO))
+        var sung = 0
+        for (seed in 0 until 40) for (bars in listOf(8, 16, 32, 64)) {
+            val song = SongBuilder.build(Song.newSong("s", "x", 0L), recipe, MusicKey(0), bars, Random(seed))
+            val chords = song.arrangement.flatMap { it.chords }.map { it.name }
+            // 途中だけブルースになることはない。
+            if (chords.first() == "C7") {
+                sung++
+                assertEquals("seed=$seed bars=$bars", List(bars) { round[it % 12] }, chords)
+            } else assertTrue("seed=$seed bars=$bars", "F7" !in chords)
+        }
+        assertTrue(sung > 0)
+    }
+
+    @Test
+    fun `the blues keeps going round while listening, and still comes home`() {
+        val round = "C7 F7 C7 C7 F7 F7 C7 C7 G7 F7 C7 G7".split(" ")
+        var heard = 0
+        for (seed in 0 until 80) {
+            val stream = Appreciation.Stream(Genre.ROCK, MusicKey(0), random = Random(seed))
+            if (stream.status.progression != ProgressionTemplate.BLUES) {
+                repeat(12) { stream.grow(); if (stream.status.blocksIntoEra > 1) assertTrue(stream.status.progression != ProgressionTemplate.BLUES) }
+                continue
+            }
+            heard++
+            repeat(11) { stream.grow() }
+            val plan = stream.plan()
+            assertEquals("seed=$seed", List(48) { round[it % 12] }, List(48) { plan.chordAt(it, 0).name })
+        }
+        assertTrue(heard > 0)
+    }
+
+    @Test
+    fun `the cliche climbs by semitones, and the groove rocks between two chords`() {
+        assertEquals(listOf("C Caug", "C6 C7", "F Fm", "C G"), labels(ProgressionTemplate.CLICHE, MusicKey(0)))
+        assertEquals(listOf("Dm7", "G7", "Dm7", "G7"), labels(ProgressionTemplate.GROOVE, MusicKey(0)))
+        assertEquals(listOf("Am7", "D7", "Am7", "D7"), labels(ProgressionTemplate.GROOVE, MusicKey(9, Scale.DORIAN)))
+    }
 }

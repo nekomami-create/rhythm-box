@@ -375,7 +375,7 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
 
     /**
      * 鑑賞モードを始める。[genre]・[key] を渡さなければ、そこもおまかせになる。
-     * [scene] は [genre] がゲーム音楽で、場面を選んで始めたいときだけ渡す。
+     * [scene] は [genre] がゲームで、場面を選んで始めたいときだけ渡す。
      */
     fun startAppreciating(genre: Genre?, key: MusicKey?, scene: GameScene?) {
         if (_uiState.value.isPlaying) stop()

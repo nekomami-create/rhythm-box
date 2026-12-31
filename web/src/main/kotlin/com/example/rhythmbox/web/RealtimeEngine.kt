@@ -6,6 +6,7 @@ import com.example.rhythmbox.core.Bassline
 import com.example.rhythmbox.core.Chord
 import com.example.rhythmbox.core.DRUM_COUNT
 import com.example.rhythmbox.core.DrumSynth
+import com.example.rhythmbox.core.GameScene
 import com.example.rhythmbox.core.Genre
 import com.example.rhythmbox.core.Instrument
 import com.example.rhythmbox.core.NoteRole
@@ -244,6 +245,7 @@ class SeenBlock(
  */
 class LiveAppreciation internal constructor(
     genre: Genre?,
+    scene: GameScene?,
     private val drumSamples: List<FloatArray>,
     private val chipDrumSamples: List<FloatArray>,
     /** 音の出口。音を出せるようになってから呼ぶ。 */
@@ -265,8 +267,8 @@ class LiveAppreciation internal constructor(
      * ひとつの曲調の流れ。調は選ばせず、場面ごとに移り変わる（本家と同じ）。
      * おまかせなら、約 90 秒ごとにジャンルも替わる。
      */
-    private inner class Tune(genre: Genre?) {
-        val stream = Appreciation.Stream(genre, null, random = Random(Random.Default.nextInt()), wander = genre == null)
+    private inner class Tune(genre: Genre?, scene: GameScene?) {
+        val stream = Appreciation.Stream(genre, null, scene, random = Random(Random.Default.nextInt()), wander = genre == null)
 
         /** 全体の何ステップ目から鳴らすか。決まるまでは仮に 0。 */
         var origin = 0
@@ -297,7 +299,7 @@ class LiveAppreciation internal constructor(
     }
 
     /** 鳴っている流れと、その前後。始まる順に並ぶ。 */
-    private val tunes = ArrayDeque(listOf(Tune(genre)))
+    private val tunes = ArrayDeque(listOf(Tune(genre, scene)))
 
     /** 裏で用意している、次の曲調。 */
     private var pending: Tune? = null
@@ -520,8 +522,8 @@ class LiveAppreciation internal constructor(
     // --- 聴きながら変える ----------------------------------------------------
 
     /** 曲調を変える。null ならおまかせ。用意ができたところで、次の小節から替わる。 */
-    fun change(genre: Genre?) {
-        pending = Tune(genre)
+    fun change(genre: Genre?, scene: GameScene?) {
+        pending = Tune(genre, scene)
     }
 
     /** 用意のできた曲調を、次の小節の頭から鳴らすことにする。 */

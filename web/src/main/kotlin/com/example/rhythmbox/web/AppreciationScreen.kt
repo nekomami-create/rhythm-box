@@ -2,6 +2,7 @@ package com.example.rhythmbox.web
 
 import com.example.rhythmbox.core.DrumKit
 import com.example.rhythmbox.core.DrumSynth
+import com.example.rhythmbox.core.GameScene
 import com.example.rhythmbox.core.Genre
 import com.example.rhythmbox.core.PlaybackEngine
 import com.example.rhythmbox.core.STEPS_PER_BAR
@@ -34,6 +35,10 @@ object AppreciationScreen {
     /** 選んである曲調。null は「おまかせ」。 */
     private var genre: Genre? = null
     private val genreButtons = mutableListOf<Pair<Genre?, HTMLButtonElement>>()
+
+    /** ゲームを選んでいるときの場面。null は「おまかせ」。 */
+    private var scene: GameScene? = null
+    private lateinit var scenes: SceneRow
 
     /** 音の出口。使い回す。 */
     private var graph: MixerGraph? = null
@@ -76,6 +81,7 @@ object AppreciationScreen {
             row.appendChild(button)
             genreButtons += choice to button
         }
+        scenes = SceneRow(byId("appr-scenes")) { choose(genre, it) }
         redrawGenres()
 
         val button = byId<HTMLButtonElement>("appr-generate")
@@ -85,14 +91,17 @@ object AppreciationScreen {
     }
 
     /** 曲調を選ぶ。止まっていれば流し始め、流れていれば、止めずに次の小節から変える。 */
-    private fun choose(next: Genre?) {
+    private fun choose(next: Genre?, at: GameScene? = null) {
         genre = next
+        scene = at
         redrawGenres()
-        if (engine == null) play() else if (sounding) engine?.change(next)
+        if (engine == null) play() else if (sounding) engine?.change(next, at)
     }
 
     private fun redrawGenres() {
         for ((choice, button) in genreButtons) button.setAttribute("aria-pressed", (choice == genre).toString())
+        scenes.show(genre)
+        scenes.press(scene)
     }
 
     /** 流し始める。もう流れていれば、そのまま。 */
@@ -106,8 +115,8 @@ object AppreciationScreen {
         status.textContent = "準備しています…"
         window.setTimeout({
             try {
-                val asked = genre
-                val live = LiveAppreciation(asked, drumSamples, chipDrumSamples, ::outlet, { sound to mix }, sampleRate)
+                val asked = genre to scene
+                val live = LiveAppreciation(genre, scene, drumSamples, chipDrumSamples, ::outlet, { sound to mix }, sampleRate)
                 engine = live
                 live.start start@{
                     if (engine !== live) {
@@ -120,7 +129,7 @@ object AppreciationScreen {
                     button.showPlaying(true)
                     button.disabled = false
                     // 準備を待つあいだに、選び直していた。
-                    if (genre != asked) live.change(genre)
+                    if (genre to scene != asked) live.change(genre, scene)
                     Tools.redraw()
                     startPicture(live)
                 }
@@ -198,7 +207,7 @@ object AppreciationScreen {
             listOf(
                 block.chords[step - block.startStep].name,
                 status.section.label,
-                "${status.genre.label} ・ ${status.key.name} ・ ${status.bpm} BPM",
+                "${status.label} ・ ${status.key.name} ・ ${status.bpm} BPM",
             ),
         )
         // 次の進行は、始まる 1 小節前から見せる。

@@ -181,7 +181,7 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         }
         weather.follow(dt)
         // ジャンルを選び直したときと、おまかせで次のジャンルへ移る少し前からほどける。
-        tanuki.scattered = live.changing || live.seenAt(step + SCATTER_STEPS)?.let { it.status.genre != block.status.genre } == true
+        tanuki.scattered = live.changing || live.seenAt(step + SCATTER_STEPS)?.let { it.status.label != block.status.label } == true
         val chord = block.chords[step - block.startStep]
         val tones = chord.voicing().map { it.mod(12) }
         val slow = 1 - exp(-dt * 2.2)

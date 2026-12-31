@@ -104,7 +104,7 @@ fun AppreciationScreen(state: RhythmUiState, viewModel: RhythmViewModel) {
         GenreDialog(
             title = "鑑賞モードを始める",
             confirmLabel = "始める",
-            note = "最初のジャンルだけ選べます。始めたらジャンルは変わりません。" +
+            note = "最初のジャンルだけ選べます。始めたらジャンル（ゲームは場面も）は変わりません。" +
                 "調とテンポはおまかせで決まり、しばらく流すと場面ごと移り変わっていきます。",
             showOptions = false,
             allowRandom = true,
@@ -131,7 +131,7 @@ private fun AppreciationStatusCard(status: Appreciation.Status, chord: Chord?) {
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = status.genre.label,
+                    text = status.label,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                 )

@@ -89,7 +89,7 @@ object Words {
         RhythmStyle.BREAKBEAT -> "キックを拍からずらし、ハットを細かく"
         RhythmStyle.HIPHOP -> "キックを拍からずらし、音は少なめに"
         RhythmStyle.LATIN -> "リムの「カッ」という音が主役"
-        RhythmStyle.CHIP_DRIVE -> "ゲーム音楽向け。キックもベースも休まない"
+        RhythmStyle.CHIP_DRIVE -> "ゲーム向け。キックもベースも休まない"
         RhythmStyle.HARD_ROCK -> "コードとベースを休まず刻む"
         RhythmStyle.DIGITAL -> "ベースがとても細かく動く、電子音楽の形"
     }

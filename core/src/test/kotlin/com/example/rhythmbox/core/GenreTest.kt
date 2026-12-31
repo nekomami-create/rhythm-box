@@ -137,7 +137,8 @@ class GenreTest {
     fun `hard rock stays in the minor scale`() {
         // 長調の型が混ざると、狙っている暗さが毎回は出なくなる。
         val aMinor = MusicKey(9, Scale.NATURAL_MINOR)
-        for (template in Genre.HARD_ROCK.progressions) {
+        // ブルースだけは別。長調でも短調でもない、7th の濁りで押す型なので。
+        for (template in Genre.HARD_ROCK.progressions - ProgressionTemplate.BLUES) {
             val tonic = template.chords(aMinor).first()
             assertTrue(
                 "${template.name} が短調で始まっていない（${tonic.name}）",

@@ -403,4 +403,19 @@ class AppreciationTest {
             assertNotNull(plan.chordAt(0))
         }
     }
+
+    @Test
+    fun `a chosen game scene stays, and an open choice moves on`() {
+        val town = Appreciation.Stream(Genre.GAME, null, GameScene.TOWN, random = Random(4))
+        assertEquals("ゲーム（街）", town.status.label)
+        repeat(120) {
+            town.grow()
+            assertEquals(GameScene.TOWN, town.status.scene)
+            assertEquals(GameScene.TOWN.recipe(), town.status.recipe)
+        }
+        val open = Appreciation.Stream(Genre.GAME, null, random = Random(4))
+        val seen = buildSet { repeat(200) { open.grow(); add(open.status.scene) } }
+        assertTrue("$seen", seen.size > 1 && null !in seen)
+        assertEquals("ロック", Appreciation.Stream(Genre.ROCK, null, random = Random(1)).status.label)
+    }
 }

@@ -28,8 +28,14 @@ data class ProgressionTemplate(
      */
     val shifts: List<Int> = emptyList(),
 ) {
-    /** [bar] 小節目（0 始まり）の [step] から、[degree] 度の和音に変わる。 */
-    data class Passing(val bar: Int, val step: Int, val degree: Int)
+    /** [bar] 小節目（0 始まり）の [step] から、[degree] 度の和音に変わる。[quality] が null なら音階どおりの響き。 */
+    data class Passing(val bar: Int, val step: Int, val degree: Int, val quality: ChordQuality? = null)
+
+    /**
+     * 2 ブロックに収まらない、長い型か（12 小節のブルース）。途中で切ると別の進行に
+     * なってしまうので、ほかの型と混ぜず、曲全体をこの型の繰り返しで作る。
+     */
+    val long: Boolean get() = degrees.size > SongBuilder.BLOCK * 2
 
     /** [key] での実際の和音。1 小節に 1 つ（小節の頭のぶん）。 */
     fun chords(key: MusicKey): List<Chord> {
@@ -49,7 +55,10 @@ data class ProgressionTemplate(
         val diatonic = keyFor(key).diatonicChords()
         return degrees.indices.map { bar ->
             passing.filter { it.bar == bar }.sortedBy { it.step }
-                .map { MelodyGenerator.ChordChange(diatonic[it.degree], it.step) }
+                .map {
+                    val chord = diatonic[it.degree]
+                    MelodyGenerator.ChordChange(chord.copy(quality = it.quality ?: chord.quality), it.step)
+                }
         }
     }
 
@@ -400,6 +409,42 @@ data class ProgressionTemplate(
             scale = Scale.MAJOR,
         )
 
+        /**
+         * 12 小節のブルース。I7・IV7・V7 だけで一周する。
+         * どの和音も 7th のまま落ち着くので、行き先を待つ和音としては扱わない（[long]）。
+         */
+        val BLUES = ProgressionTemplate(
+            "ブルース進行",
+            listOf(0, 3, 0, 0, 3, 3, 0, 0, 4, 3, 0, 4),
+            List(12) { ChordQuality.SEVENTH },
+            scale = Scale.MAJOR,
+        )
+
+        /**
+         * I Iaug - I6 I7 - IV iv - I V。真ん中の 1 音だけが半音ずつ上がり（ソ・ソ♯・ラ・シ♭）、
+         * IV へ抜けて、iv で陰ってから帰る。
+         */
+        val CLICHE = ProgressionTemplate(
+            "クリシェ進行",
+            listOf(0, 0, 3, 0),
+            listOf(null, ChordQuality.SIXTH, null, null),
+            scale = Scale.MAJOR,
+            passing = listOf(
+                Passing(0, 8, 0, ChordQuality.AUGMENTED),
+                Passing(1, 8, 0, ChordQuality.SEVENTH),
+                Passing(2, 8, 3, ChordQuality.MINOR),
+                Passing(3, 8, 4),
+            ),
+        )
+
+        /** i7 - IV7。解決せずに 2 つを行き来する。明るい IV を持つドリアンの響き。 */
+        val GROOVE = ProgressionTemplate(
+            "i7-IV7",
+            listOf(0, 3, 0, 3),
+            listOf(ChordQuality.MINOR_SEVENTH, ChordQuality.SEVENTH, ChordQuality.MINOR_SEVENTH, ChordQuality.SEVENTH),
+            scale = Scale.DORIAN,
+        )
+
         /** vi - IV - I - ii iii IV V。最後の小節だけ、1 拍ずつ駆け上がって頭へ戻る。 */
         val CLIMB = ProgressionTemplate(
             "駆け上がり進行",
@@ -460,7 +505,7 @@ data class GenreRecipe(
  *
  * ゲーム音楽は 1 つの型ではなく、場面ごとに速さも明暗もまるで違う。
  * ジャンルを 5 つに割るとほかのジャンルと並びが釣り合わないので、
- * 「ゲーム音楽」の中の選択肢として持たせている。
+ * 「ゲーム」の中の選択肢として持たせている。
  */
 enum class GameScene(
     val label: String,
@@ -576,6 +621,7 @@ enum class Genre(
             ProgressionTemplate.RUSTY_NAIL,
             ProgressionTemplate.FANFARE,
             ProgressionTemplate.MAJOR_TO_MINOR,
+            ProgressionTemplate.BLUES,
         ),
         MelodyDensity.NORMAL,
         bassStyle = BassStyle.FIFTH,
@@ -595,6 +641,7 @@ enum class Genre(
             ProgressionTemplate.MINOR_TWO_FIVE,
             ProgressionTemplate.YUKI_INTRO,
             ProgressionTemplate.RUSTY_NAIL,
+            ProgressionTemplate.BLUES,
         ),
         MelodyDensity.NORMAL,
         // 7th は足さない。角が取れて、歪んだギターで押す感じが消える。
@@ -643,6 +690,7 @@ enum class Genre(
             ProgressionTemplate.DESCENT,
             ProgressionTemplate.AUTUMN_LEAVES,
             ProgressionTemplate.MAJOR_TO_MINOR,
+            ProgressionTemplate.CLICHE,
         ),
         MelodyDensity.SPARSE,
         seventhChance = 0.45,
@@ -662,6 +710,7 @@ enum class Genre(
             ProgressionTemplate.HANA,
             ProgressionTemplate.AUTUMN_LEAVES,
             ProgressionTemplate.STAIRS,
+            ProgressionTemplate.GROOVE,
         ),
         MelodyDensity.BUSY,
         seventhChance = 0.7,
@@ -679,6 +728,7 @@ enum class Genre(
             ProgressionTemplate.CITY_LOOP,
             ProgressionTemplate.GET_WILD,
             ProgressionTemplate.STAIRS,
+            ProgressionTemplate.GROOVE,
         ),
         MelodyDensity.NORMAL,
         seventhChance = 0.15,
@@ -709,7 +759,7 @@ enum class Genre(
         bassStyle = BassStyle.FIFTH,
     ),
     GAME(
-        "ゲーム音楽",
+        "ゲーム",
         "チップ音源。場面を選べます",
         92..186,
         listOf(RhythmStyle.CHIP_DRIVE),

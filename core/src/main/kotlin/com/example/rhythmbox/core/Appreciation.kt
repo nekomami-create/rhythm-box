@@ -134,7 +134,12 @@ object Appreciation {
         val section: SongBuilder.Section,
         /** 直近で作ったブロックで使っている進行。 */
         val progression: ProgressionTemplate,
-    )
+        /** ゲームの場面。ほかのジャンルでは null。 */
+        val scene: GameScene? = null,
+    ) {
+        /** 画面に出す、曲調の名前。「ゲーム（街）」のように、場面まで入れる。 */
+        val label: String get() = if (scene == null) genre.label else "${genre.label}（${scene.label}）"
+    }
 
     /** 場面ひとつぶんの、変わらない設定。 */
     private class Era(
@@ -148,6 +153,7 @@ object Appreciation {
         val mainProgression: ProgressionTemplate,
         /** 転だけで使う、対になる進行。 */
         val turnProgression: ProgressionTemplate,
+        val scene: GameScene?,
     ) {
         var blocksPlayed: Int = 0
 
@@ -164,14 +170,14 @@ object Appreciation {
      *
      * @param genre 開始時のジャンル。null なら最初からおまかせ。
      * @param key 開始時の調。null なら最初からおまかせ。
-     * @param scene 開始時の場面（ゲーム音楽のみ）。genre が場面を持つのに
-     *   渡さなければ、そこだけおまかせで引く。以降の場面転換では毎回引き直す。
+     * @param scene ゲームの場面（街・ダンジョンなど）。選んだ場面は、曲が移り変わっても
+     *   続く。渡さなければおまかせで引き、曲が移り変わるたびに引き直す。
      * @param wander 場面が変わるときに、ジャンルも替える。1 つのジャンルは約 90 秒になる。
      */
     class Stream(
         genre: Genre?,
         key: MusicKey?,
-        scene: GameScene? = null,
+        private val scene: GameScene? = null,
         private val random: Random = Random.Default,
         private val wander: Boolean = false,
     ) {
@@ -210,6 +216,7 @@ object Appreciation {
                 // 直近で作ったブロック（blocksPlayed 件目、1 始まり）の位置。
                 section = PHRASE_SECTIONS[(era.blocksPlayed - 1).mod(PHRASE_BLOCKS)],
                 progression = latest,
+                scene = era.scene,
             )
 
         init {
@@ -246,7 +253,7 @@ object Appreciation {
             // おまかせで引き直す。
             if (era.closed) {
                 val next = if (wander) Genre.entries.filter { it != era.genre }.random(random) else era.genre
-                era = newEra(next, null, null)
+                era = newEra(next, null, scene)
             }
             // 場面の最後の結かどうか。ここだけは進行の終わりに関係なく、
             // しっかり主和音へ着地させる（下の cadence）。
@@ -262,16 +269,20 @@ object Appreciation {
             val recipe = era.recipe
             // 転だけ、ある確率で近い調へ一時的に転調する。起・承・結は
             // 場面の調（era.key）のまま。結では必ずここへ戻ってくる。
-            val key = if (phraseBlock == TURN_BLOCK) modulationKeyFor(era.key) else era.key
-            val progression = if (phraseBlock == TURN_BLOCK) era.turnProgression else era.mainProgression
+            // 12 小節のブルースのような長い型は、転でも離れずに、そのまま回り続ける。
+            val long = era.mainProgression.long
+            val turns = phraseBlock == TURN_BLOCK && !long
+            val key = if (turns) modulationKeyFor(era.key) else era.key
+            val progression = if (turns) era.turnProgression else era.mainProgression
             latest = progression
             val soundingKey = progression.keyFor(key)
             val dressed = Harmony.dress(progression, key, recipe.seventhChance, random)
             // カノン進行のように 2 ブロックで 1 周する型は、起で前半、承と結で後半を鳴らす。
-            val from = if (dressed.chords.size > BLOCK && (phraseBlock == 1 || phraseBlock == CODA_BLOCK)) BLOCK else 0
+            val from = if (long) (era.blocksPlayed - 1) * BLOCK % dressed.chords.size
+            else if (dressed.chords.size > BLOCK && (phraseBlock == 1 || phraseBlock == CODA_BLOCK)) BLOCK else 0
             val chords = List(BLOCK) { dressed.chords[(from + it) % dressed.chords.size] }.toMutableList()
             // 次のブロックで進行が替わるなら、行き先を待つ和音を最後に残さない。
-            if (phraseBlock == TURN_BLOCK - 1 || phraseBlock == TURN_BLOCK) {
+            if (!long && (phraseBlock == TURN_BLOCK - 1 || phraseBlock == TURN_BLOCK)) {
                 chords[BLOCK - 1] = Harmony.settled(chords.last(), soundingKey)
             }
             if (endsEra) landOnTonic(chords, soundingKey)
@@ -286,7 +297,13 @@ object Appreciation {
             // 旋律も同じ切り替えを見て書けるようにするため（下の generateBars）。
             // 進行そのものが途中で変わる小節には、それ以上足さない。
             val own = List(BLOCK) { bar ->
-                if (endsEra && bar >= BLOCK - 2) emptyList() else dressed.changes[(from + bar) % dressed.changes.size]
+                val moves = dressed.changes[(from + bar) % dressed.changes.size]
+                when {
+                    endsEra && bar >= BLOCK - 2 -> emptyList()
+                    // 終止の手前に、行き先を失う借用和音を残さない。
+                    endsEra && bar == BLOCK - 3 -> moves.filterNot { Harmony.borrowed(it.chord, soundingKey) }
+                    else -> moves
+                }
             }
             val movements = if (endsEra) own else {
                 // 頭の和音へ戻す動きは、次のブロックも同じところから始まるときだけ。
@@ -397,10 +414,13 @@ object Appreciation {
             // ずっと固定の軸を持たせると「移り変わる」にならないため。
             val resolvedGenre = genre ?: Genre.entries.random(random)
             val drawnKey = key ?: MusicKey(random.nextInt(12), KEY_SCALES.random(random))
-            val recipe = SongEditor.recipeFor(resolvedGenre, scene, random)
+            // 場面を持つジャンルは、選ばれていなければ 1 つ引く。
+            val resolvedScene =
+                if (resolvedGenre.scenes.isEmpty()) null else scene ?: resolvedGenre.scenes.random(random)
+            val recipe = SongEditor.recipeFor(resolvedGenre, resolvedScene, random)
             val main = recipe.pickProgression(random)
             // 転は別の型を選ぶ。候補が 1 つしか無いジャンルは仕方なく同じになる。
-            val turn = recipe.progressions.filter { it != main }.randomOrNull(random) ?: main
+            val turn = recipe.progressions.filter { it != main && !it.long }.randomOrNull(random) ?: main
             return Era(
                 resolvedGenre,
                 // おまかせの調は、進行の中心の音で呼ぶ。選んだ調の名前は変えない（鳴る音は同じ）。
@@ -410,6 +430,7 @@ object Appreciation {
                 DRIFT_BLOCKS.random(random),
                 mainProgression = main,
                 turnProgression = turn,
+                scene = resolvedScene,
             )
         }
     }

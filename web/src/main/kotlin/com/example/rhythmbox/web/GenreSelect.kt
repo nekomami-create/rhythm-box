@@ -10,7 +10,7 @@ import kotlin.random.Random
 
 /**
  * ジャンルと場面を選ぶ欄。場面は、場面ごとに速さも明暗も違うジャンル
- * （ゲーム音楽）でだけ出す。[allowRandom] なら「おまかせ」も選べる。
+ * （ゲーム）でだけ出す。[allowRandom] なら「おまかせ」も選べる。
  */
 internal class GenreSelect(
     genreId: String,

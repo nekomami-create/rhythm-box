@@ -43,8 +43,9 @@
     </div>
     <div class="home-card">
       <h3>おまかせで曲を作る</h3>
-      <p>ジャンルを押すと、新しい曲が 1 曲できて、すぐに鳴ります。</p>
+      <p>ジャンルを押すと、新しい曲が 1 曲できて、すぐに鳴ります。「ゲーム」では、街やダンジョンなどの場面も選びます。</p>
       <div id="home-genres" class="home-genres"></div>
+      <div id="home-scenes" class="scenes hidden" role="group" aria-label="ゲームの場面"></div>
       <div id="home-made" class="home-made hidden">
         <p id="home-made-name" class="home-made-name" role="status"></p>
         <p id="home-made-about" class="home-made-about"></p>
@@ -114,6 +115,7 @@
     <h2>鑑賞モード</h2>
     <p class="hint">ジャンルを押すと曲が流れ始め、「■」を押すまで新しい曲が続きます。流れている途中で、別のジャンルに変えることもできます。「おまかせ」では、約 90 秒ごとにジャンルが変わります。</p>
     <div id="appr-genres" class="appr-genres" role="group" aria-label="ジャンル"></div>
+    <div id="appr-scenes" class="scenes hidden" role="group" aria-label="ゲームの場面"></div>
     <div class="appr-controls">
       <button id="appr-generate" class="primary play" type="button" title="再生">再生</button>
       <p id="appr-status" class="status" role="status"></p>
@@ -302,7 +304,7 @@
       <label><input id="genre-chords" type="checkbox" />コード進行（曲構成）</label>
       <label><input id="genre-rhythm" type="checkbox" /><span id="genre-rhythm-label"></span></label>
       <label><input id="genre-melody" type="checkbox" /><span id="genre-melody-label"></span></label>
-      <label><input id="genre-sound" type="checkbox" />音色（ゲーム音楽など、専用の音色があるジャンルだけ）</label>
+      <label><input id="genre-sound" type="checkbox" />音色（ゲームなど、専用の音色があるジャンルだけ）</label>
     </fieldset>
     <p class="chord-heading">チェックを付けたものだけが、開いている曲で置き換わります。「戻す」を押すと、置き換わる前に戻ります。</p>
     <div class="button-row">
