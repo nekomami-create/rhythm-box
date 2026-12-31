@@ -219,6 +219,55 @@ data class ProgressionTemplate(
             listOf(null, null, ChordQuality.SEVENTH, null),
             scale = Scale.MAJOR,
         )
+
+        // ここから下は、2020 年代のヒット曲でよく聞く形。
+
+        /**
+         * IV - V - III7 - vi。王道進行の iii を III7 に替えたもの。
+         * vi へ落ちる力が強くなり、サビで畳み掛ける曲によく出てくる。
+         */
+        val ROYAL_ROAD_DOMINANT = ProgressionTemplate(
+            "IV-V-III7-vi",
+            listOf(3, 4, 2, 5),
+            listOf(null, null, ChordQuality.SEVENTH, null),
+            scale = Scale.MAJOR,
+        )
+
+        /**
+         * IVM7 - III7 - vi7 - I7。丸サ進行の最後を I7 にして、頭の IV へ
+         * 落ちるようにしたもの。丸サ進行より回り続ける感じが強い。
+         */
+        val CITY_LOOP = ProgressionTemplate(
+            "IVM7-III7-vi7-I7",
+            listOf(3, 2, 5, 0),
+            listOf(
+                ChordQuality.MAJOR_SEVENTH,
+                ChordQuality.SEVENTH,
+                ChordQuality.MINOR_SEVENTH,
+                ChordQuality.SEVENTH,
+            ),
+            scale = Scale.MAJOR,
+        )
+
+        /**
+         * IV - iv - iii - vi。同じ根音のまま長から短へ陰る。
+         * iv は同主短調から借りた和音で、切ない所に置かれる。
+         */
+        val MINOR_SUBDOMINANT = ProgressionTemplate(
+            "IV-iv-iii-vi",
+            listOf(3, 3, 2, 5),
+            listOf(null, ChordQuality.MINOR, null, null),
+            scale = Scale.MAJOR,
+        )
+
+        /** vi - iii - IV - I。暗く始まって、開けて終わる。 */
+        val RISING = ProgressionTemplate("vi-iii-IV-I", listOf(5, 2, 3, 0))
+
+        /** I - vi - ii - V。循環進行の VI7 を短三和音のままにした、柔らかいほう。 */
+        val SOFT_TURNAROUND = ProgressionTemplate("I-vi-ii-V", listOf(0, 5, 1, 4), scale = Scale.MAJOR)
+
+        /** vi - ii - iii - vi。主和音に一度も着地しない。速い曲で押し続けるとき。 */
+        val RESTLESS = ProgressionTemplate("vi-ii-iii-vi", listOf(5, 1, 2, 5), scale = Scale.MAJOR)
     }
 }
 
@@ -372,6 +421,7 @@ enum class Genre(
         listOf(
             ProgressionTemplate.POP_PUNK,
             ProgressionTemplate.KOMURO,
+            ProgressionTemplate.RISING,
             // II7 から V へ落ちる形は、ロックでは 7th を重ねなくても効く。
             ProgressionTemplate.DOUBLE_DOMINANT,
         ),
@@ -399,7 +449,7 @@ enum class Genre(
     ),
     JPOP(
         "J-POP",
-        "王道進行・小室進行・カノン進行",
+        "王道進行・小室進行に、近ごろのヒット曲の形も",
         118..138,
         listOf(RhythmStyle.EIGHT_BEAT),
         listOf(
@@ -407,6 +457,10 @@ enum class Genre(
             ProgressionTemplate.KOMURO,
             ProgressionTemplate.CANON,
             ProgressionTemplate.TURNAROUND,
+            ProgressionTemplate.ROYAL_ROAD_DOMINANT,
+            ProgressionTemplate.CITY_LOOP,
+            ProgressionTemplate.MINOR_SUBDOMINANT,
+            ProgressionTemplate.RISING,
         ),
         MelodyDensity.NORMAL,
         seventhChance = 0.25,
@@ -420,6 +474,8 @@ enum class Genre(
         listOf(
             ProgressionTemplate.FIFTIES,
             ProgressionTemplate.CANON,
+            ProgressionTemplate.MINOR_SUBDOMINANT,
+            ProgressionTemplate.SOFT_TURNAROUND,
             // 短調のツーファイブ。ゆっくりだと導音の効き目がよく見える。
             ProgressionTemplate.MINOR_TWO_FIVE,
         ),
@@ -434,6 +490,8 @@ enum class Genre(
         listOf(RhythmStyle.BREAKBEAT, RhythmStyle.HIPHOP),
         listOf(
             ProgressionTemplate.CITY,
+            ProgressionTemplate.CITY_LOOP,
+            ProgressionTemplate.SOFT_TURNAROUND,
             ProgressionTemplate.TWO_FIVE_ONE,
             ProgressionTemplate.TURNAROUND,
         ),
@@ -446,7 +504,12 @@ enum class Genre(
         "4 つ打ち",
         122..130,
         listOf(RhythmStyle.FOUR_ON_FLOOR),
-        listOf(ProgressionTemplate.DANCE_LOOP, ProgressionTemplate.KOMURO),
+        listOf(
+            ProgressionTemplate.DANCE_LOOP,
+            ProgressionTemplate.KOMURO,
+            ProgressionTemplate.FIFTIES,
+            ProgressionTemplate.CITY_LOOP,
+        ),
         MelodyDensity.NORMAL,
         seventhChance = 0.15,
         bassStyle = BassStyle.FIFTH,
@@ -459,6 +522,7 @@ enum class Genre(
         listOf(
             ProgressionTemplate.DANCE_LOOP,
             ProgressionTemplate.ROYAL_ROAD,
+            ProgressionTemplate.ROYAL_ROAD_DOMINANT,
             ProgressionTemplate.KOMURO,
             // サビで持ち上げる形。長調の型に混ぜると、明暗の落差が付く。
             ProgressionTemplate.GAME_BOSS,
@@ -492,6 +556,8 @@ enum class Genre(
             ProgressionTemplate.ANDALUSIAN,
             ProgressionTemplate.DOUBLE_DOMINANT,
             ProgressionTemplate.KOMURO,
+            ProgressionTemplate.ROYAL_ROAD_DOMINANT,
+            ProgressionTemplate.RESTLESS,
         ),
         MelodyDensity.BUSY,
         // 素の三和音だと速さに音の情報量が追いつかない。色を付けて密度を出す。

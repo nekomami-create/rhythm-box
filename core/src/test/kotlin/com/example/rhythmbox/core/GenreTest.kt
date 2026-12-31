@@ -42,6 +42,17 @@ class GenreTest {
     }
 
     @Test
+    fun `the recent progressions spell out as named`() {
+        fun names(template: ProgressionTemplate) = template.chords(cMajor).map { it.name }
+        assertEquals(listOf("F", "G", "E7", "Am"), names(ProgressionTemplate.ROYAL_ROAD_DOMINANT))
+        assertEquals(listOf("FM7", "E7", "Am7", "C7"), names(ProgressionTemplate.CITY_LOOP))
+        assertEquals(listOf("F", "Fm", "Em", "Am"), names(ProgressionTemplate.MINOR_SUBDOMINANT))
+        assertEquals(listOf("Am", "Em", "F", "C"), names(ProgressionTemplate.RISING))
+        assertEquals(listOf("C", "Am", "Dm", "G"), names(ProgressionTemplate.SOFT_TURNAROUND))
+        assertEquals(listOf("Am", "Dm", "Em", "Am"), names(ProgressionTemplate.RESTLESS))
+    }
+
+    @Test
     fun `progressions transpose with the key`() {
         val gMajor = MusicKey(7, minor = false)
         assertEquals(
