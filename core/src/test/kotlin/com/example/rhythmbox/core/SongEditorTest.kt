@@ -250,7 +250,7 @@ class SongEditorTest {
         // どれか 1 つだけでは「ゲーム音楽っぽさ」にならない。
         // 弾き方（アルペジオ等）は強制しない。刺さりやすい音なので、
         // 選びたい人が自分で選ぶ道具に留める。
-        val next = SongEditor.withChipSound(song(), GameScene.BOSS.recipe())
+        val next = SongEditor.withGenreSound(song(), GameScene.BOSS.recipe())
 
         assertEquals(SoundSet.CHIP, next.soundSet)
         assertEquals(DrumKit.CHIP, next.drumKit)
@@ -260,7 +260,7 @@ class SongEditorTest {
 
     @Test
     fun `a recipe that is not chip leaves the sound alone`() {
-        assertEquals(song(), SongEditor.withChipSound(song(), Genre.JPOP.recipe()))
+        assertEquals(song(), SongEditor.withGenreSound(song(), Genre.JPOP.recipe()))
     }
 
     // --- 場面の決め方 -------------------------------------------------------

@@ -2135,9 +2135,16 @@ input[type="text"] {
   }
 }
 
-@media (max-width: 340px) {
+/* 8 つのタブを、狭い画面にも 1 行で収める。 */
+@media (max-width: 359px) {
   .nav-btn {
     font-size: 12px;
+  }
+}
+
+@media (max-width: 340px) {
+  .nav-btn {
+    font-size: 11px;
   }
 }
 
@@ -2200,5 +2207,300 @@ input[type="text"] {
   .tools button {
     font-size: 10px;
     letter-spacing: -0.04em;
+  }
+}
+
+/* --- FM 音源 ---------------------------------------------------------------
+   つまみを回す機械らしく、筐体ごとオレンジにする。 */
+.fm-panel {
+  --deep: #e86f1f;
+  --ink: #20130b;
+  --paper: #fff6ee;
+  display: grid;
+  gap: 11px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--accent);
+  color: var(--ink);
+  color-scheme: light;
+  font-weight: 700;
+}
+
+.fm-panel > * {
+  min-width: 0;
+}
+
+.fm-panel button:not(.play) {
+  min-height: 44px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: var(--deep);
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.fm-panel button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.fm-panel :focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.fm-sounds {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.fm-panel .fm-sounds button {
+  min-height: 52px;
+  padding: 0 2px;
+}
+
+.fm-sounds b,
+.fm-sounds span {
+  display: block;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.fm-sounds b {
+  font-size: 15px;
+}
+
+.fm-sounds span {
+  font-size: 11px;
+}
+
+.fm-sounds span:empty {
+  display: none;
+}
+
+.fm-panel .fm-sounds [aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+#fm-wave {
+  display: block;
+  width: 100%;
+  height: 110px;
+  border-radius: 14px;
+  background: #2a160b;
+}
+
+.fm-bar {
+  display: flex;
+  gap: 8px;
+}
+
+.fm-panel .play {
+  min-width: 84px;
+  border: none;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--paper);
+  cursor: pointer;
+}
+
+.fm-switch {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--deep);
+}
+
+.fm-panel .fm-switch button {
+  background: none;
+  font-size: 15px;
+}
+
+.fm-panel .fm-switch [aria-pressed="true"] {
+  background: var(--paper);
+}
+
+.fm-knobs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 8px;
+}
+
+.fm-knobs.off {
+  opacity: 0.4;
+}
+
+.fm-knob {
+  text-align: center;
+}
+
+.fm-dial {
+  width: min(100%, 128px);
+  margin: auto;
+  aspect-ratio: 100 / 86;
+  border-radius: 40px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.fm-dial:active {
+  cursor: grabbing;
+}
+
+.fm-knobs.off .fm-dial {
+  cursor: default;
+  touch-action: auto;
+}
+
+.fm-dial svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.fm-track,
+.fm-arc {
+  fill: none;
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+.fm-track {
+  stroke: var(--deep);
+}
+
+.fm-arc,
+.fm-hand {
+  stroke: var(--paper);
+}
+
+.fm-hand {
+  fill: var(--paper);
+  stroke: none;
+}
+
+.fm-edge {
+  fill: #b9500f;
+}
+
+.fm-body {
+  fill: var(--ink);
+}
+
+.fm-cap {
+  fill: #3a2416;
+}
+
+.fm-knob b {
+  display: block;
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+.fm-knob span {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.fm-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fm-tools span {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.fm-keys {
+  position: relative;
+  height: 130px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.fm-white,
+.fm-black {
+  position: absolute;
+  top: 0;
+  cursor: pointer;
+}
+
+.fm-white {
+  width: calc(10% - 3px);
+  height: 100%;
+  border-radius: 0 0 8px 8px;
+  background: var(--paper);
+  box-shadow: inset 0 -7px 0 #ecd6c2;
+}
+
+.fm-black {
+  z-index: 1;
+  width: 6.2%;
+  height: 60%;
+  margin-left: -1.5px;
+  border-radius: 0 0 6px 6px;
+  background: var(--ink);
+}
+
+.fm-white.down {
+  background: #ffd9a8;
+  box-shadow: none;
+}
+
+.fm-black.down {
+  background: #7a3a10;
+}
+
+#fm-note {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.6;
+}
+
+@media (max-width: 480px) {
+  .fm-panel {
+    margin: 0 -8px;
+    padding: 12px;
+  }
+
+  /* 鍵盤まで 1 画面に収める。 */
+  #fm-wave {
+    height: 64px;
+  }
+
+  .fm-dial {
+    width: min(100%, 88px);
+  }
+
+  .fm-keys {
+    height: 116px;
+  }
+
+  /* タブが 8 つあるので、短くする。 */
+  .nav-long {
+    display: none;
+  }
+
+  .fm-panel .fm-tools button {
+    padding: 0 10px;
+    font-size: 13px;
   }
 }

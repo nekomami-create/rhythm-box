@@ -118,6 +118,12 @@ object SoundDialog {
             return
         }
         SongStore.update { next }
+        changed()
+        FmScreen.redraw()
+    }
+
+    /** ほかの画面で、曲の音色を変えた。 */
+    fun changed() {
         refresh()
         onSound()
     }

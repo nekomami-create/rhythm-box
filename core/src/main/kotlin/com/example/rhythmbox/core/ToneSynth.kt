@@ -72,6 +72,18 @@ object ToneSynth {
         data class Distortion(val drive: Float = 6f) : Waveform {
             override val levelTrim = 0.5f
         }
+
+        /**
+         * FM 音源（[FmVoice]）。音量の動きも [sound] が持っているので、[Timbre] の
+         * 立ち上がりや減衰は目安でしかない。[stretch] は「音の伸び」の倍率。
+         */
+        data class Fm(
+            val sound: FmSound,
+            val knobs: FmKnobs = sound.knobs,
+            val stretch: Double = 1.0,
+        ) : Waveform {
+            override val levelTrim = 1.0f
+        }
     }
 
     /**
@@ -183,6 +195,7 @@ object ToneSynth {
             sustain = (sustain * factor).toFloat().coerceIn(0f, 0.95f),
             // 次の音が無いときに切る長さも一緒に伸ばす。
             maxGateSteps = (maxGateSteps * factor).roundToInt().coerceIn(1, STEPS_PER_BAR),
+            wave = if (wave is Waveform.Fm) wave.copy(stretch = factor) else wave,
         )
     }
 
@@ -237,6 +250,22 @@ object ToneSynth {
         /** 発音中に音を動かす設定。 */
         internal val modulation: Modulation = Modulation(),
     ) {
+        // FM 音源の音。倍音の並びは、FM 音源を鳴らせないときの代わり。
+        FM_BELL(
+            "FM ベル",
+            listOf(Partial(1, 1.0f), Partial(3, 0.45f), Partial(6, 0.30f), Partial(9, 0.14f)),
+            wave = Waveform.Fm(FmSound.BELL),
+        ),
+        FM_BRASS(
+            "FM ブラス",
+            listOf(Partial(1, 1.0f), Partial(2, 0.7f), Partial(3, 0.5f), Partial(4, 0.3f), Partial(5, 0.18f)),
+            wave = Waveform.Fm(FmSound.BRASS),
+        ),
+        FM_EPIANO(
+            "FM エレピ",
+            listOf(Partial(1, 1.0f), Partial(2, 0.22f), Partial(3, 0.08f)),
+            wave = Waveform.Fm(FmSound.EPIANO),
+        ),
         SQUARE(
             "スクエア",
             listOf(Partial(1, 1.0f), Partial(3, 0.33f), Partial(5, 0.20f), Partial(7, 0.13f)),
@@ -399,17 +428,44 @@ object ToneSynth {
         instrument: Instrument,
         lead: LeadVoice = LeadVoice.SQUARE,
         set: SoundSet = SoundSet.NORMAL,
+        /** FM 音源のつまみの位置（[Song.fm]）。 */
+        fm: Map<FmSound, FmKnobs> = emptyMap(),
     ): Timbre = when (instrument) {
-        Instrument.CHORD -> if (set == SoundSet.CHIP) CHIP_CHORD else CHORD
-        Instrument.BASS -> if (set == SoundSet.CHIP) CHIP_BASS else BASS
-        Instrument.LEAD -> LEAD.copy(
-            partials = lead.partials,
-            attack = LEAD.attack * lead.attackScale,
-            decay = LEAD.decay * lead.decayScale,
-            // 伸ばし続ける音色は 1 を超えないように止める。
-            sustain = (LEAD.sustain * lead.sustainScale).coerceIn(0f, 0.95f),
-            wave = lead.wave,
-            modulation = lead.modulation,
+        Instrument.CHORD -> when (set) {
+            SoundSet.FM -> CHORD.fm(FmSound.EPIANO, fm)
+            SoundSet.NORMAL -> CHORD
+            SoundSet.CHIP -> CHIP_CHORD
+        }
+        Instrument.BASS -> when (set) {
+            SoundSet.FM -> BASS.fm(FmSound.BASS, fm)
+            SoundSet.NORMAL -> BASS
+            SoundSet.CHIP -> CHIP_BASS
+        }
+        Instrument.LEAD -> if (lead.wave is Waveform.Fm) {
+            LEAD.copy(partials = lead.partials).fm(lead.wave.sound, fm)
+        } else {
+            LEAD.copy(
+                partials = lead.partials,
+                attack = LEAD.attack * lead.attackScale,
+                decay = LEAD.decay * lead.decayScale,
+                // 伸ばし続ける音色は 1 を超えないように止める。
+                sustain = (LEAD.sustain * lead.sustainScale).coerceIn(0f, 0.95f),
+                wave = lead.wave,
+                modulation = lead.modulation,
+            )
+        }
+    }
+
+    private fun Timbre.fm(sound: FmSound, settings: Map<FmSound, FmKnobs>): Timbre {
+        val knobs = settings.of(sound)
+        val shape = FmShape().apply { set(knobs) }
+        return copy(
+            attack = shape.attack,
+            decay = sound.decay * shape.ring,
+            sustain = sound.sustain.toFloat(),
+            release = sound.release * shape.ring,
+            gain = sound.gain.toFloat(),
+            wave = Waveform.Fm(sound, knobs),
         )
     }
 

@@ -490,7 +490,19 @@ data class GenreRecipe(
     val seventhChance: Double = 0.0,
     /** ベースの動き方。 */
     val bassStyle: BassStyle = BassStyle.ROOT,
+    /** FM 音源で鳴らすときのリードの音色。 */
+    val fmLead: ToneSynth.LeadVoice = ToneSynth.LeadVoice.FM_BELL,
 ) {
+    /** [set] で鳴らすときの、このジャンルに合うリードの音色。 */
+    fun leadFor(set: SoundSet): ToneSynth.LeadVoice = when (set) {
+        SoundSet.FM -> fmLead
+        SoundSet.NORMAL -> ToneSynth.LeadVoice.SQUARE
+        SoundSet.CHIP -> leadVoice
+    }
+
+    /** 音を選んでいないときに、このジャンルを鳴らす音。 */
+    val soundSet: SoundSet get() = if (chip) SoundSet.CHIP else Song.DEFAULT_SOUND
+
     fun pickBpm(random: Random = Random.Default): Int =
         bpmRange.first + random.nextInt(bpmRange.last - bpmRange.first + 1)
 
@@ -806,6 +818,11 @@ enum class Genre(
         chip = chip,
         seventhChance = seventhChance,
         bassStyle = bassStyle,
+        // 押しの強いジャンルは、伸びるブラス。ほかは、減っていくベルのほうがなじむ。
+        fmLead = when (this) {
+            ROCK, HARD_ROCK, DANCE, DIGITAL, VOCALOID -> ToneSynth.LeadVoice.FM_BRASS
+            else -> ToneSynth.LeadVoice.FM_BELL
+        },
     )
 
     fun pickBpm(random: Random = Random.Default): Int =

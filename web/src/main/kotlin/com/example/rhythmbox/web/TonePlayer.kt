@@ -19,6 +19,8 @@ internal class ToneNote(
     val gateSeconds: Double,
     val velocity: Float,
     val ratesLoopStart: Double = 0.0,
+    /** FM 音源で鳴らす音。あれば、波形は使わない。 */
+    val fm: FmNote? = null,
 )
 
 /**
@@ -37,15 +39,19 @@ internal class TonePlayer(private val ctx: dynamic, private val sampleRate: Int)
     private val vibratos = mutableMapOf<Double, dynamic>()
     private val sounding = ArrayDeque<Sounding>()
 
-    fun note(instrument: Instrument, midi: Int, timbre: ToneSynth.Timbre, gateFrames: Long, velocity: Float): ToneNote =
-        ToneNote(
+    fun note(instrument: Instrument, midi: Int, timbre: ToneSynth.Timbre, gateFrames: Long, velocity: Float): ToneNote {
+        val seconds = gateFrames.toDouble() / sampleRate
+        val fm = timbre.fmNote(midi, seconds, velocity)
+        if (fm != null) return ToneNote(null, null, timbre, seconds, velocity, fm = fm)
+        return ToneNote(
             waveOf(instrument, midi, timbre),
             vibratoOf(timbre.modulation),
             timbre,
-            gateFrames.toDouble() / sampleRate,
+            seconds,
             velocity,
             ratesLoopStart = VIBRATO_INTRO_TICKS / ToneSynth.TICKS_PER_SECOND,
         )
+    }
 
     /**
      * 揺れ（ビブラート）の読み出し速さ。揺れ始めから幅が開ききるまでを 1 回通し、
@@ -74,6 +80,13 @@ internal class TonePlayer(private val ctx: dynamic, private val sampleRate: Int)
         gateFrames: Long,
         velocity: Float,
     ): ToneNote {
+        val fmWave = timbre.wave as? ToneSynth.Waveform.Fm
+        if (fmWave != null) {
+            val seconds = gateFrames.toDouble() / sampleRate
+            val offsets = IntArray(voicing.size) { voicing[it] - voicing[0] }
+            val fm = FmNote(fmWave.sound, voicing[0], seconds, velocity, fmWave.stretch, arpeggio = offsets, ticks = ticks)
+            return ToneNote(null, null, timbre, seconds, velocity, fm = fm)
+        }
         val top = voicing.max()
         val rates = arpeggios.getOrPut("${voicing.map { it - top }}/$ticks") {
             val framesPerTick = (sampleRate / ToneSynth.TICKS_PER_SECOND).toInt()
@@ -127,7 +140,7 @@ internal class TonePlayer(private val ctx: dynamic, private val sampleRate: Int)
 
     /** その音の波形がもうあるか。無いと、[note] が 1 音ごとに計算することになる。 */
     fun hasWave(instrument: Instrument, midi: Int, timbre: ToneSynth.Timbre): Boolean =
-        waveKey(instrument, midi, timbre) in waves
+        timbre.wave is ToneSynth.Waveform.Fm || waveKey(instrument, midi, timbre) in waves
 
     private fun waveKey(instrument: Instrument, midi: Int, timbre: ToneSynth.Timbre): String =
         "$instrument/$midi/${timbre.wave}/${timbre.partials}/${timbre.modulation.dutyTable}"

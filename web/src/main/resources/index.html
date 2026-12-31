@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Rhythm-boX Web</title>
 <link rel="stylesheet" href="style.css" />
+<!-- 最初の音で待たせないよう、FM 音源の束は先に取っておく（FmPlayer.kt）。 -->
+<link rel="preload" href="fm-voices.js" as="fetch" crossorigin="anonymous" />
 </head>
 <body>
 <header>
@@ -21,6 +23,7 @@
     <button data-screen="pattern" class="nav-btn" type="button">パターン</button>
     <button data-screen="pad" class="nav-btn" type="button">パッド</button>
     <button data-screen="lead" class="nav-btn" type="button">リード</button>
+    <button data-screen="fm" class="nav-btn" type="button">FM<span class="nav-long">音源</span></button>
     <button data-screen="help" class="nav-btn" type="button">ヘルプ</button>
   </nav>
 </header>
@@ -239,6 +242,32 @@
         <li>コードは、「コード」の行にマスを入れた位置で鳴ります。</li>
       </ul>
     </details>
+  </section>
+
+  <section id="screen-fm" class="screen">
+    <h2 class="unseen">FM音源</h2>
+    <div class="fm-panel">
+      <div id="fm-sounds" class="fm-sounds" role="group" aria-label="音色"></div>
+      <canvas id="fm-wave" role="img" aria-label="鳴っている音の波の形"></canvas>
+      <div class="fm-bar">
+        <button id="fm-play" class="play" type="button" title="再生">再生</button>
+        <div class="fm-switch" role="group" aria-label="開いている曲の音">
+          <button id="fm-standard" type="button">標準の音</button>
+          <button id="fm-on" type="button">FM音源</button>
+        </div>
+      </div>
+      <div id="fm-knobs" class="fm-knobs"></div>
+      <div class="fm-tools">
+        <button id="fm-reset" type="button" title="つまみを最初の位置に戻す">最初に戻す</button>
+        <button id="fm-melody" type="button">メロディに使う</button>
+        <span>
+          <button id="fm-down" type="button" aria-label="鍵盤を 1 オクターブ下げる">低く</button>
+          <button id="fm-up" type="button" aria-label="鍵盤を 1 オクターブ上げる">高く</button>
+        </span>
+      </div>
+      <div id="fm-keys" class="fm-keys" role="group" aria-label="鍵盤"></div>
+      <p id="fm-note" role="status"></p>
+    </div>
   </section>
 
   <section id="screen-help" class="screen">

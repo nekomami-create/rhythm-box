@@ -203,23 +203,25 @@ object SongEditor {
     }
 
     /**
-     * チップ音源で鳴らす中身なら、音色とドラムをまとめて切り替えた曲。
+     * 音色を [recipe] のジャンルに合わせた曲。
+     *
+     * チップ音源で鳴らす中身なら、音色とドラムをまとめて切り替える。
      * どれか 1 つだけでは「ゲーム音楽っぽさ」にならない。
+     * FM 音源で鳴らしている曲は、リードをジャンルに合う FM の音にする。
      *
      * 弾き方（[Song.chordStyle]）は触らない。高速アルペジオは耳に刺さりやすく、
      * 常に付いてくると鑑賞モードのような長時間再生ではしつこいので、
      * 選びたい人が明示的に選ぶ道具（ChordStyle のピッカー）に留める。
      */
-    fun withChipSound(song: Song, recipe: GenreRecipe): Song =
-        if (!recipe.chip) {
-            song
-        } else {
-            song.copy(
-                soundSet = SoundSet.CHIP,
-                drumKit = DrumKit.CHIP,
-                leadVoice = recipe.leadVoice,
-            )
-        }
+    fun withGenreSound(song: Song, recipe: GenreRecipe): Song = when {
+        recipe.chip -> song.copy(
+            soundSet = SoundSet.CHIP,
+            drumKit = DrumKit.CHIP,
+            leadVoice = recipe.leadVoice,
+        )
+        song.soundSet == SoundSet.FM && song.leadVoice.wave is ToneSynth.Waveform.Fm -> song.copy(leadVoice = recipe.fmLead)
+        else -> song
+    }
 
     /**
      * [patternIndex] を開いている曲に、ジャンルの中身を当てはめる。
@@ -238,7 +240,7 @@ object SongEditor {
     ): Song {
         var next = song
         if (options.tempo) next = next.copy(bpm = recipe.pickBpm(random))
-        if (options.sound) next = withChipSound(next, recipe)
+        if (options.sound) next = withGenreSound(next, recipe)
         var melodyKey = key
         if (options.chords) {
             // 進行の型が音階を決めているなら、そちらに合わせて解決する。

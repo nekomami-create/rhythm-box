@@ -5,6 +5,7 @@ on:
     branches: ["main", "web-port"]
     paths:
       - "web/**"
+      - "web-fm/**"
       - "core/**"
       - "build.gradle.kts"
       - "settings.gradle.kts"

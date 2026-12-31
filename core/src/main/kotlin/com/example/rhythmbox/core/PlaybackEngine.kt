@@ -60,6 +60,8 @@ data class EngineConfig(
     val drumKit: DrumKit = DrumKit.NORMAL,
     /** コードとベースの音の作り方。 */
     val soundSet: SoundSet = SoundSet.NORMAL,
+    /** FM 音源のつまみの位置。 */
+    val fm: Map<FmSound, FmKnobs> = emptyMap(),
     /** 高速アルペジオで音を進める速さ。 */
     val arpeggioSpeed: ArpeggioSpeed = ArpeggioSpeed.NORMAL,
     /** 残響の量。0 で掛けない。 */
@@ -494,7 +496,7 @@ class PlaybackEngine(
     /** 「音の伸び」つまみを反映した、そのトラックの音色。 */
     private fun timbreOf(cfg: EngineConfig, instrument: Instrument): ToneSynth.Timbre =
         with(ToneSynth) {
-            val base = timbre(instrument, cfg.leadVoice, cfg.soundSet).withHold(
+            val base = timbre(instrument, cfg.leadVoice, cfg.soundSet, cfg.fm).withHold(
                 cfg.holds.getOrElse(instrument.trackIndex) { ToneSynth.DEFAULT_HOLD },
             )
             // 揺れはリードだけ。コードとベースまで揺れると土台が不安定に聞こえる。
@@ -591,7 +593,10 @@ class PlaybackEngine(
             if (quietest == null || voice.level < quietest.level) quietest = voice
         }
         (target ?: quietest)
-            ?.start(instrument, midi, gate, sampleRate, timbre, velocity, arpeggio, arpeggioTicks)
+            ?.start(
+                instrument, midi, gate, sampleRate, timbre, velocity, arpeggio, arpeggioTicks,
+                clock = absoluteStep * secondsPerStep(config.bpm),
+            )
     }
 
     /** 先頭のステップから鳴らし直す。フレーム数の通し番号は保ったままにする。 */
@@ -675,6 +680,10 @@ class PlaybackEngine(
 
         // 1/60 秒ごとに音を動かすための状態。動かすものが無ければ丸ごと飛ばす。
         private var modulated = false
+
+        /** FM 音源の音は、丸ごとこちらに任せる。 */
+        private val fm = FmVoice()
+        private val fmShape = FmShape()
         private var modulation = ToneSynth.Modulation()
         private var baseStep = 0.0
         private var tick = 0
@@ -701,9 +710,23 @@ class PlaybackEngine(
             arpeggio: IntArray? = null,
             /** 音を 1 つ進めるまでの刻み数。 */
             arpeggioTicks: Int = ToneSynth.ARPEGGIO_TICKS,
+            /** 曲の頭からの秒数。FM 音源のゆれを、同時に鳴る音でそろえる。 */
+            clock: Double = 0.0,
         ) {
             val frequency = ToneSynth.frequency(midi)
             this.instrument = instrument
+            val fmWave = timbre.wave as? ToneSynth.Waveform.Fm
+            if (fmWave != null) {
+                waveKind = WAVE_FM
+                stage = Stage.SUSTAIN
+                level = 0f
+                fmShape.set(fmWave.knobs)
+                fm.start(
+                    fmWave.sound, midi, velocity, gateFrames.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt(), sampleRate,
+                    clock, fmWave.stretch, timbre.modulation, arpeggio, arpeggioTicks,
+                )
+                return
+            }
             phase = 0.0
             baseStep = frequency / sampleRate
             phaseStep = baseStep
@@ -731,6 +754,7 @@ class PlaybackEngine(
                 }
                 ToneSynth.Waveform.ChipTriangle -> WAVE_CHIP_TRIANGLE
                 ToneSynth.Waveform.Additive -> WAVE_ADDITIVE
+                is ToneSynth.Waveform.Fm -> WAVE_FM
             }
             baseDuty = duty
 
@@ -776,7 +800,9 @@ class PlaybackEngine(
 
         /** 離鍵。以降は減衰して自然に消える。 */
         fun release() {
-            if (stage != Stage.IDLE) {
+            if (waveKind == WAVE_FM) {
+                fm.release()
+            } else if (stage != Stage.IDLE) {
                 stage = Stage.RELEASE
                 gate = 0
             }
@@ -791,6 +817,12 @@ class PlaybackEngine(
 
         fun render(out: FloatArray, offset: Int, count: Int, gainLeft: Float, gainRight: Float) {
             if (stage == Stage.IDLE) return
+            if (waveKind == WAVE_FM) {
+                fm.render(out, offset, count, fmShape, gainLeft, gainRight)
+                level = fm.level
+                if (!fm.sounding) silence()
+                return
+            }
             val amplitudeLeft = gain * gainLeft
             val amplitudeRight = gain * gainRight
             for (k in 0 until count) {
@@ -894,6 +926,7 @@ class PlaybackEngine(
             const val WAVE_CHIP_TRIANGLE = 2
             const val WAVE_NOISE = 3
             const val WAVE_DISTORTION = 4
+            const val WAVE_FM = 5
 
             /** 高速アルペジオで回せる音の数。7 の和音でも足りる。 */
             const val MAX_ARPEGGIO = 8

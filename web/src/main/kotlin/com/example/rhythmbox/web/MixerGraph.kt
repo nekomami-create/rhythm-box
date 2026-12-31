@@ -1,5 +1,6 @@
 package com.example.rhythmbox.web
 
+import com.example.rhythmbox.core.Instrument
 import com.example.rhythmbox.core.PlaybackEngine
 import com.example.rhythmbox.core.Polish
 import com.example.rhythmbox.core.Reverb
@@ -31,6 +32,9 @@ internal class MixerGraph(private val ctx: dynamic) {
 
     /** メトロノームの入り口。音量・ミュート・残響・仕上げを通さず、抑えの手前で足す（本家と同じ）。 */
     val click: dynamic = gain(1.0)
+
+    /** FM 音源。読み込めなかったときは null。 */
+    val fm: FmPlayer?
 
     /** 仕上げを掛ける道と、掛けない道。どちらか片方だけを開ける。 */
     private val shaped = gain(1.0)
@@ -74,6 +78,21 @@ internal class MixerGraph(private val ctx: dynamic) {
             merger.connect(bus)
             Track(input, left, right)
         }
+        val melodic = Instrument.entries.map { input(it.trackIndex) }
+        if (scope == null) {
+            scope = ctx.createAnalyser()
+            scope.fftSize = SCOPE_SIZE
+        }
+        for (input in melodic) input.connect(scope)
+        fm = FmPlayer.create(ctx, melodic)
+    }
+
+    /** 曲とは別に、音を試すための入り口。楽器ごとの音量は通さず、残響と仕上げは曲と同じ。 */
+    fun trialInput(level: Double): dynamic {
+        val input = gain(level)
+        input.connect(bus)
+        input.connect(scope)
+        return input
     }
 
     /** [track] の音をつなぐ先。 */
@@ -83,6 +102,7 @@ internal class MixerGraph(private val ctx: dynamic) {
     fun applySong(song: Song) {
         apply(song)
         polish(song.soundSet.polished)
+        fm?.knobs(song.fm)
     }
 
     /** [at]（省くと今）から、仕上げを掛けるかどうかを変える。 */
@@ -214,10 +234,15 @@ internal class MixerGraph(private val ctx: dynamic) {
         return curve
     }
 
-    private companion object {
-        const val GLIDE_SECONDS = 0.01
-        const val REVERB_CHUNK = 4096
-        const val LIMITER_RANGE = 8
-        const val LIMITER_POINTS = 8193
+    companion object {
+        private const val GLIDE_SECONDS = 0.01
+        private const val REVERB_CHUNK = 4096
+        private const val LIMITER_RANGE = 8
+        private const val LIMITER_POINTS = 8193
+        const val SCOPE_SIZE = 2048
+
+        /** コード・ベース・リードの波の形を見る口（FM 音源の画面）。どの出口の音もまとめて見る。 */
+        var scope: dynamic = null
+            private set
     }
 }

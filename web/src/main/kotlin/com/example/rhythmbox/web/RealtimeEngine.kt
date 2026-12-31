@@ -259,6 +259,9 @@ class LiveAppreciation internal constructor(
         /** ブロックの中のステップごとに、鳴らす音（トラックと中身）。鳴らしたら捨てる。 */
         var sounds = HashMap<Int, MutableList<Pair<Int, dynamic>>>()
 
+        /** そのうち、FM 音源に鳴らしてもらう音（楽器の番号と中身）。 */
+        var fmNotes = HashMap<Int, MutableList<Pair<Int, FmNote>>>()
+
         /** 何回目の作り直しか。途中でまた変わったら、古いほうの続きは作らない。 */
         var take = 0
     }
@@ -295,6 +298,7 @@ class LiveAppreciation internal constructor(
         /** [time] から消していく。伸びている音が、次の曲調に重ならないように。 */
         fun fade(time: Double) {
             for (out in outs.values) out.gain.setTargetAtTime(0.0, time, FADE_OUT_SECONDS)
+            mixer?.fm?.cut(time, FADE_OUT_SECONDS)
         }
     }
 
@@ -413,8 +417,15 @@ class LiveAppreciation internal constructor(
             sounds.getOrPut(step - first) { mutableListOf() }.add(Pair(track, buffer))
         }
         // 作り直すときは、もう過ぎた音は要らない。
-        val specs = specsOf(block.plan, block.index, status).filter(::ahead)
-        for (chunk in specs.chunked(CHUNK_SIZE)) {
+        val (computed, played) = specsOf(block.plan, block.index, status).filter(::ahead)
+            .partition { it.timbre.wave !is ToneSynth.Waveform.Fm }
+        // FM 音源の音は、鳴らすときに計算してもらう。用意するものは無い。
+        val fmNotes = HashMap<Int, MutableList<Pair<Int, FmNote>>>()
+        for (spec in played) {
+            val note = spec.timbre.fmNote(spec.midi, spec.gateFrames.toDouble() / sampleRate, 1f) ?: continue
+            fmNotes.getOrPut(spec.absoluteStep - first) { mutableListOf() }.add(spec.instrument.ordinal to note)
+        }
+        for (chunk in computed.chunked(CHUNK_SIZE)) {
             tune.work.addLast {
                 if (!stale()) for (spec in chunk) {
                     if (ahead(spec)) add(spec.absoluteStep, spec.instrument.trackIndex, bufferOf(spec))
@@ -429,6 +440,7 @@ class LiveAppreciation internal constructor(
                 add(step, voice, drums[voice])
             }
             block.sounds = sounds
+            block.fmNotes = fmNotes
             tune.prepared = maxOf(tune.prepared, block.index + 1)
         }
     }
@@ -577,7 +589,7 @@ class LiveAppreciation internal constructor(
      * 開始できないので、ブロックの用意も ctx ができてから。
      */
     fun start(onReady: () -> Unit) {
-        Tone.start().then({
+        Tone.start().then({ FmPlayer.load(Tone.getContext().rawContext) }).then({
             val t = Tone.getTransport()
             transport = t
             checkBeatsOften()
@@ -609,6 +621,8 @@ class LiveAppreciation internal constructor(
         }
         val sounds = block.sounds.remove(at % BLOCK_STEPS)
         if (sounds != null) for ((track, buffer) in sounds) playBuffer(ctx, tune.out(track), buffer, time, sampleRate)
+        val fmNotes = block.fmNotes.remove(at % BLOCK_STEPS)
+        if (fmNotes != null) for ((part, note) in fmNotes) mixer!!.fm?.play(part, listOf(note), time, choke = false)
 
         if (onsets.size >= KEPT_ONSETS) onsets.removeFirst()
         onsets.addLast(Triple(time, absoluteStep, secondsPerStep(bpm)))
@@ -625,6 +639,7 @@ class LiveAppreciation internal constructor(
             if (id != null) t.clear(id)
             t.stop()
             for (tune in tunes) tune.fade(ctx.currentTime as Double)
+            mixer?.fm?.stop(FADE_OUT_SECONDS)
         }
         pumping = false
         pending = null

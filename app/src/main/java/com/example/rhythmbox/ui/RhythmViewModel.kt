@@ -535,9 +535,9 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
             // 弾き方はチップ音源でも固定でアルペジオにはしない（刺さりやすく、
             // 鑑賞モードのように延々流すとしつこいため）。
             chordStyle = ChordStyle.BLOCK,
-            leadVoice = if (chip) recipe.leadVoice else ToneSynth.LeadVoice.SQUARE,
+            leadVoice = recipe.leadFor(recipe.soundSet),
             drumKit = if (chip) DrumKit.CHIP else DrumKit.NORMAL,
-            soundSet = if (chip) SoundSet.CHIP else SoundSet.NORMAL,
+            soundSet = recipe.soundSet,
             bassStyle = recipe.bassStyle,
             polish = !chip,
             loop = false, // 終わらせない。尽きる前に伸ばし続けるので、いつまでも切り替わらない
@@ -811,6 +811,7 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
             leadVibrato = song.leadVibrato,
             drumKit = song.drumKit,
             soundSet = song.soundSet,
+            fm = song.fm,
             arpeggioSpeed = song.arpeggioSpeed,
             reverb = song.reverb,
             polish = song.soundSet.polished,
@@ -1367,7 +1368,7 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
         val key = detectedKey()
         snapshotForUndo()
         repository.updateCurrentSong { song ->
-            SongBuilder.build(SongEditor.withChipSound(song, recipe), recipe, key, bars, Random)
+            SongBuilder.build(SongEditor.withGenreSound(song, recipe), recipe, key, bars, Random)
         }
         // 作ったあとは前半のパターンを開いておく（やり直しの控えは残す）。
         _uiState.update { it.copy(selectedPattern = SongBuilder.FIRST_PATTERN) }

@@ -44,3 +44,4 @@ rootProject.name = "Rhythm-boX"
 include(":app")
 include(":core")
 include(":web")
+include(":web-fm")

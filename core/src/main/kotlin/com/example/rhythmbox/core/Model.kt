@@ -87,6 +87,9 @@ enum class ArpeggioSpeed(val label: String, val ticks: Int) {
  */
 @Serializable
 enum class SoundSet(val label: String) {
+    /** FM 音源。コードはエレピ、ベースはベース。 */
+    FM("FM音源"),
+
     /** 加算合成（今までの音）。 */
     NORMAL("標準"),
 
@@ -984,6 +987,8 @@ data class Song(
     val drumKit: DrumKit = DrumKit.NORMAL,
     /** コードとベースの音の作り方。 */
     val soundSet: SoundSet = SoundSet.NORMAL,
+    /** FM 音源のつまみの位置。触っていない音色は入っていない（[of] で読む）。 */
+    val fm: Map<FmSound, FmKnobs> = emptyMap(),
     /** 高速アルペジオで音を進める速さ。 */
     val arpeggioSpeed: ArpeggioSpeed = ArpeggioSpeed.NORMAL,
     /**
@@ -1018,6 +1023,16 @@ data class Song(
     val chordPadSevenths: Boolean = false,
     val updatedAt: Long = 0L,
 ) {
+    /** コード・ベース・メロディの音を [set] にそろえた曲。 */
+    fun withSounds(set: SoundSet): Song = copy(
+        soundSet = set,
+        leadVoice = when (set) {
+            SoundSet.FM -> ToneSynth.LeadVoice.FM_BELL
+            SoundSet.NORMAL -> ToneSynth.LeadVoice.SQUARE
+            SoundSet.CHIP -> ToneSynth.LeadVoice.PULSE_25
+        },
+    )
+
     fun pattern(index: Int): Pattern = patterns[index.coerceIn(patterns.indices)]
 
     fun patternChord(index: Int): Chord =
@@ -1042,6 +1057,12 @@ data class Song(
 
     companion object {
         const val DEFAULT_BPM = 110
+
+        /**
+         * 新しい曲と鑑賞モードの音。保存した曲に書いていないときの音（[soundSet] の既定）とは
+         * 別にしてあるので、昔の曲の音は変わらない。
+         */
+        val DEFAULT_SOUND = SoundSet.FM
         const val MIN_BPM = 40
         const val MAX_BPM = 240
         const val PATTERN_COUNT = 8
@@ -1101,7 +1122,7 @@ data class Song(
                     ArrangementStep(1, 4, listOf(chords[0], chords[1], chords[2], chords[3])),
                 ),
                 updatedAt = now,
-            )
+            ).withSounds(DEFAULT_SOUND)
         }
     }
 }

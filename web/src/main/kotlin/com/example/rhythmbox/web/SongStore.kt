@@ -3,6 +3,7 @@ package com.example.rhythmbox.web
 import com.example.rhythmbox.core.Song
 import com.example.rhythmbox.core.SongCodec
 import com.example.rhythmbox.core.SongLibrary
+import com.example.rhythmbox.core.SoundSet
 import kotlinx.browser.document
 import kotlinx.browser.window
 import org.w3c.dom.StorageEvent
@@ -27,6 +28,9 @@ object SongStore {
 
     /** これがあれば、保存してある曲の和音は [keepOldChords] を通っている。 */
     private const val CHORDS_KEY = "breakbox.chords"
+
+    /** これがあれば、触っていない昔の「はじめての曲」は、いまの音に替えてある。 */
+    private const val SOUND_KEY = "breakbox.sound"
 
     enum class Status { SAVED, FAILED }
 
@@ -68,6 +72,15 @@ object SongStore {
             if (storage[CHORDS_KEY] == null) {
                 for (i in songs.indices) songs[i] = keepOldChords(songs[i])
                 unsaved += songs.map { it.id }
+            }
+            if (storage[SOUND_KEY] == null) {
+                for (i in songs.indices) {
+                    val fresh = Song.newSong(songs[i].id, songs[i].name, songs[i].updatedAt)
+                    // 何か入れてある曲の音は変えない。
+                    if (songs[i] != fresh.withSounds(SoundSet.NORMAL)) continue
+                    songs[i] = fresh
+                    unsaved += fresh.id
+                }
             }
         } catch (e: dynamic) {
             // 保存が禁止されている。書こうとしたときに知らせる。
@@ -164,6 +177,7 @@ object SongStore {
             }
             window.localStorage.setItem(CURRENT_KEY, song.id)
             window.localStorage.setItem(CHORDS_KEY, "1")
+            window.localStorage.setItem(SOUND_KEY, "1")
             onStatus(Status.SAVED)
         } catch (e: dynamic) {
             // 容量がいっぱいか、保存が禁止されている。次の編集でまた試す。

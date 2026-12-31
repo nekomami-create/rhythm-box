@@ -1,0 +1,149 @@
+package com.example.rhythmbox.web
+
+import com.example.rhythmbox.core.FmKnob
+import com.example.rhythmbox.core.FmKnobs
+import com.example.rhythmbox.core.FmSound
+import com.example.rhythmbox.core.Song
+import com.example.rhythmbox.core.SoundSet
+import com.example.rhythmbox.core.ToneSynth
+import com.example.rhythmbox.core.of
+import kotlin.js.Promise
+import kotlinx.browser.window
+
+/** FM 音源に鳴らしてもらう 1 音。[stretch] は音の伸び、[vibrato] は揺れの深さ。 */
+internal class FmNote(
+    val sound: FmSound,
+    val midi: Int,
+    val gateSeconds: Double,
+    val velocity: Float,
+    val stretch: Double = 1.0,
+    val vibrato: Double = 0.0,
+    /** 高速アルペジオで回す高さ（[midi] からの半音）と、進む速さ。 */
+    val arpeggio: IntArray? = null,
+    val ticks: Int = ToneSynth.ARPEGGIO_TICKS,
+)
+
+/** [wave] が FM 音源なら、[midi] を鳴らす 1 音。 */
+internal fun ToneSynth.Timbre.fmNote(midi: Int, gateSeconds: Double, velocity: Float): FmNote? {
+    val fm = wave as? ToneSynth.Waveform.Fm ?: return null
+    return FmNote(fm.sound, midi, gateSeconds, velocity, fm.stretch, modulation.vibratoDepth)
+}
+
+/** FM 音源を読み込めなかったときは、標準の音で代わりに鳴らす。 */
+internal fun SoundSet.orStandard(): SoundSet = if (FmPlayer.failed && this == SoundSet.FM) SoundSet.NORMAL else this
+
+internal fun ToneSynth.LeadVoice.orStandard(): ToneSynth.LeadVoice =
+    if (FmPlayer.failed && wave is ToneSynth.Waveform.Fm) ToneSynth.LeadVoice.SQUARE else this
+
+/** どこかに FM 音源の音を使っている曲か。 */
+internal val Song.usesFm: Boolean get() = soundSet == SoundSet.FM || leadVoice.wave is ToneSynth.Waveform.Fm
+
+/**
+ * FM 音源の音を鳴らす。
+ *
+ * 計算は、ブラウザの音声処理係（AudioWorklet）で動く :web-fm の束がする。画面の処理が
+ * 長引いても音は途切れず、鳴っている音にもつまみが効く。ここは「何をいつ鳴らすか」を
+ * 送るだけ。[outs] はコード・ベース・リードの音をつなぐ先。
+ */
+internal class FmPlayer private constructor(private val ctx: dynamic, private val node: dynamic) {
+    /** [notes] を [time] に鳴らす。[choke] なら、同じ楽器の前の音は離す。 */
+    fun play(part: Int, notes: List<FmNote>, time: Double, choke: Boolean) =
+        notes.forEachIndexed { index, note -> send(part, note, time, choke && index == 0, held = false) }
+
+    /** 鍵盤を押す。[up] まで鳴り続ける。 */
+    fun down(part: Int, note: FmNote) = send(part, note, ctx.currentTime as Double, choke = false, held = true)
+
+    fun up(part: Int, midi: Int) {
+        val message: dynamic = js("({ type: 'up' })")
+        message.part = part
+        message.midi = midi
+        node.port.postMessage(message)
+    }
+
+    private fun send(part: Int, note: FmNote, time: Double, choke: Boolean, held: Boolean) {
+        val message: dynamic = js("({ type: 'note' })")
+        message.part = part
+        message.time = time
+        message.choke = choke
+        message.held = held
+        message.sound = note.sound.ordinal
+        message.midi = note.midi
+        message.gate = note.gateSeconds
+        message.velocity = note.velocity
+        message.stretch = note.stretch
+        message.vibrato = note.vibrato
+        message.arpeggio = note.arpeggio
+        message.ticks = note.ticks
+        node.port.postMessage(message)
+    }
+
+    /** [time] に鳴っている音を、[fade] 秒の速さで消す。そのあとに鳴り始める音は消えない。 */
+    fun cut(time: Double, fade: Double) {
+        val message: dynamic = js("({ type: 'cut' })")
+        message.time = time
+        message.fade = fade
+        node.port.postMessage(message)
+    }
+
+    /** 予約した音も取り消して、いますぐ止める。 */
+    fun stop(fade: Double) {
+        val message: dynamic = js("({ type: 'stop' })")
+        message.fade = fade
+        node.port.postMessage(message)
+    }
+
+    fun knobs(settings: Map<FmSound, FmKnobs>) {
+        val message: dynamic = js("({ type: 'knobs' })")
+        message.values = FmSound.entries.map { sound ->
+            val knobs = settings.of(sound)
+            FmKnob.entries.map { knobs[it] }.toTypedArray()
+        }.toTypedArray()
+        node.port.postMessage(message)
+    }
+
+    companion object {
+        private const val PARTS = 3
+        private const val LOAD_LIMIT_MS = 10_000
+
+        /** 読み込めなかった。FM 音源の曲は、標準の音で鳴らす。 */
+        var failed = false
+            private set
+        private var ready = false
+        private var loading: Promise<Unit>? = null
+
+        /** 束を読み込む。失敗しても、待っていた側は先へ進む。 */
+        fun load(ctx: dynamic): Promise<Unit> = loading ?: Promise<Unit> { done, _ ->
+            fun finish(ok: Boolean) {
+                if (ready || failed) return
+                ready = ok
+                failed = !ok
+                done(Unit)
+            }
+            window.setTimeout({ finish(false) }, LOAD_LIMIT_MS)
+            try {
+                val worklet = ctx.audioWorklet
+                worklet.addModule("fm-voices.js")
+                    .then({ worklet.addModule("fm-processor.js") })
+                    .then({ finish(true) }, { finish(false) })
+            } catch (e: Throwable) {
+                finish(false)
+            }
+        }.also { loading = it }
+
+        /** [outs] につないだものを作る。読み込めていなければ null。 */
+        fun create(ctx: dynamic, outs: List<dynamic>): FmPlayer? {
+            if (!ready) return null
+            return try {
+                val options: dynamic = js("({ numberOfInputs: 0 })")
+                options.numberOfOutputs = PARTS
+                options.outputChannelCount = Array(PARTS) { 2 }
+                val node = Tone.getContext().createAudioWorkletNode("fm", options)
+                outs.forEachIndexed { index, out -> node.connect(out, index) }
+                FmPlayer(ctx, node)
+            } catch (e: Throwable) {
+                failed = true
+                null
+            }
+        }
+    }
+}

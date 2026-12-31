@@ -38,3 +38,11 @@ kotlin {
         }
     }
 }
+
+// FM 音源を動かす束（:web-fm）も、同じ場所に置いて配る。
+evaluationDependsOn(":web-fm")
+tasks.named<Copy>("jsProcessResources") {
+    from(project(":web-fm").tasks.named("jsBrowserDistribution")) {
+        include("fm-voices.js", "fm-processor.js")
+    }
+}

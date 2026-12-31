@@ -216,7 +216,7 @@ object SequencerScreen {
 
     /** オート作曲。開いている曲のパターンと曲構成を作り直す（本家の generateSong と同じ）。 */
     fun compose(recipe: GenreRecipe, bars: Int) {
-        edit(sound = true) { SongBuilder.build(SongEditor.withChipSound(it, recipe), recipe, key, bars, Random) }
+        edit(sound = true) { SongBuilder.build(SongEditor.withGenreSound(it, recipe), recipe, key, bars, Random) }
         selected = SongBuilder.FIRST_PATTERN
         bar = 0
         showSong()
@@ -519,6 +519,9 @@ object SequencerScreen {
         if (t != null) t.bpm.value = bpm
         graph?.applySong(SongStore.song)
         swapNotes()
+        FmScreen.stop()
+        FmScreen.applyKnobs()
+        FmScreen.redraw()
         SongScreen.redraw()
         HomeScreen.redraw()
     }
@@ -848,6 +851,11 @@ object SequencerScreen {
 
     /** 同じ楽器の前の音がまだ伸びていたら、離してから鳴らす（本家と同じ）。 */
     private fun playNotes(instrument: Instrument, notes: List<ToneNote>, time: Double, destination: dynamic) {
+        val fm = notes.mapNotNull { it.fm }
+        if (fm.isNotEmpty()) {
+            graph!!.fm?.play(instrument.ordinal, fm, time, choke = true)
+            return
+        }
         val longest = notes.maxByOrNull { it.gateSeconds } ?: return
         val out = ctx.createGain()
         out.connect(destination)
@@ -1355,7 +1363,7 @@ object SequencerScreen {
     private fun timbreOf(instrument: Instrument): ToneSynth.Timbre {
         val mix = SongStore.song
         return with(ToneSynth) {
-            val base = timbre(instrument, mix.leadVoice, mix.soundSet).withHold(mix.track(instrument.trackIndex).hold)
+            val base = timbre(instrument, mix.leadVoice.orStandard(), mix.soundSet.orStandard(), mix.fm).withHold(mix.track(instrument.trackIndex).hold)
             if (instrument == Instrument.LEAD) base.withVibrato(mix.leadVibrato) else base
         }
     }
@@ -1422,7 +1430,7 @@ object SequencerScreen {
 
     /** 音を出せる状態にしてから [block] を呼ぶ（ブラウザは操作を受けるまで音を出せない）。 */
     private fun withAudio(block: () -> Unit) {
-        Tone.start().then({
+        Tone.start().then({ FmPlayer.load(Tone.getContext().rawContext) }).then({
             if (ctx == null) {
                 checkBeatsOften()
                 ctx = Tone.getContext().rawContext
@@ -1435,6 +1443,19 @@ object SequencerScreen {
             }
             block()
         })
+    }
+
+    /** 曲とは別に音を鳴らす画面のために、音の出口を渡す。 */
+    internal fun withMixer(block: (dynamic, MixerGraph) -> Unit) = withAudio { block(ctx, graph!!) }
+
+    /** [timbre] の 1 音を [destination] に鳴らす。[withMixer] の中で使う。 */
+    internal fun playTone(
+        instrument: Instrument, midi: Int, timbre: ToneSynth.Timbre, gate: Long, velocity: Float, time: Double, destination: dynamic,
+    ) = tones!!.play(tones!!.note(instrument, midi, timbre, gate, velocity), time, destination)
+
+    /** FM 音源のつまみを、鳴っている音に行き渡らせる。 */
+    fun applyKnobs() {
+        graph?.fm?.knobs(SongStore.song.fm)
     }
 
     /** すでに音を出せるなら、待たずにその場で [block] を呼ぶ（パッド用）。 */
@@ -1499,6 +1520,7 @@ object SequencerScreen {
         if (playing) stopPlayback()
         // 時計（Transport）は 1 つなので、鑑賞モードと同時には鳴らせない（本家と同じ）。
         AppreciationScreen.stop()
+        FmScreen.stop()
         playing = true
         mode = next
         val run = ++runs
@@ -1629,6 +1651,7 @@ object SequencerScreen {
             val id = scheduleId
             if (id != null) t.clear(id)
             t.stop()
+            graph?.fm?.stop(STOP_FADE_SECONDS)
             for (out in listOf(chordOut, bassOut, leadOut)) out.gain.setTargetAtTime(0.0, ctx.currentTime, STOP_FADE_SECONDS)
         }
         for (row in cells) {

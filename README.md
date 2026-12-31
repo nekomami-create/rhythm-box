@@ -72,7 +72,7 @@
 - Kotlin / Jetpack Compose (Material 3)
 - 音声出力: `AudioTrack`（32bit float・モノラル・ストリーミング）
 - 書き出し: `MediaCodec` (AAC LC 128kbps) + `MediaMuxer`（M4A）。外部ライブラリなし
-- 音源: 自前のシンセ（ドラムは作り置きの波形、コード / ベース / リードはその場で加算合成）
+- 音源: 自前のシンセ（ドラムは作り置きの波形、コード / ベース / リードはその場で FM 合成か加算合成）
 - 保存: kotlinx.serialization による JSON ファイル（`filesDir/songs.json`）
 
 ### モジュール構成
@@ -84,6 +84,7 @@ core/   … 音源合成・シーケンサ・データモデル（純 Kotlin）
   Model.kt          パターン / コード / 曲 / ミキサー設定
   DrumSynth.kt      ドラム 8 音色のワンショット波形を合成
   ToneSynth.kt      コード / ベース / リードの音色（倍音構成と ADSR）
+  FmSynth.kt        FM 音源（エレピ / ベル / ベース / ブラスと、6 つのつまみ）
   ChordSuggester.kt 調の推定と「つぎに合うコード」、コード進行の自動生成
   PatternGenerator.kt リズムパターンの自動生成（スタイル別）
   MelodyGenerator.kt リードの自動生成（調とコードに沿った旋律）
@@ -93,6 +94,8 @@ core/   … 音源合成・シーケンサ・データモデル（純 Kotlin）
   PlaybackEngine.kt ステップ発音・発振器・ミックス・ソフトリミッタ
   StepTimeline.kt   再生位置の履歴（表示を音に合わせる）
   SongCodec.kt      JSON の読み書きと値の補正
+
+web/    … ブラウザ版（Kotlin/JS）。web-fm/ は、その FM 音源を動かす小さな束
 
 app/    … Android アプリ（Compose UI / AudioTrack / ファイル保存）
   audio/AudioOutput.kt     AudioTrack への書き込みスレッド
