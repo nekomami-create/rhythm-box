@@ -160,6 +160,8 @@ object ChordProgressions {
         ProgressionTemplate.GET_WILD,
         ProgressionTemplate.YUKI_INTRO,
         ProgressionTemplate.YUKI_CHORUS,
+        ProgressionTemplate.RUSTY_NAIL,
+        ProgressionTemplate.HANA,
         ProgressionTemplate.CLIMB,
         ProgressionTemplate.DESCENT,
         ProgressionTemplate.FIFTIES,

@@ -152,4 +152,12 @@ class NaturalProgressionTest {
         val made = PlaybackPlan.arrangement(SongEditor.withGenre(long, 0, recipe, chordsOnly, MusicKey(0), Random(1)))
         assertEquals(listOf("Dm", "Em", "F", "G"), listOf(0, 4, 8, 12).map { made.chordAt(3, it).name })
     }
+
+    @Test
+    fun `the two songs asked for come out with their own chords`() {
+        fun names(template: ProgressionTemplate, key: MusicKey) = template.chords(key).joinToString(" ") { it.name }
+        assertEquals("F G C E F G Am G", names(ProgressionTemplate.RUSTY_NAIL, MusicKey(9, Scale.NATURAL_MINOR)))
+        assertEquals("F G C E F G Am G", names(ProgressionTemplate.RUSTY_NAIL, MusicKey(0, Scale.MAJOR)))
+        assertEquals("Cm7 F D Gm", names(ProgressionTemplate.HANA, MusicKey(7, Scale.NATURAL_MINOR)))
+    }
 }

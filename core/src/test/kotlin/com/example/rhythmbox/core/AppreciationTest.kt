@@ -170,7 +170,8 @@ class AppreciationTest {
     fun `the last bar of a block can also move mid-way, wrapping back to the block's own first chord`() {
         // 最後の小節だけは次のブロックの頭を先読みできないので、
         // 差し替え先はそのブロック最初の和音に戻る形にしてある。
-        val stream = Appreciation.Stream(Genre.JPOP, MusicKey(0, Scale.MAJOR), random = Random(5))
+        // 進行そのものが小節の途中で変わる型があるジャンルでは、見分けが付かない。
+        val stream = Appreciation.Stream(Genre.CITY_POP, MusicKey(0, Scale.MAJOR), random = Random(5))
         repeat(60) { stream.grow() }
         val plan = stream.plan()
         var sawWrap = false

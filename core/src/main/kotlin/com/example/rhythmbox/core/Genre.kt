@@ -320,6 +320,28 @@ data class ProgressionTemplate(
             passing = listOf(Passing(0, 8, 4), Passing(2, 8, 4)),
         )
 
+        /**
+         * ♭VI - ♭VII - ♭III - V - ♭VI - ♭VII - i - ♭VII。X JAPAN「Rusty Nail」のサビの形。
+         * V から i へ落ちると見せて ♭VI へ戻り、2 周目で i に着く。
+         */
+        val RUSTY_NAIL = ProgressionTemplate(
+            "Rusty Nail進行",
+            listOf(5, 6, 2, 4, 5, 6, 0, 6),
+            listOf(null, null, null, ChordQuality.MAJOR, null, null, null, null),
+            scale = Scale.NATURAL_MINOR,
+        )
+
+        /**
+         * iv7 - ♭VII - V - i。緑黄色社会「花になって」のサビの頭の形。
+         * 明るいほうへ開きそうな iv-♭VII から、V を挟んで i へ落ちる。
+         */
+        val HANA = ProgressionTemplate(
+            "花になって進行",
+            listOf(3, 6, 4, 0),
+            listOf(ChordQuality.MINOR_SEVENTH, null, ChordQuality.MAJOR, null),
+            scale = Scale.NATURAL_MINOR,
+        )
+
         /** vi - IV - I - ii iii IV V。最後の小節だけ、1 拍ずつ駆け上がって頭へ戻る。 */
         val CLIMB = ProgressionTemplate(
             "駆け上がり進行",
@@ -493,6 +515,7 @@ enum class Genre(
             ProgressionTemplate.DOUBLE_DOMINANT,
             ProgressionTemplate.GET_WILD,
             ProgressionTemplate.CLIMB,
+            ProgressionTemplate.RUSTY_NAIL,
         ),
         MelodyDensity.NORMAL,
         bassStyle = BassStyle.FIFTH,
@@ -511,6 +534,7 @@ enum class Genre(
             ProgressionTemplate.GAME_BOSS,
             ProgressionTemplate.MINOR_TWO_FIVE,
             ProgressionTemplate.YUKI_INTRO,
+            ProgressionTemplate.RUSTY_NAIL,
         ),
         MelodyDensity.NORMAL,
         // 7th は足さない。角が取れて、歪んだギターで押す感じが消える。
@@ -536,6 +560,8 @@ enum class Genre(
             ProgressionTemplate.YUKI_CHORUS,
             ProgressionTemplate.CLIMB,
             ProgressionTemplate.DESCENT,
+            ProgressionTemplate.RUSTY_NAIL,
+            ProgressionTemplate.HANA,
         ),
         MelodyDensity.NORMAL,
         seventhChance = 0.25,
@@ -570,6 +596,7 @@ enum class Genre(
             ProgressionTemplate.SOFT_TURNAROUND,
             ProgressionTemplate.TWO_FIVE_ONE,
             ProgressionTemplate.TURNAROUND,
+            ProgressionTemplate.HANA,
         ),
         MelodyDensity.BUSY,
         seventhChance = 0.7,
@@ -642,6 +669,7 @@ enum class Genre(
             ProgressionTemplate.YUKI_INTRO,
             ProgressionTemplate.CLIMB,
             ProgressionTemplate.DESCENT,
+            ProgressionTemplate.HANA,
         ),
         MelodyDensity.BUSY,
         // 素の三和音だと速さに音の情報量が追いつかない。色を付けて密度を出す。
