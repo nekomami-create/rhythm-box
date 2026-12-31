@@ -28,6 +28,7 @@ import kotlin.random.Random
  * - ベース … 木の立つ手前の丘の高さ
  * - リード … 空を流れる光の帯。色は本家と同じく、和音の音・音階の音・それ以外で分ける。
  *   「今」に来た音は粒を散らし、音名が付く。これから鳴る音は薄く見える
+ * - 拍 … 光の粒のたぬき（[LightTanuki]）が、丘の上を 1 拍で 1 周の足取りで歩く
  * - キック … 月が脈打つ。スネア・クラップ … 丘から火花。ハット … 星がまたたく
  *
  * 音を鳴らす処理と取り合わないよう、軽く描く。
@@ -52,6 +53,8 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
     private var sinceEased = 0.0
     private val random = Random(7)
     private val calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+    private val tanuki = LightTanuki(calm)
 
     private class Star(val x: Double, val y: Double, val size: Double, val phase: Double) {
         var flash = 0.0
@@ -219,6 +222,7 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         paintStars(at)
         paintMoon()
         paintHills(live, at)
+        paintTanuki(live, at)
         if (live != null) paintLead(live, at)
         paintSparks()
     }
@@ -294,6 +298,17 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         ctx.beginPath()
         top.forEachIndexed { index, y -> if (index == 0) ctx.moveTo(0.0, y) else ctx.lineTo(index * RIDGE_STEP, y) }
         ctx.stroke()
+    }
+
+    /** 「今」の所を歩く。足は地面の流れに合わせて運ぶので、滑って見えない。 */
+    private fun paintTanuki(live: LiveAppreciation?, at: Double) {
+        val unit = stepWidth() * TANUKI_SIZE
+        val here = ground(live, at)
+        tanuki.draw(
+            ctx, nowX(), here, unit, clock,
+            walk = if (live == null || at < 0) null else LightTanuki.Walk(at / STEPS_PER_BEAT, stepWidth() * STEPS_PER_BEAT / 2 / unit),
+            floor = { ahead -> (here - ground(live, at + ahead * unit / stepWidth())) / unit },
+        )
     }
 
     /** 手前の丘に立つ木。場所と背の高さは番号から決まるので、流れても形が変わらない。 */
@@ -548,6 +563,10 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
 
         /** 粒を流す速さの目安（1 ステップの秒数）。 */
         const val STEP_SECONDS = 0.125
+
+        /** たぬきの大きさ（1 ステップの幅に対する、座標 1 の長さ）。 */
+        const val TANUKI_SIZE = 0.095
+        const val STEPS_PER_BEAT = 4
 
         const val MIDDLE_HUE = 250.0
         const val HUE_SWING = 78.0

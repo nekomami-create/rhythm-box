@@ -5,8 +5,12 @@ import com.example.rhythmbox.core.Song
 import com.example.rhythmbox.core.SongEditor
 import com.example.rhythmbox.core.formatDuration
 import kotlinx.browser.document
+import kotlinx.browser.window
+import org.w3c.dom.CanvasRenderingContext2D
+import org.w3c.dom.HTMLCanvasElement
 import org.w3c.dom.HTMLButtonElement
 import org.w3c.dom.HTMLElement
+import kotlin.math.min
 import kotlin.random.Random
 
 /**
@@ -51,7 +55,45 @@ object HomeScreen {
             SongStore.create()
             showScreen("pattern")
         }
+        window.addEventListener("resize", { animate() })
         redraw()
+    }
+
+    // --- たぬき -------------------------------------------------------------
+
+    private val calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    private val tanuki by lazy { LightTanuki(calm) }
+    private var nextFrame: Int? = null
+    private var paintedAt = 0.0
+
+    /** この画面を開いているあいだだけ動かす。細かい動きは要らないので、1 秒に 20 回ほど描く。 */
+    private fun animate() {
+        nextFrame?.let { window.cancelAnimationFrame(it) }
+        nextFrame = null
+        if (currentScreen != "home") return
+        val now = window.performance.now()
+        if (calm || now - paintedAt > 45) {
+            paintedAt = now
+            paintTanuki()
+        }
+        if (!calm) nextFrame = window.requestAnimationFrame { animate() }
+    }
+
+    private fun paintTanuki() {
+        val canvas = byId<HTMLCanvasElement>("home-tanuki")
+        val width = canvas.clientWidth.toDouble()
+        val height = canvas.clientHeight.toDouble()
+        val ratio = min(window.devicePixelRatio, 2.0)
+        val pen = canvas.getContext("2d") as CanvasRenderingContext2D
+        if (canvas.width != (width * ratio).toInt()) {
+            canvas.width = (width * ratio).toInt()
+            canvas.height = (height * ratio).toInt()
+        }
+        pen.setTransform(ratio, 0.0, 0.0, ratio, 0.0, 0.0)
+        pen.clearRect(0.0, 0.0, width, height)
+        val unit = min(width / LightTanuki.WIDTH, height / LightTanuki.HEIGHT)
+        // 見出しのほうを向いて立つ。
+        tanuki.draw(pen, width / 2 - 4 * unit, height, unit, window.performance.now() / 1000, walk = null, faceLeft = true)
     }
 
     /** いま開いている曲には触らず、新しい曲として作る。 */
@@ -70,6 +112,7 @@ object HomeScreen {
 
     /** 開いている曲と再生のようすに合わせる。見えていないあいだは何もしない。 */
     fun redraw() {
+        animate()
         if (currentScreen != "home") return
         val song = SongStore.song
         val mine = made?.id == song.id

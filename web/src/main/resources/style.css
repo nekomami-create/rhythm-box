@@ -186,6 +186,23 @@ button.secondary:disabled {
   display: none;
 }
 
+/* たぬきは、すぐ下のカードの縁に立つ。 */
+.home-top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.home-top h2 {
+  margin-bottom: 14px;
+}
+
+#home-tanuki {
+  width: 186px;
+  height: 132px;
+  margin-right: 4px;
+}
+
 .home-card {
   margin-bottom: 14px;
   padding: 18px;
@@ -1409,6 +1426,12 @@ input[type="text"] {
     padding: 10px 1px;
     font-size: 13px;
     white-space: nowrap;
+  }
+
+  #home-tanuki {
+    width: 141px;
+    height: 100px;
+    margin: -14px -4px 0 0;
   }
 
   .home-buttons button {

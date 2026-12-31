@@ -1,0 +1,424 @@
+package com.example.rhythmbox.web
+
+import kotlinx.browser.document
+import org.w3c.dom.CanvasRenderingContext2D
+import org.w3c.dom.HTMLCanvasElement
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.random.Random
+
+/**
+ * 光の粒でできた、たぬきのような生き物。ホームと鑑賞モードに出る。
+ *
+ * 体の形は部位（[Part]）ごとの図形で決め、その中に粒を敷き詰めておく。
+ * 粒を 1 つずつ描くと重いので、漂いながらまたたくようすを [TWINKLES] コマぶん
+ * 先に描いておき、毎回は部位ごとに 1 枚ずつ置くだけにする。
+ *
+ * 座標は足元の真ん中が原点で、右向き・上がプラス。体の長さはおよそ 80。
+ */
+class LightTanuki(private val calm: Boolean) {
+    private enum class Part { FAR_LEGS, TAIL, BODY, NEAR_LEGS, HEAD }
+
+    private class Grain(val x: Double, val y: Double, val size: Double, val color: String, val phase: Double)
+
+    /** 部位ひとつぶんの絵。 */
+    private class Shape(val part: Part, val across: Span, val up: Span, val twinkles: List<HTMLCanvasElement>)
+
+    private class Span(val from: Double, val to: Double) {
+        val length get() = to - from
+    }
+
+    /** 部位を置く先。点 (x, y) を (a x + c y + e, b x + d y + f) へ移す。 */
+    private class Pose(val a: Double, val b: Double, val c: Double, val d: Double, val e: Double, val f: Double)
+
+    private val shapes: List<Shape> = Random(20).let { dice ->
+        listOf(
+            shape(Part.FAR_LEGS, dice, Span(-7.0, 9.0), Span(0.0, LEG)) { x, y -> if (inLeg(x, y)) FAR else null },
+            shape(Part.TAIL, dice, Span(-42.0, 6.0), Span(-13.0, 15.0)) { x, y ->
+                // 根元が細く、先がふくらんだ、太いしっぽ。
+                if (!oval(x, y, -20.0, 1.0, 20.0, 11.5) && !oval(x, y, -8.0, 0.0, 12.0, 7.5)) null
+                else if (x < -29 + 2 * sin(y)) DARK else if (y < -4) FUR else BACK
+            },
+            shape(Part.BODY, dice, Span(-32.0, 28.0), Span(4.0, 50.0)) { x, y ->
+                when {
+                    !oval(x, y, -3.0, 27.0, 28.0, 20.5) -> null
+                    oval(x, y, 3.0, 12.0, 22.0, 10.5) -> CREAM
+                    y > 38 - 0.2 * abs(x) -> BACK
+                    else -> FUR
+                }
+            },
+            shape(Part.NEAR_LEGS, dice, Span(-7.0, 9.0), Span(0.0, LEG)) { x, y -> if (inLeg(x, y)) DARK else null },
+            shape(Part.HEAD, dice, Span(-26.0, 26.0), Span(-20.0, 23.0)) { x, y -> faceAt(x, y) },
+        )
+    }
+
+    /** [colorAt] が色を返す所に、粒を敷き詰める。 */
+    private fun shape(part: Part, dice: Random, across: Span, up: Span, colorAt: (Double, Double) -> String?): Shape {
+        val grains = mutableListOf<Grain>()
+        var y = up.from
+        var row = 0
+        while (y <= up.to) {
+            var x = across.from + (if (row % 2 == 0) 0.0 else GAP / 2)
+            while (x <= across.to) {
+                val color = colorAt(x, y)
+                if (color != null) {
+                    grains += Grain(
+                        x + (dice.nextDouble() - 0.5) * GAP * 0.6,
+                        y + (dice.nextDouble() - 0.5) * GAP * 0.6,
+                        GAP * (0.24 + 0.26 * dice.nextDouble()),
+                        color,
+                        dice.nextDouble() * 2 * PI,
+                    )
+                }
+                x += GAP
+            }
+            y += GAP * 0.87
+            row++
+        }
+        return Shape(part, across, up, List(TWINKLES) { twinkle(grains, across, up, it * 2 * PI / TWINKLES) })
+    }
+
+    /** [turn]（1 周で元に戻る）のときの粒のようす。 */
+    private fun twinkle(grains: List<Grain>, across: Span, up: Span, turn: Double): HTMLCanvasElement {
+        val pen = pen(across, up)
+        // 粒のすき間からのぞく、淡い下地。
+        pen.globalAlpha = 0.5
+        for (grain in grains) {
+            pen.fillStyle = grain.color
+            circle(pen, grain.x, grain.y, GAP * 0.62)
+        }
+        for (grain in grains) {
+            pen.fillStyle = grain.color
+            pen.globalAlpha = 0.84 + 0.16 * sin(turn + grain.phase * 5)
+            val size = grain.size * (1 + 0.3 * sin(turn + grain.phase * 3))
+            circle(pen, grain.x + 0.35 * sin(turn + grain.phase), grain.y + 0.35 * cos(turn + grain.phase), size)
+        }
+        return pen.canvas
+    }
+
+    /** 部位の座標のまま描ける、部位ひとつぶんの紙。 */
+    private fun pen(across: Span, up: Span): CanvasRenderingContext2D {
+        val paper = document.createElement("canvas") as HTMLCanvasElement
+        paper.width = ((across.length + 2 * EDGE) * PAPER_DETAIL).toInt()
+        paper.height = ((up.length + 2 * EDGE) * PAPER_DETAIL).toInt()
+        val pen = paper.getContext("2d") as CanvasRenderingContext2D
+        pen.scale(PAPER_DETAIL, PAPER_DETAIL)
+        pen.translate(EDGE - across.from, EDGE - up.from)
+        return pen
+    }
+
+    /** 脚。付け根が上で、足先だけ前へふくらむ。 */
+    private fun inLeg(x: Double, y: Double) = abs(x) < 5.4 || oval(x, y, 1.8, 2.8, 7.0, 3.6)
+
+    /**
+     * 顔の模様。黒い所は、目のまわりから外側の斜め下へ広がり、口の横を通って、あごの下で左右がつながる。
+     * 鼻すじではつなげず、目の上にも広げない（どちらもアライグマに見える）。
+     */
+    private fun faceAt(x: Double, y: Double): String? {
+        val side = abs(x - FACE)
+        // 小さくて丸い耳。
+        val ear = oval(abs(x), y, 14.0, 14.5, 5.8, 5.8)
+        if (!ear && !oval(x, y, 0.0, 1.0, 20.5, 16.5) && !oval(x, y, 0.0, -4.5, 24.5, 11.5) && !oval(x, y, FACE, -12.0, 12.0, 6.5)) return null
+        return when {
+            oval(x, y, FACE, -4.2, 3.0, 2.2) -> NOSE
+            oval(x, y, FACE, -8.0, 7.5, 5.5) -> CREAM
+            oval(side, y + (side - EYE) * 0.45, EYE + 1.0, EYE_Y - 0.6, 5.2, 4.0) -> MASK
+            oval(side, y, 11.0, -6.5, 5.4, 6.5) -> MASK
+            y < -12 && side < 13 -> MASK
+            // 耳の中と、ほおの毛。
+            oval(abs(x), y, 14.0, 15.0, 3.3, 3.5) -> DARK
+            side > 12 && y < 3 -> CREAM
+            y > 9 -> BACK
+            else -> FUR
+        }
+    }
+
+    private fun oval(x: Double, y: Double, cx: Double, cy: Double, rx: Double, ry: Double): Boolean {
+        val dx = (x - cx) / rx
+        val dy = (y - cy) / ry
+        return dx * dx + dy * dy <= 1
+    }
+
+    /** 歩き方。[phase] は 1 で 1 周、[stride] は足が地面に付いているあいだに進む長さ。 */
+    class Walk(val phase: Double, val stride: Double)
+
+    /**
+     * ([x], [y]) を足元にして描く。[unit] は座標 1 あたりの画素。
+     * [walk] が null なら立ち止まっている。[floor] は、足元から前後にずれた所の地面の高さ。
+     */
+    fun draw(
+        ctx: CanvasRenderingContext2D,
+        x: Double,
+        y: Double,
+        unit: Double,
+        clock: Double,
+        walk: Walk?,
+        faceLeft: Boolean = false,
+        floor: (Double) -> Double = { 0.0 },
+    ) {
+        val time = if (calm) 0.0 else clock
+        ctx.save()
+        ctx.translate(x, y)
+        ctx.scale(if (faceLeft) -unit else unit, -unit)
+
+        ctx.asDynamic().globalCompositeOperation = "lighter"
+        ctx.globalAlpha = 0.34
+        ctx.drawImage(halo, -62.0, -18.0, 124.0, 104.0)
+        ctx.globalAlpha = 1.0
+        ctx.asDynamic().globalCompositeOperation = "source-over"
+
+        val swing = if (walk == null) 0.0 else sin(walk.phase * 2 * PI)
+        val lift = if (walk == null) 0.6 * sin(time * 2.0) else 1.8 * abs(swing)
+        // 細かいでこぼこは脚で受けて、体はならした高さと傾きに乗せる。
+        val front = (floor(HIP_FRONT) + floor(HIP_FRONT + 12)) / 2
+        val rear = (floor(HIP_BACK) + floor(HIP_BACK - 12)) / 2
+        val middle = (front + rear) / 2
+        val slope = atan((front - rear) / (HIP_FRONT - HIP_BACK + 12)).coerceIn(-0.22, 0.22)
+        if (!calm) feel(time, walk != null)
+        val nod = tilt + if (walk == null) 0.05 * sin(time * 0.9) else 0.05 * swing
+        // 体を傾けたとき、(x, y) が動く先。
+        fun tilted(x: Double, y: Double, turn: Double = 0.0): Pose {
+            val c = cos(turn + slope)
+            val s = sin(turn + slope)
+            return Pose(c, s, -s, c, x * cos(slope) - y * sin(slope), middle + x * sin(slope) + y * cos(slope))
+        }
+        fun leg(hip: Double, offset: Double): Pose = legPose(hip, offset, walk, tilted(hip, LEG + lift).f, middle, floor)
+
+        for (shape in shapes) when (shape.part) {
+            Part.FAR_LEGS -> {
+                paint(ctx, shape, leg(HIP_FRONT + 5, 0.5), time)
+                paint(ctx, shape, leg(HIP_BACK + 6, 0.0), time)
+            }
+            Part.NEAR_LEGS -> {
+                paint(ctx, shape, leg(HIP_FRONT, 0.0), time)
+                paint(ctx, shape, leg(HIP_BACK, 0.5), time)
+            }
+            Part.TAIL -> paint(ctx, shape, tilted(-24.0, 27.0 + lift, -0.45 + 0.16 * sin(time * 1.7) + 0.12 * swing), time)
+            Part.BODY -> paint(ctx, shape, tilted(0.0, lift), time)
+            Part.HEAD -> {
+                val pose = tilted(NECK_X, NECK_Y + lift * 1.3, nod)
+                paint(ctx, shape, pose, time)
+                expression(ctx, pose, time)
+            }
+        }
+        trail(ctx, time, middle, walk != null)
+        ctx.restore()
+    }
+
+    /** 脚は、付け根が体に、足先が地面に付くように、まっすぐ伸び縮みさせる。 */
+    private fun legPose(hip: Double, offset: Double, walk: Walk?, top: Double, middle: Double, floor: (Double) -> Double): Pose {
+        var reach = 0.0
+        var raised = 0.0
+        if (walk != null) {
+            val phase = (walk.phase + offset).mod(1.0)
+            if (phase < 0.5) {
+                // 地面に付いているあいだは、地面と同じ速さで後ろへ。
+                reach = walk.stride * (0.5 - phase * 2)
+            } else {
+                val t = (phase - 0.5) * 2
+                reach = walk.stride * (t * t * (3 - 2 * t) - 0.5)
+                raised = 5 * sin(PI * t)
+            }
+        }
+        val foot = floor(hip + reach).coerceIn(middle - 9, middle + 6) + raised
+        return Pose(1.0, 0.0, -reach / LEG, (top - foot) / LEG, hip + reach, foot)
+    }
+
+    private fun paint(ctx: CanvasRenderingContext2D, shape: Shape, pose: Pose, time: Double) {
+        val picture = shape.twinkles[(time * TWINKLES / TWINKLE_SECONDS).toInt() % TWINKLES]
+        ctx.save()
+        ctx.transform(pose.a, pose.b, pose.c, pose.d, pose.e, pose.f)
+        // 紙の大きさは画素に丸めてあるので、そこから戻す。
+        ctx.drawImage(
+            picture, shape.across.from - EDGE, shape.up.from - EDGE,
+            picture.width / PAPER_DETAIL, picture.height / PAPER_DETAIL,
+        )
+        ctx.restore()
+    }
+
+    // --- 表情 ---------------------------------------------------------------
+    // しぐさの間合いは、3D の「ホンドタヌキ」に合わせてある。まばたきは不規則で、たまに 2 回続く。
+    // 笑うと、目が ⌒ に閉じて口が開く。
+
+    private val whim = Random(5)
+    private var seen = 0.0
+    private var blinkFrom = 1.5
+    private var moodUntil = 3.0
+    private var smiling = false
+    private var smiledLast = false
+    private var tiltGoal = 0.0
+
+    /** 首のかしげ具合と、笑顔の度合い（0〜1）。目当ての値へなめらかに近づく。 */
+    private var tilt = 0.0
+    private var smile = 0.0
+
+    private fun feel(time: Double, walking: Boolean) {
+        val passed = (time - seen).coerceIn(0.0, 0.1)
+        seen = time
+        if (time > blinkFrom + BLINK) {
+            blinkFrom = time + if (whim.nextDouble() < 0.2) 0.08 else whim.nextDouble(1.8, 5.0)
+        }
+        if (time > moodUntil) {
+            // ふつうの顔をはさんで、笑顔と首かしげを交互に。
+            val plain = smiling || tiltGoal != 0.0
+            val happy = !plain && !smiledLast
+            if (!plain) smiledLast = happy
+            smiling = happy
+            tiltGoal = when {
+                plain || walking -> 0.0
+                happy -> 0.14
+                else -> if (whim.nextBoolean()) 0.24 else -0.18
+            }
+            moodUntil = time + if (plain) whim.nextDouble(3.0, 6.0) else whim.nextDouble(1.8, 2.8)
+        }
+        val near = 1 - exp(-passed * 9)
+        tilt += (tiltGoal - tilt) * near
+        smile += ((if (smiling) 1.0 else 0.0) - smile) * near
+    }
+
+    /** まぶたの開き具合。0.08 秒で閉じ、少しおいて 0.12 秒で開く。 */
+    private fun lids(time: Double): Double {
+        val t = time - blinkFrom
+        return when {
+            t < 0 || t > BLINK -> 1.0
+            t < 0.08 -> 1 - t / 0.08
+            t < 0.12 -> 0.0
+            else -> (t - 0.12) / 0.12
+        }
+    }
+
+    private fun expression(ctx: CanvasRenderingContext2D, pose: Pose, time: Double) {
+        ctx.save()
+        ctx.transform(pose.a, pose.b, pose.c, pose.d, pose.e, pose.f)
+        ctx.translate(FACE, 0.0)
+        ctx.asDynamic().lineCap = "round"
+        val open = min(lids(time), 1 - smile * 1.6).coerceAtLeast(0.0)
+        for (side in listOf(-1, 1)) {
+            ctx.save()
+            ctx.translate(side * EYE, EYE_Y)
+            if (open > 0.15) {
+                ctx.scale(1.0, open)
+                ctx.fillStyle = EYES
+                circle(ctx, 0.0, 0.0, 3.4)
+                ctx.fillStyle = "#fffdf4"
+                circle(ctx, 1.0, 1.2, 1.25)
+            } else {
+                // 閉じた目。笑っているときは ⌒、まばたきではほぼまっすぐ。
+                val arch = 0.6 + 3.2 * smile
+                ctx.strokeStyle = EYES
+                ctx.lineWidth = 1.7
+                ctx.beginPath()
+                ctx.moveTo(-3.6, -arch / 2)
+                ctx.quadraticCurveTo(0.0, arch * 1.5, 3.6, -arch / 2)
+                ctx.stroke()
+            }
+            ctx.restore()
+        }
+        // 口。ふだんは小さく結び、笑うと三日月に開いて舌が見える。
+        val wide = 3.2 + 1.8 * smile
+        val corner = -8.6 + 1.2 * smile
+        if (smile > 0.1) {
+            ctx.fillStyle = "#4a1418"
+            ctx.beginPath()
+            ctx.moveTo(-wide, corner)
+            ctx.quadraticCurveTo(0.0, corner - 1.6, wide, corner)
+            ctx.quadraticCurveTo(0.0, corner - 1.6 - 7.5 * smile, -wide, corner)
+            ctx.fill()
+            ctx.fillStyle = "#e0787c"
+            circle(ctx, 0.0, corner - 1.0 - 2.6 * smile, 1.3 * smile)
+        }
+        ctx.strokeStyle = NOSE
+        ctx.lineWidth = 0.9
+        ctx.beginPath()
+        ctx.moveTo(-wide, corner)
+        ctx.quadraticCurveTo(-wide / 2, corner - 1.8, 0.0, corner - 0.6)
+        ctx.quadraticCurveTo(wide / 2, corner - 1.8, wide, corner)
+        ctx.stroke()
+        ctx.restore()
+    }
+
+    private fun circle(ctx: CanvasRenderingContext2D, x: Double, y: Double, radius: Double) {
+        ctx.beginPath()
+        ctx.arc(x, y, radius, 0.0, 2 * PI)
+        ctx.fill()
+    }
+
+    /** しっぽからこぼれる光。歩いていると後ろへ長く流れる。 */
+    private fun trail(ctx: CanvasRenderingContext2D, time: Double, middle: Double, walking: Boolean) {
+        if (calm) return
+        ctx.fillStyle = CREAM
+        for (index in 0 until TRAIL) {
+            val dice = index * 0.618
+            val t = (time * 0.33 + dice).mod(1.0)
+            val far = if (walking) 58 else 20
+            ctx.globalAlpha = (1 - t) * 0.8
+            circle(
+                ctx,
+                -46 - far * t + 3 * sin(time + index),
+                middle + 36 + 14 * sin(index * 2.4) * (0.4 + t) + (if (walking) 4 else 22) * t,
+                1.3 * (1 - t) + 0.4,
+            )
+        }
+        ctx.globalAlpha = 1.0
+    }
+
+    /** 体のまわりの、にじんだ光。 */
+    private val halo: HTMLCanvasElement by lazy {
+        val made = document.createElement("canvas") as HTMLCanvasElement
+        made.width = 96
+        made.height = 96
+        val pen = made.getContext("2d") as CanvasRenderingContext2D
+        val light = pen.createRadialGradient(48.0, 48.0, 0.0, 48.0, 48.0, 48.0)
+        light.addColorStop(0.0, "rgba(255,190,110,0.9)")
+        light.addColorStop(0.45, "rgba(255,160,90,0.32)")
+        light.addColorStop(1.0, "rgba(255,140,80,0)")
+        pen.fillStyle = light
+        pen.fillRect(0.0, 0.0, 96.0, 96.0)
+        made
+    }
+
+    companion object {
+        /** まわりの光まで含めた、絵の幅と高さ。 */
+        const val WIDTH = 132.0
+        const val HEIGHT = 88.0
+
+        /** 粒の間隔。 */
+        private const val GAP = 2.4
+
+        /** 部位の絵の、まわりの余白と細かさ。 */
+        private const val EDGE = 3.0
+        private const val PAPER_DETAIL = 4.0
+
+        /** 粒のまたたきのコマ数と、1 周の長さ（秒）。 */
+        private const val TWINKLES = 8
+        private const val TWINKLE_SECONDS = 1.6
+
+        private const val HIP_FRONT = 12.0
+        private const val HIP_BACK = -20.0
+        private const val LEG = 15.0
+        private const val NECK_X = 21.0
+        private const val NECK_Y = 43.0
+
+        /** 顔の中心と目の、頭の真ん中からのずれ。少し前を向いて見える。 */
+        private const val FACE = 3.5
+        private const val EYE = 7.0
+        private const val EYE_Y = 2.0
+        /** まばたき 1 回の長さ（秒）。 */
+        private const val BLINK = 0.24
+        private const val TRAIL = 14
+
+        private const val FUR = "#eeb06c"
+        private const val BACK = "#cf8846"
+        private const val CREAM = "#ffedc9"
+        private const val MASK = "#54301f"
+        private const val DARK = "#744634"
+        private const val FAR = "#5f3b2d"
+        private const val NOSE = "#2a171a"
+        private const val EYES = "#1b1016"
+    }
+}
