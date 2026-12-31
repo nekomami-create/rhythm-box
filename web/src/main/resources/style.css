@@ -456,6 +456,58 @@ button.secondary:disabled {
   gap: 10px;
 }
 
+/* 再生ボタンの隣の、くり返す範囲。 */
+.loop-choice {
+  display: flex;
+  min-width: 0;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.loop-choice button {
+  min-width: 0;
+  padding: 0 11px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.loop-choice button[aria-pressed="true"] {
+  background: var(--accent-dim);
+  font-weight: 600;
+}
+
+.loop-choice button:disabled {
+  color: var(--muted);
+  opacity: 0.6;
+  cursor: default;
+}
+
+.leave-note {
+  position: fixed;
+  z-index: 6;
+  right: 0;
+  bottom: 72px;
+  left: 0;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.leave-note.hidden {
+  display: none;
+}
+
 .status {
   color: var(--muted);
   min-height: 1.4em;

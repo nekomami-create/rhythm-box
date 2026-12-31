@@ -164,6 +164,12 @@ object SongStore {
         }
     }
 
+    /** 今すぐ書いて、すべて保存できたかを返す。 */
+    fun saveNow(): Boolean {
+        flush()
+        return unsaved.isEmpty()
+    }
+
     /** まだ書いていない曲を、今すぐ書く。 */
     fun flush() {
         timer?.let { window.clearTimeout(it) }

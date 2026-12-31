@@ -79,7 +79,7 @@
         <p id="song-length" class="song-length"></p>
         <p id="song-place" class="song-place"></p>
       </div>
-      <button id="song-loop" class="loop-toggle pad-toggle" type="button" title="最後まで鳴らしたら、最初に戻ってくり返す">ループ</button>
+      <button id="song-loop" class="pad-toggle" type="button" title="最後まで鳴らしたら、最初に戻ってくり返す">ループ</button>
     </div>
     <details id="song-compose" class="more">
       <summary>オート作曲<small>ジャンルを選んで、1 曲ぶん自動で作る</small></summary>
@@ -143,6 +143,10 @@
     <div id="seq-patterns" class="seq-patterns"></div>
     <div class="button-row">
       <button id="seq-toggle" class="primary play" type="button" title="再生">再生</button>
+      <div class="loop-choice" role="group" aria-label="くり返す範囲">
+        <button id="loop-one" type="button" title="開いているパターンだけをくり返す"></button>
+        <button id="loop-all" type="button"></button>
+      </div>
       <button id="seq-randomize" class="secondary for-rhythm" type="button">ランダム</button>
       <button id="lead-randomize" class="secondary for-lead" type="button">ランダム</button>
       <button id="pad-record" class="secondary for-pad" type="button">録音</button>
@@ -203,11 +207,7 @@
       </div>
     </details>
     <details id="seq-more" class="more for-rhythm">
-      <summary>その他<small>続けて再生・コピー・消す</small></summary>
-      <div class="seq-tools seq-chain">
-        <button id="seq-chain" class="secondary" type="button" title="音が入っているパターンを、A から順に鳴らす"></button>
-        <button class="loop-toggle pad-toggle" type="button" title="最後まで鳴らしたら、最初に戻ってくり返す">ループ</button>
-      </div>
+      <summary>その他<small>コピー・消す</small></summary>
       <div class="seq-tools">
         <button id="seq-copy" class="secondary" type="button">コピー</button>
         <button id="seq-clear-bar" class="secondary" type="button">開いている小節の音を消す</button>
@@ -319,6 +319,18 @@
     </div>
   </div>
 </dialog>
+<!-- ブラウザの「戻る」を押したとき（LeaveGuard.kt）。 -->
+<dialog id="leave-dialog" class="chord-dialog" aria-labelledby="leave-title">
+  <div class="chord-body">
+    <h3 id="leave-title">Rhythm-boX を閉じますか？</h3>
+    <p id="leave-about" class="chord-heading"></p>
+    <div class="button-row">
+      <button id="leave-go" class="secondary" type="button">閉じる</button>
+      <button id="leave-stay" class="primary" type="button" autofocus>閉じずに続ける</button>
+    </div>
+  </div>
+</dialog>
+<p id="leave-note" class="leave-note hidden" role="status">もう一度「戻る」を押すと閉じます。</p>
 <dialog id="genre-dialog" class="chord-dialog" aria-labelledby="genre-title">
   <div class="chord-body">
     <h3 id="genre-title">ジャンルらしく作り直す</h3>

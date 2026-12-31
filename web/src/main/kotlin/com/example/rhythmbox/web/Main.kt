@@ -31,6 +31,7 @@ fun main() {
         SongsDialog.init()
         HomeScreen.init()
         Tools.init()
+        LeaveGuard.init()
         Tips.init()
         Tutorial.init()
         HelpContent.render()

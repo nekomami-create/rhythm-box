@@ -347,7 +347,19 @@ object SequencerScreen {
     /** 曲を最後まで鳴らし終えて、余韻を待っている。 */
     private var ending: Int? = null
 
-    /** 曲やチェーンを最後まで鳴らしたら頭に戻るか。曲には保存しない（本家と同じ）。 */
+    /** パターンの画面の再生で、音の入っているパターンをつなげて回すか（本人の選択）。 */
+    private var linked = false
+
+    /** つなげる相手がいるか。 */
+    private val linkable: Boolean get() = chain.size > 1
+
+    /** パターンの画面で再生を押したときの鳴らし方。 */
+    private val loopMode: PlayMode get() = if (linked && linkable) PlayMode.CHAIN else PlayMode.PATTERN
+
+    /** パターンか、つなげたパターンが鳴っている（曲の通しではない）。 */
+    private val looping: Boolean get() = playing && mode != PlayMode.SONG
+
+    /** 曲を最後まで鳴らしたら頭に戻るか。曲には保存しない（本家と同じ）。 */
     var loopSong = true
         private set
 
@@ -481,13 +493,12 @@ object SequencerScreen {
         initCopy()
 
         val button = byId<HTMLButtonElement>("seq-toggle")
-        button.onclick = { toggle(PlayMode.PATTERN) }
-        byId<HTMLButtonElement>("seq-chain").onclick = { toggle(PlayMode.CHAIN) }
-        for (loop in loopButtons) {
-            loop.onclick = {
-                loopSong = !loopSong
-                redrawTransport()
-            }
+        button.onclick = { if (looping) stopPlayback() else startPlayback(loopMode) }
+        byId<HTMLButtonElement>("loop-one").onclick = { chooseLoop(link = false) }
+        byId<HTMLButtonElement>("loop-all").onclick = { chooseLoop(link = true) }
+        byId<HTMLButtonElement>("song-loop").onclick = {
+            loopSong = !loopSong
+            redrawTransport()
         }
         redrawTransport()
         byId<HTMLButtonElement>("stop-all").onclick = { stop() }
@@ -622,7 +633,10 @@ object SequencerScreen {
                 stopRecording()
             } else {
                 // 鳴っているパターンに合わせて叩くので、止まっているか曲の通しなら鳴らし始める（本家と同じ）。
+                // つなげて鳴らしていても、録音するのは開いているパターンなので、そのパターンだけにする。
+                linked = false
                 if (!playing || mode != PlayMode.PATTERN) startPlayback(PlayMode.PATTERN)
+                redrawLoopChoice()
                 recording = true
                 take = null
                 followSuspended = false
@@ -1151,18 +1165,68 @@ object SequencerScreen {
             tab.setAttribute("aria-pressed", (index == selected).toString())
         }
         Tools.showUndo()
-        redrawChain()
+        redrawLoopChoice()
     }
 
-    /** 編集のたびに呼ばれるので、変わったときだけ書き換える。 */
-    private fun redrawChain() {
-        val label = (if (playing && mode == PlayMode.CHAIN) "■" else "▶") + " 続けて再生 " + SongEditor.chainLabel(SongStore.song, chain)
-        if (label == chainShown) return
-        chainShown = label
-        byId<HTMLElement>("seq-chain").textContent = label
+    /** 再生ボタンの隣の、「A だけ」か「A→B→C」か。編集のたびに呼ばれるので、変わったときだけ書き換える。 */
+    private fun redrawLoopChoice() {
+        val names = chain.map { patterns[it].name }
+        val all = when {
+            !linkable -> "つなげる"
+            names.size <= 3 -> names.joinToString("→")
+            else -> "${names[0]}→${names[1]}→…→${names.last()}"
+        }
+        // 鳴っているあいだは、鳴っているほうを示す。
+        val through = if (looping) mode == PlayMode.CHAIN else loopMode == PlayMode.CHAIN
+        val look = listOf("${patterns[selected].name}だけ", all, names.joinToString("→"), linkable, through)
+        if (look == loopShown) return
+        loopShown = look
+        val one = byId<HTMLButtonElement>("loop-one")
+        val link = byId<HTMLButtonElement>("loop-all")
+        one.textContent = "${patterns[selected].name}だけ"
+        one.setAttribute("aria-pressed", (!through).toString())
+        link.textContent = all
+        link.setAttribute("aria-pressed", through.toString())
+        link.disabled = !linkable && !through
+        link.title = if (linkable) "音が入っているパターンを、順につなげてくり返す（${names.joinToString("→")}）"
+        else "音が入っているパターンが 2 つ以上あると、つなげて鳴らせます"
     }
 
-    private var chainShown = ""
+    private var loopShown: List<Any>? = null
+
+    /** くり返す範囲を選ぶ。鳴っていれば、止めずに、鳴っている位置から切り替える。 */
+    private fun chooseLoop(link: Boolean) {
+        linked = link
+        if (looping && mode != loopMode) switchLoop()
+        redrawLoopChoice()
+    }
+
+    private fun switchLoop() {
+        stopRecording()
+        val next = loopMode
+        // 鳴っているパターンの、いまの小節。ほかのパターンを開いていれば、開いているほうの頭から。
+        val at = if (mode == PlayMode.PATTERN) playBar else playingAt()?.patternBar ?: 0
+        mode = next
+        followSuspended = false
+        recentSteps.clear()
+        alreadyHeard.clear()
+        playBar = at
+        if (next == PlayMode.CHAIN) {
+            // パターンの終わりまで来ていれば、そのまま次のパターンへ進む。
+            val order = planThrough()
+            val first = (0 until order.barCount).firstOrNull { order.barAt(it).patternIndex == selected }
+            playBar = if (first == null) 0 else first + at
+            throughFrom = null
+            refreshThrough()
+            prepareWaves(thenRefresh = false)
+        } else {
+            throughNotes.clear()
+            prepareAllNotes()
+        }
+        redrawTabs()
+        redrawBars()
+        redrawTransport()
+    }
 
     /** パターンの中身をグリッド全体に描き直す（ランダム生成や切り替えのあと）。 */
     private fun redrawGrid() {
@@ -1483,7 +1547,7 @@ object SequencerScreen {
     val songBar: Int? get() = throughBar.takeIf { playingSong }
 
     val playingSong: Boolean get() = playing && mode == PlayMode.SONG
-    val playingPattern: Boolean get() = playing && mode == PlayMode.PATTERN
+    val playingPattern: Boolean get() = looping
 
     /** 曲かチェーンを通しで鳴らしているときの、いまの小節。 */
     private val throughBar: Int? get() = playBar.takeIf { playingThrough && it < throughPlan.barCount }
@@ -1501,15 +1565,10 @@ object SequencerScreen {
             .takeIf { here.patternIndex == selected }
     }
 
-    /** ループの切り替え。曲構成の画面と、チェーンの隣にある。 */
-    private val loopButtons: List<HTMLButtonElement> by lazy {
-        document.querySelectorAll(".loop-toggle").let { found -> List(found.length) { found.item(it) as HTMLButtonElement } }
-    }
-
     private fun redrawTransport() {
-        byId<HTMLElement>("seq-toggle").showPlaying(playing && mode == PlayMode.PATTERN)
-        redrawChain()
-        for (loop in loopButtons) loop.setAttribute("aria-pressed", loopSong.toString())
+        byId<HTMLElement>("seq-toggle").showPlaying(looping)
+        redrawLoopChoice()
+        byId<HTMLElement>("song-loop").setAttribute("aria-pressed", loopSong.toString())
         byId<HTMLElement>("stop-all").classList.toggle("hidden", !playing)
         SongScreen.showPlaying()
         HomeScreen.redraw()
@@ -1558,7 +1617,7 @@ object SequencerScreen {
                 if (playBar >= playLength()) {
                     // 短いパターンに切り替えたときも、頭の小節へ戻る。
                     playBar = 0
-                    if (mode != PlayMode.PATTERN && !loopSong) {
+                    if (mode == PlayMode.SONG && !loopSong) {
                         val wait = beat - (ctx.currentTime as Double) + ENDING_SECONDS
                         ending = window.setTimeout({ stopPlayback() }, (wait * 1000).toInt())
                         return@tick
