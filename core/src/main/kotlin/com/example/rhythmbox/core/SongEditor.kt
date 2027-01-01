@@ -207,7 +207,7 @@ object SongEditor {
      *
      * チップ音源で鳴らす中身なら、音色とドラムをまとめて切り替える。
      * どれか 1 つだけでは「ゲーム音楽っぽさ」にならない。
-     * FM 音源で鳴らしている曲は、リードをジャンルに合う FM の音にする。
+     * FM 音源か弦で鳴らしている曲は、リードをジャンルに合う FM の音にする。
      *
      * 弾き方（[Song.chordStyle]）は触らない。高速アルペジオは耳に刺さりやすく、
      * 常に付いてくると鑑賞モードのような長時間再生ではしつこいので、
@@ -219,7 +219,7 @@ object SongEditor {
             drumKit = DrumKit.CHIP,
             leadVoice = recipe.leadVoice,
         )
-        song.soundSet == SoundSet.FM && song.leadVoice.wave is ToneSynth.Waveform.Fm -> song.copy(leadVoice = recipe.fmLead)
+        song.soundSet.withFmLead && song.leadVoice.wave is ToneSynth.Waveform.Fm -> song.copy(leadVoice = recipe.fmLead)
         else -> song
     }
 

@@ -41,6 +41,7 @@ object SongCodec {
                 swing = song.swing.coerceIn(0f, 1f),
                 leadVibrato = song.leadVibrato.coerceIn(0f, 1f),
                 fm = song.fm.mapValues { it.value.coerced() },
+                strings = song.strings.mapValues { it.value.coerced() },
                 key = song.key?.let { it.copy(tonic = it.tonic.mod(12)) },
                 patterns = List(Song.PATTERN_COUNT) { index ->
                     val pattern = song.patterns.getOrNull(index) ?: Pattern.empty(('A' + index).toString())

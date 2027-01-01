@@ -495,7 +495,7 @@ data class GenreRecipe(
 ) {
     /** [set] で鳴らすときの、このジャンルに合うリードの音色。 */
     fun leadFor(set: SoundSet): ToneSynth.LeadVoice = when (set) {
-        SoundSet.FM -> fmLead
+        SoundSet.FM, SoundSet.STRINGS -> fmLead
         SoundSet.NORMAL -> ToneSynth.LeadVoice.SQUARE
         SoundSet.CHIP -> leadVoice
     }

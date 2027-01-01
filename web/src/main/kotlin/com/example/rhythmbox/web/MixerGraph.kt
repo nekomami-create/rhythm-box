@@ -102,7 +102,7 @@ internal class MixerGraph(private val ctx: dynamic) {
     fun applySong(song: Song) {
         apply(song)
         polish(song.soundSet.polished)
-        fm?.knobs(song.fm)
+        fm?.knobs(song)
     }
 
     /** [at]（省くと今）から、仕上げを掛けるかどうかを変える。 */

@@ -109,6 +109,7 @@ object OfflineRenderer {
                 drumKit = song.drumKit,
                 soundSet = song.soundSet,
                 fm = song.fm,
+                strings = song.strings,
                 arpeggioSpeed = song.arpeggioSpeed,
                 reverb = song.reverb,
                 polish = song.soundSet.polished,

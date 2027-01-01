@@ -1,18 +1,19 @@
 package com.example.rhythmbox.web
 
 import com.example.rhythmbox.core.FmKnob
-import com.example.rhythmbox.core.FmKnobs
 import com.example.rhythmbox.core.FmSound
 import com.example.rhythmbox.core.Song
 import com.example.rhythmbox.core.SoundSet
+import com.example.rhythmbox.core.StringKnob
+import com.example.rhythmbox.core.StringSound
 import com.example.rhythmbox.core.ToneSynth
 import com.example.rhythmbox.core.of
 import kotlin.js.Promise
 import kotlinx.browser.window
 
-/** FM 音源に鳴らしてもらう 1 音。[stretch] は音の伸び、[vibrato] は揺れの深さ。 */
+/** その場で計算して鳴らしてもらう 1 音（FM 音源か弦）。[patch] は音色の通し番号、[stretch] は音の伸び、[vibrato] は揺れの深さ。 */
 internal class FmNote(
-    val sound: FmSound,
+    val patch: Int,
     val midi: Int,
     val gateSeconds: Double,
     val velocity: Float,
@@ -23,32 +24,35 @@ internal class FmNote(
     val ticks: Int = ToneSynth.ARPEGGIO_TICKS,
 )
 
-/** [wave] が FM 音源なら、[midi] を鳴らす 1 音。 */
+/** [wave] が FM 音源か弦なら、[midi] を鳴らす 1 音。 */
 internal fun ToneSynth.Timbre.fmNote(midi: Int, gateSeconds: Double, velocity: Float): FmNote? {
-    val fm = wave as? ToneSynth.Waveform.Fm ?: return null
-    return FmNote(fm.sound, midi, gateSeconds, velocity, fm.stretch, modulation.vibratoDepth)
+    val live = wave as? ToneSynth.Waveform.Live ?: return null
+    return FmNote(live.patch, midi, gateSeconds, velocity, live.stretch, modulation.vibratoDepth)
 }
 
-/** FM 音源を読み込めなかったときは、標準の音で代わりに鳴らす。 */
-internal fun SoundSet.orStandard(): SoundSet = if (FmPlayer.failed && this == SoundSet.FM) SoundSet.NORMAL else this
+/** FM 音源と弦を読み込めなかったときは、標準の音で代わりに鳴らす。 */
+internal fun SoundSet.orStandard(): SoundSet = if (FmPlayer.failed && (this == SoundSet.FM || this == SoundSet.STRINGS)) SoundSet.NORMAL else this
 
 internal fun ToneSynth.LeadVoice.orStandard(): ToneSynth.LeadVoice =
-    if (FmPlayer.failed && wave is ToneSynth.Waveform.Fm) ToneSynth.LeadVoice.SQUARE else this
+    if (FmPlayer.failed && wave is ToneSynth.Waveform.Live) ToneSynth.LeadVoice.SQUARE else this
 
 /** どこかに FM 音源の音を使っている曲か。 */
 internal val Song.usesFm: Boolean get() = soundSet == SoundSet.FM || leadVoice.wave is ToneSynth.Waveform.Fm
 
+/** どこかに弦の音を使っている曲か。 */
+internal val Song.usesStrings: Boolean get() = soundSet == SoundSet.STRINGS || leadVoice.wave is ToneSynth.Waveform.Strings
+
 /**
- * FM 音源の音を鳴らす。
+ * FM 音源と弦の音を鳴らす。
  *
  * 計算は、ブラウザの音声処理係（AudioWorklet）で動く :web-fm の束がする。画面の処理が
  * 長引いても音は途切れず、鳴っている音にもつまみが効く。ここは「何をいつ鳴らすか」を
  * 送るだけ。[outs] はコード・ベース・リードの音をつなぐ先。
  */
 internal class FmPlayer private constructor(private val ctx: dynamic, private val node: dynamic) {
-    /** [notes] を [time] に鳴らす。[choke] なら、同じ楽器の前の音は離す。 */
+    /** [notes] を [time] に鳴らす。弦の和音は、並びの順にはじく。[choke] なら、同じ楽器の前の音は離す。 */
     fun play(part: Int, notes: List<FmNote>, time: Double, choke: Boolean) =
-        notes.forEachIndexed { index, note -> send(part, note, time, choke && index == 0, held = false) }
+        notes.forEachIndexed { index, note -> send(part, note, time, choke && index == 0, held = false, order = index) }
 
     /** 鍵盤を押す。[up] まで鳴り続ける。 */
     fun down(part: Int, note: FmNote) = send(part, note, ctx.currentTime as Double, choke = false, held = true)
@@ -60,13 +64,14 @@ internal class FmPlayer private constructor(private val ctx: dynamic, private va
         node.port.postMessage(message)
     }
 
-    private fun send(part: Int, note: FmNote, time: Double, choke: Boolean, held: Boolean) {
+    private fun send(part: Int, note: FmNote, time: Double, choke: Boolean, held: Boolean, order: Int = 0) {
         val message: dynamic = js("({ type: 'note' })")
         message.part = part
         message.time = time
         message.choke = choke
         message.held = held
-        message.sound = note.sound.ordinal
+        message.sound = note.patch
+        message.order = order
         message.midi = note.midi
         message.gate = note.gateSeconds
         message.velocity = note.velocity
@@ -92,12 +97,12 @@ internal class FmPlayer private constructor(private val ctx: dynamic, private va
         node.port.postMessage(message)
     }
 
-    fun knobs(settings: Map<FmSound, FmKnobs>) {
+    /** [song] のつまみの位置にする。 */
+    fun knobs(song: Song) {
         val message: dynamic = js("({ type: 'knobs' })")
-        message.values = FmSound.entries.map { sound ->
-            val knobs = settings.of(sound)
-            FmKnob.entries.map { knobs[it] }.toTypedArray()
-        }.toTypedArray()
+        val fm = FmSound.entries.map { sound -> song.fm.of(sound).let { knobs -> FmKnob.entries.map { knobs[it] } } }
+        val strings = StringSound.entries.map { sound -> song.strings.of(sound).let { knobs -> StringKnob.entries.map { knobs[it] } } }
+        message.values = (fm + strings).map { it.toTypedArray() }.toTypedArray()
         node.port.postMessage(message)
     }
 
@@ -105,7 +110,7 @@ internal class FmPlayer private constructor(private val ctx: dynamic, private va
         private const val PARTS = 3
         private const val LOAD_LIMIT_MS = 10_000
 
-        /** 読み込めなかった。FM 音源の曲は、標準の音で鳴らす。 */
+        /** 読み込めなかった。FM 音源と弦の曲は、標準の音で鳴らす。 */
         var failed = false
             private set
         private var ready = false

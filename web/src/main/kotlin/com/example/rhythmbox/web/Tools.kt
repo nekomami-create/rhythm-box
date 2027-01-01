@@ -13,7 +13,7 @@ import org.w3c.dom.HTMLElement
  * ボタンを押したときの中身は、それぞれの画面（[MixerDialog] など）が持つ。
  */
 object Tools {
-    private val editing = listOf("song", "pattern", "pad", "lead", "fm")
+    private val editing = listOf("song", "pattern", "pad", "lead", "fm", "strings")
 
     fun init() {
         byId<HTMLButtonElement>("seq-undo").onclick = { SequencerScreen.undo() }

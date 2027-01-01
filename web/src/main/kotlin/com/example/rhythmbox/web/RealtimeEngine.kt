@@ -418,8 +418,8 @@ class LiveAppreciation internal constructor(
         }
         // 作り直すときは、もう過ぎた音は要らない。
         val (computed, played) = specsOf(block.plan, block.index, status).filter(::ahead)
-            .partition { it.timbre.wave !is ToneSynth.Waveform.Fm }
-        // FM 音源の音は、鳴らすときに計算してもらう。用意するものは無い。
+            .partition { it.timbre.wave !is ToneSynth.Waveform.Live }
+        // FM 音源と弦の音は、鳴らすときに計算してもらう。用意するものは無い。
         val fmNotes = HashMap<Int, MutableList<Pair<Int, FmNote>>>()
         for (spec in played) {
             val note = spec.timbre.fmNote(spec.midi, spec.gateFrames.toDouble() / sampleRate, 1f) ?: continue
@@ -622,7 +622,7 @@ class LiveAppreciation internal constructor(
         val sounds = block.sounds.remove(at % BLOCK_STEPS)
         if (sounds != null) for ((track, buffer) in sounds) playBuffer(ctx, tune.out(track), buffer, time, sampleRate)
         val fmNotes = block.fmNotes.remove(at % BLOCK_STEPS)
-        if (fmNotes != null) for ((part, note) in fmNotes) mixer!!.fm?.play(part, listOf(note), time, choke = false)
+        if (fmNotes != null) for ((part, notes) in fmNotes.groupBy({ it.first }, { it.second })) mixer!!.fm?.play(part, notes, time, choke = false)
 
         if (onsets.size >= KEPT_ONSETS) onsets.removeFirst()
         onsets.addLast(Triple(time, absoluteStep, secondsPerStep(bpm)))

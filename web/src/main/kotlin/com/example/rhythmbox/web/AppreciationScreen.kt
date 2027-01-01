@@ -61,9 +61,9 @@ object AppreciationScreen {
         engine?.remake()
     }
 
-    /** FM 音源のつまみは、開いている曲と同じ位置にする。 */
+    /** FM 音源と弦のつまみは、開いている曲と同じ位置にする。 */
     fun applyKnobs() {
-        graph?.fm?.knobs(SongStore.song.fm)
+        graph?.fm?.knobs(SongStore.song)
     }
 
     /** 流れている音のテンポ。流れていなければ null。 */
@@ -116,7 +116,7 @@ object AppreciationScreen {
         val status = byId<HTMLElement>("appr-status")
         // 時計（Transport）は 1 つなので、曲と同時には鳴らせない（本家と同じ）。
         SequencerScreen.stop()
-        FmScreen.stop()
+        KnobScreen.stopAll()
         button.disabled = true
         status.textContent = "準備しています…"
         window.setTimeout({

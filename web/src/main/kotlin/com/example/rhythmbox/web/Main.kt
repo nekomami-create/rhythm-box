@@ -27,7 +27,7 @@ fun main() {
         TempoDialog.init()
         SongScreen.init()
         SequencerScreen.init()
-        FmScreen.init()
+        for (screen in KnobScreen.all) screen.init()
         SongsDialog.init()
         HomeScreen.init()
         Tools.init()

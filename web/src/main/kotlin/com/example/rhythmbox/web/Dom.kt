@@ -44,9 +44,9 @@ var currentScreen = "home"
     private set
 
 fun showScreen(name: String) {
-    if (currentScreen == "fm" && name != "fm") FmScreen.leave()
+    for (screen in KnobScreen.all) if (currentScreen == screen.id && name != screen.id) screen.leave()
     currentScreen = name
-    val screens = listOf("home", "song", "appreciate", "pattern", "fm", "help")
+    val screens = listOf("home", "song", "appreciate", "pattern", "fm", "strings", "help")
     // リードとパッドはパターン画面の譜面だけを差し替えたもの。再生や小節の操作は共通。
     val view = SeqView.entries.firstOrNull { it.screen == name }
     val shown = if (view != null) "pattern" else name
@@ -59,7 +59,7 @@ fun showScreen(name: String) {
     Tools.redraw()
     Tips.redraw()
     if (name == "appreciate") AppreciationScreen.show()
-    if (name == "fm") FmScreen.show()
+    for (screen in KnobScreen.all) if (name == screen.id) screen.show()
     val nav = byId<HTMLElement>("nav")
     val buttons = nav.querySelectorAll(".nav-btn")
     for (i in 0 until buttons.length) {

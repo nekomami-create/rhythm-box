@@ -31,6 +31,9 @@ fun panLeft(pan: Float): Float {
  */
 val SoundSet.polished: Boolean get() = this != SoundSet.CHIP
 
+/** メロディを FM 音源で鳴らすのが基本の音か。 */
+val SoundSet.withFmLead: Boolean get() = this == SoundSet.FM || this == SoundSet.STRINGS
+
 /** 定位から右チャンネルの音量を出す。[panLeft] の裏返し。 */
 fun panRight(pan: Float): Float {
     val position = pan.coerceIn(-1f, 1f)
@@ -62,6 +65,8 @@ data class EngineConfig(
     val soundSet: SoundSet = SoundSet.NORMAL,
     /** FM 音源のつまみの位置。 */
     val fm: Map<FmSound, FmKnobs> = emptyMap(),
+    /** 弦のつまみの位置。 */
+    val strings: Map<StringSound, StringKnobs> = emptyMap(),
     /** 高速アルペジオで音を進める速さ。 */
     val arpeggioSpeed: ArpeggioSpeed = ArpeggioSpeed.NORMAL,
     /** 残響の量。0 で掛けない。 */
@@ -496,7 +501,7 @@ class PlaybackEngine(
     /** 「音の伸び」つまみを反映した、そのトラックの音色。 */
     private fun timbreOf(cfg: EngineConfig, instrument: Instrument): ToneSynth.Timbre =
         with(ToneSynth) {
-            val base = timbre(instrument, cfg.leadVoice, cfg.soundSet, cfg.fm).withHold(
+            val base = timbre(instrument, cfg.leadVoice, cfg.soundSet, cfg.fm, cfg.strings).withHold(
                 cfg.holds.getOrElse(instrument.trackIndex) { ToneSynth.DEFAULT_HOLD },
             )
             // 揺れはリードだけ。コードとベースまで揺れると土台が不安定に聞こえる。
@@ -551,8 +556,8 @@ class PlaybackEngine(
         arpeggioTicks: Int = ToneSynth.ARPEGGIO_TICKS,
     ) {
         releaseInstrument(Instrument.CHORD)
-        for (midi in midis) {
-            startTone(Instrument.CHORD, midi, gate, timbre, velocity, arpeggio, arpeggioTicks)
+        for (i in midis.indices) {
+            startTone(Instrument.CHORD, midis[i], gate, timbre, velocity, arpeggio, arpeggioTicks, order = i)
         }
     }
 
@@ -582,6 +587,7 @@ class PlaybackEngine(
         velocity: Float,
         arpeggio: IntArray? = null,
         arpeggioTicks: Int = ToneSynth.ARPEGGIO_TICKS,
+        order: Int = 0,
     ) {
         var target: ToneVoice? = null
         var quietest: ToneVoice? = null
@@ -595,7 +601,7 @@ class PlaybackEngine(
         (target ?: quietest)
             ?.start(
                 instrument, midi, gate, sampleRate, timbre, velocity, arpeggio, arpeggioTicks,
-                clock = absoluteStep * secondsPerStep(config.bpm),
+                clock = absoluteStep * secondsPerStep(config.bpm), order = order,
             )
     }
 
@@ -684,6 +690,10 @@ class PlaybackEngine(
         /** FM 音源の音は、丸ごとこちらに任せる。 */
         private val fm = FmVoice()
         private val fmShape = FmShape()
+
+        /** 弦の音も同じ。 */
+        private val string = StringVoice()
+        private val stringShape = StringShape()
         private var modulation = ToneSynth.Modulation()
         private var baseStep = 0.0
         private var tick = 0
@@ -712,6 +722,8 @@ class PlaybackEngine(
             arpeggioTicks: Int = ToneSynth.ARPEGGIO_TICKS,
             /** 曲の頭からの秒数。FM 音源のゆれを、同時に鳴る音でそろえる。 */
             clock: Double = 0.0,
+            /** 和音の何番めの音か。弦は、この順にはじく。 */
+            order: Int = 0,
         ) {
             val frequency = ToneSynth.frequency(midi)
             this.instrument = instrument
@@ -725,6 +737,18 @@ class PlaybackEngine(
                     fmWave.sound, midi, velocity, gateFrames.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt(), sampleRate,
                     clock, fmWave.stretch, timbre.modulation, arpeggio, arpeggioTicks,
                 )
+                return
+            }
+            val stringWave = timbre.wave as? ToneSynth.Waveform.Strings
+            if (stringWave != null) {
+                waveKind = WAVE_STRINGS
+                stage = Stage.SUSTAIN
+                stringShape.set(stringWave.sound, stringWave.knobs, sampleRate)
+                string.start(
+                    stringWave.sound, midi, velocity, gateFrames.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt(), sampleRate,
+                    clock, stringWave.stretch, timbre.modulation, arpeggio, arpeggioTicks, order,
+                )
+                level = string.level
                 return
             }
             phase = 0.0
@@ -755,6 +779,7 @@ class PlaybackEngine(
                 ToneSynth.Waveform.ChipTriangle -> WAVE_CHIP_TRIANGLE
                 ToneSynth.Waveform.Additive -> WAVE_ADDITIVE
                 is ToneSynth.Waveform.Fm -> WAVE_FM
+                is ToneSynth.Waveform.Strings -> WAVE_STRINGS
             }
             baseDuty = duty
 
@@ -802,6 +827,8 @@ class PlaybackEngine(
         fun release() {
             if (waveKind == WAVE_FM) {
                 fm.release()
+            } else if (waveKind == WAVE_STRINGS && stage != Stage.IDLE) {
+                string.release()
             } else if (stage != Stage.IDLE) {
                 stage = Stage.RELEASE
                 gate = 0
@@ -821,6 +848,12 @@ class PlaybackEngine(
                 fm.render(out, offset, count, fmShape, gainLeft, gainRight)
                 level = fm.level
                 if (!fm.sounding) silence()
+                return
+            }
+            if (waveKind == WAVE_STRINGS) {
+                string.render(out, offset, count, stringShape, gainLeft, gainRight)
+                level = string.level
+                if (!string.sounding) silence()
                 return
             }
             val amplitudeLeft = gain * gainLeft
@@ -927,6 +960,7 @@ class PlaybackEngine(
             const val WAVE_NOISE = 3
             const val WAVE_DISTORTION = 4
             const val WAVE_FM = 5
+            const val WAVE_STRINGS = 6
 
             /** 高速アルペジオで回せる音の数。7 の和音でも足りる。 */
             const val MAX_ARPEGGIO = 8

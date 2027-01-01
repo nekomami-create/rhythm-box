@@ -6,6 +6,10 @@ import com.example.rhythmbox.core.FmShape
 import com.example.rhythmbox.core.FmSound
 import com.example.rhythmbox.core.FmVoice
 import com.example.rhythmbox.core.Instrument
+import com.example.rhythmbox.core.StringKnob
+import com.example.rhythmbox.core.StringShape
+import com.example.rhythmbox.core.StringSound
+import com.example.rhythmbox.core.StringVoice
 import com.example.rhythmbox.core.ToneSynth
 import kotlin.math.exp
 import kotlin.math.roundToInt
@@ -15,19 +19,59 @@ fun main() {
 }
 
 /**
- * FM 音源の音をまとめて鳴らす。画面から届いた指示（[receive]）を、書いてある時刻に
+ * FM 音源と弦の音をまとめて鳴らす。画面から届いた指示（[receive]）を、書いてある時刻に
  * 1 サンプルの狂いもなく鳴らし、楽器（出口）ごとに分けて出す。
  *
  * つまみの位置は音色ごとに 1 組だけ持ち、少しずつ近づける。鳴っている音にもすぐ効く。
  */
 class FmRack(private val sampleRate: Int) {
     private class Sounding {
-        val voice = FmVoice()
+        private val fm = FmVoice()
+        private val string = StringVoice()
         var part = 0
+
+        /** 音色の通し番号（FM 音源、弦の順。core の Waveform.Live と同じ）。 */
         var sound = 0
+        private val plucked: Boolean get() = sound >= FM_SOUNDS
+
+        val sounding: Boolean get() = if (plucked) string.sounding else fm.sounding
+        val level: Float get() = if (plucked) string.level else fm.level
+
+        fun release(hurry: Double = 0.0) = if (plucked) string.release(hurry) else fm.release(hurry)
+
+        fun render(out: FloatArray, offset: Int, count: Int, shapes: Shapes) =
+            if (plucked) string.render(out, offset, count, shapes.strings[sound - FM_SOUNDS], 1f, 1f)
+            else fm.render(out, offset, count, shapes.fm[sound], 1f, 1f)
+
+        fun start(message: dynamic, gate: Int, sampleRate: Int) {
+            val midi = message.midi as Int
+            val velocity = message.velocity as Float
+            val clock = message.time as Double
+            val stretch = message.stretch as Double
+            val modulation = vibrato(message.vibrato as Double)
+            val arpeggio = message.arpeggio as? IntArray
+            val ticks = message.ticks as Int
+            if (plucked) {
+                val order = message.order as Int
+                string.start(StringSound.entries[sound - FM_SOUNDS], midi, velocity, gate, sampleRate, clock, stretch, modulation, arpeggio, ticks, order)
+            } else {
+                fm.start(FmSound.entries[sound], midi, velocity, gate, sampleRate, clock, stretch, modulation, arpeggio, ticks)
+            }
+        }
 
         /** 指で押している鍵盤の音の高さ。打ち込みの音なら -1。 */
         var held = -1
+    }
+
+    /** つまみの位置を反映した、音色ごとの音の形。 */
+    private class Shapes(private val sampleRate: Int) {
+        val fm = List(FM_SOUNDS) { FmShape() }
+        val strings = List(StringSound.entries.size) { StringShape() }
+
+        fun set(sound: Int, k: FloatArray) {
+            if (sound < FM_SOUNDS) fm[sound].set(k[0], k[1], k[2], k[3], k[4], k[5])
+            else strings[sound - FM_SOUNDS].set(StringSound.entries[sound - FM_SOUNDS], k[0], k[1], k[2], k[3], k[4], k[5], sampleRate)
+        }
     }
 
     private val voices = List(VOICES) { Sounding() }
@@ -35,9 +79,9 @@ class FmRack(private val sampleRate: Int) {
     /** 時刻の順に並んだ、これから鳴らすもの。同じ時刻なら、届いた順。 */
     private val waiting = ArrayList<dynamic>()
 
-    private val targets = List(FmSound.entries.size) { knobsOf(FmSound.entries[it]) }
-    private val knobs = List(FmSound.entries.size) { targets[it].copyOf() }
-    private val shapes = List(FmSound.entries.size) { FmShape() }
+    private val targets = FmSound.entries.map(::knobsOf) + StringSound.entries.map(::knobsOf)
+    private val knobs = targets.map { it.copyOf() }
+    private val shapes = Shapes(sampleRate).also { for (i in knobs.indices) it.set(i, knobs[i]) }
     private var moving = true
     private var scratch = FloatArray(0)
 
@@ -58,7 +102,7 @@ class FmRack(private val sampleRate: Int) {
             // いま鳴っている音も、これから鳴らすはずだった音も、すぐに消す。
             "stop" -> {
                 waiting.clear()
-                for (item in voices) if (item.voice.sounding) item.voice.release(message.fade as Double)
+                for (item in voices) if (item.sounding) item.release(message.fade as Double)
             }
             "up" -> for (item in voices) {
                 if (item.part == message.part && item.held == message.midi) lift(item)
@@ -74,7 +118,7 @@ class FmRack(private val sampleRate: Int) {
 
     private fun lift(item: Sounding) {
         item.held = -1
-        item.voice.release()
+        item.release()
     }
 
     private fun render(outputs: dynamic, frame: Double) {
@@ -105,39 +149,25 @@ class FmRack(private val sampleRate: Int) {
     private fun sing(frames: Int, from: Int, until: Int) {
         if (until <= from) return
         for (item in voices) {
-            if (item.voice.sounding) item.voice.render(scratch, item.part * frames + from, until - from, shapes[item.sound], 1f, 1f)
+            if (item.sounding) item.render(scratch, item.part * frames + from, until - from, shapes)
         }
     }
 
     private fun begin(message: dynamic) {
         if (message.type == "cut") {
-            for (item in voices) if (item.voice.sounding) item.voice.release(message.fade as Double)
+            for (item in voices) if (item.sounding) item.release(message.fade as Double)
             return
         }
         val part = message.part as Int
         // 同じ楽器の前の音は、離してから鳴らす（本家と同じ）。押している鍵盤はそのまま。
-        if (message.choke == true) for (item in voices) if (item.part == part && item.held < 0) item.voice.release()
-        val item = voices.firstOrNull { !it.voice.sounding } ?: voices.minBy { it.voice.level }
+        if (message.choke == true) for (item in voices) if (item.sounding && item.part == part && item.held < 0) item.release()
+        val item = voices.firstOrNull { !it.sounding } ?: voices.minBy { it.level }
         item.part = part
         item.sound = message.sound as Int
         item.held = if (message.held == true) message.midi as Int else -1
         val gate = if (message.held == true) Int.MAX_VALUE else ((message.gate as Double) * sampleRate).toInt()
-        item.voice.start(
-            FmSound.entries[item.sound],
-            message.midi as Int,
-            message.velocity as Float,
-            gate,
-            sampleRate,
-            clock = message.time as Double,
-            stretch = message.stretch as Double,
-            modulation = vibrato(message.vibrato as Double),
-            arpeggio = message.arpeggio as? IntArray,
-            arpeggioTicks = message.ticks as Int,
-        )
+        item.start(message, gate, sampleRate)
     }
-
-    private fun vibrato(depth: Double): ToneSynth.Modulation =
-        if (depth <= 0.0) STILL else ToneSynth.Modulation(VIBRATO.vibratoHz, depth, VIBRATO.vibratoDelay)
 
     /** つまみを、段差の雑音が出ない速さで行き先へ近づける。 */
     private fun turnKnobs(frames: Int) {
@@ -146,7 +176,10 @@ class FmRack(private val sampleRate: Int) {
         moving = false
         for (i in knobs.indices) {
             val now = knobs[i]
+            var turned = false
             for (k in now.indices) {
+                if (now[k] == targets[i][k]) continue
+                turned = true
                 val left = targets[i][k] - now[k]
                 if (left > CLOSE || left < -CLOSE) {
                     now[k] += left * near
@@ -155,7 +188,7 @@ class FmRack(private val sampleRate: Int) {
                     now[k] = targets[i][k]
                 }
             }
-            shapes[i].set(now[0], now[1], now[2], now[3], now[4], now[5])
+            if (turned) shapes.set(i, now)
         }
     }
 
@@ -167,10 +200,15 @@ class FmRack(private val sampleRate: Int) {
         const val VOICES = 32
         const val KNOB_SECONDS = 0.018
         const val CLOSE = 0.0005f
+        val FM_SOUNDS = FmSound.entries.size
 
         val STILL = ToneSynth.Modulation()
         val VIBRATO = with(ToneSynth) { timbre(Instrument.LEAD).withVibrato(1f).modulation }
 
+        fun vibrato(depth: Double): ToneSynth.Modulation =
+            if (depth <= 0.0) STILL else ToneSynth.Modulation(VIBRATO.vibratoHz, depth, VIBRATO.vibratoDelay)
+
         fun knobsOf(sound: FmSound) = FloatArray(FmKnob.entries.size) { sound.knobs[FmKnob.entries[it]] }
+        fun knobsOf(sound: StringSound) = FloatArray(StringKnob.entries.size) { sound.knobs[StringKnob.entries[it]] }
     }
 }

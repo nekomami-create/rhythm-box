@@ -530,9 +530,9 @@ object SequencerScreen {
         if (t != null) t.bpm.value = bpm
         graph?.applySong(SongStore.song)
         swapNotes()
-        FmScreen.stop()
-        FmScreen.applyKnobs()
-        FmScreen.redraw()
+        KnobScreen.stopAll()
+        KnobScreen.applyAll()
+        KnobScreen.redrawAll()
         SongScreen.redraw()
         HomeScreen.redraw()
     }
@@ -1427,7 +1427,7 @@ object SequencerScreen {
     private fun timbreOf(instrument: Instrument): ToneSynth.Timbre {
         val mix = SongStore.song
         return with(ToneSynth) {
-            val base = timbre(instrument, mix.leadVoice.orStandard(), mix.soundSet.orStandard(), mix.fm).withHold(mix.track(instrument.trackIndex).hold)
+            val base = timbre(instrument, mix.leadVoice.orStandard(), mix.soundSet.orStandard(), mix.fm, mix.strings).withHold(mix.track(instrument.trackIndex).hold)
             if (instrument == Instrument.LEAD) base.withVibrato(mix.leadVibrato) else base
         }
     }
@@ -1517,9 +1517,9 @@ object SequencerScreen {
         instrument: Instrument, midi: Int, timbre: ToneSynth.Timbre, gate: Long, velocity: Float, time: Double, destination: dynamic,
     ) = tones!!.play(tones!!.note(instrument, midi, timbre, gate, velocity), time, destination)
 
-    /** FM 音源のつまみを、鳴っている音に行き渡らせる。 */
+    /** FM 音源と弦のつまみを、鳴っている音に行き渡らせる。 */
     fun applyKnobs() {
-        graph?.fm?.knobs(SongStore.song.fm)
+        graph?.fm?.knobs(SongStore.song)
     }
 
     /** すでに音を出せるなら、待たずにその場で [block] を呼ぶ（パッド用）。 */
@@ -1579,7 +1579,7 @@ object SequencerScreen {
         if (playing) stopPlayback()
         // 時計（Transport）は 1 つなので、鑑賞モードと同時には鳴らせない（本家と同じ）。
         AppreciationScreen.stop()
-        FmScreen.stop()
+        KnobScreen.stopAll()
         playing = true
         mode = next
         val run = ++runs

@@ -74,15 +74,37 @@ object ToneSynth {
         }
 
         /**
-         * FM 音源（[FmVoice]）。音量の動きも [sound] が持っているので、[Timbre] の
-         * 立ち上がりや減衰は目安でしかない。[stretch] は「音の伸び」の倍率。
+         * 1 音を丸ごと、その場で計算する音（FM 音源と弦）。音量の動きも音色が持っているので、
+         * [Timbre] の立ち上がりや減衰は目安でしかない。[stretch] は「音の伸び」の倍率。
          */
+        sealed interface Live : Waveform {
+            val stretch: Double
+            override val levelTrim get() = 1.0f
+
+            /** 音色の通し番号（FM 音源、弦の順）。 */
+            val patch: Int
+
+            fun stretched(factor: Double): Live
+        }
+
+        /** FM 音源（[FmVoice]）。 */
         data class Fm(
             val sound: FmSound,
             val knobs: FmKnobs = sound.knobs,
-            val stretch: Double = 1.0,
-        ) : Waveform {
-            override val levelTrim = 1.0f
+            override val stretch: Double = 1.0,
+        ) : Live {
+            override val patch get() = sound.ordinal
+            override fun stretched(factor: Double) = copy(stretch = factor)
+        }
+
+        /** はじく弦（[StringVoice]）。 */
+        data class Strings(
+            val sound: StringSound,
+            val knobs: StringKnobs = sound.knobs,
+            override val stretch: Double = 1.0,
+        ) : Live {
+            override val patch get() = FmSound.entries.size + sound.ordinal
+            override fun stretched(factor: Double) = copy(stretch = factor)
         }
     }
 
@@ -195,7 +217,7 @@ object ToneSynth {
             sustain = (sustain * factor).toFloat().coerceIn(0f, 0.95f),
             // 次の音が無いときに切る長さも一緒に伸ばす。
             maxGateSteps = (maxGateSteps * factor).roundToInt().coerceIn(1, STEPS_PER_BAR),
-            wave = if (wave is Waveform.Fm) wave.copy(stretch = factor) else wave,
+            wave = if (wave is Waveform.Live) wave.stretched(factor) else wave,
         )
     }
 
@@ -265,6 +287,23 @@ object ToneSynth {
             "FM エレピ",
             listOf(Partial(1, 1.0f), Partial(2, 0.22f), Partial(3, 0.08f)),
             wave = Waveform.Fm(FmSound.EPIANO),
+        ),
+
+        // 弦の音。倍音の並びは、弦の音を鳴らせないときの代わり。
+        STRING_GUITAR(
+            "弦 ギター",
+            listOf(Partial(1, 1.0f), Partial(2, 0.6f), Partial(3, 0.4f), Partial(4, 0.2f), Partial(5, 0.1f)),
+            wave = Waveform.Strings(StringSound.GUITAR),
+        ),
+        STRING_KOTO(
+            "弦 琴",
+            listOf(Partial(1, 1.0f), Partial(2, 0.8f), Partial(3, 0.6f), Partial(4, 0.4f), Partial(5, 0.3f)),
+            wave = Waveform.Strings(StringSound.KOTO),
+        ),
+        STRING_HARP(
+            "弦 ハープ",
+            listOf(Partial(1, 1.0f), Partial(2, 0.3f), Partial(3, 0.1f)),
+            wave = Waveform.Strings(StringSound.HARP),
         ),
         SQUARE(
             "スクエア",
@@ -430,19 +469,25 @@ object ToneSynth {
         set: SoundSet = SoundSet.NORMAL,
         /** FM 音源のつまみの位置（[Song.fm]）。 */
         fm: Map<FmSound, FmKnobs> = emptyMap(),
+        /** 弦のつまみの位置（[Song.strings]）。 */
+        strings: Map<StringSound, StringKnobs> = emptyMap(),
     ): Timbre = when (instrument) {
         Instrument.CHORD -> when (set) {
             SoundSet.FM -> CHORD.fm(FmSound.EPIANO, fm)
+            SoundSet.STRINGS -> CHORD.strings(StringSound.GUITAR, strings)
             SoundSet.NORMAL -> CHORD
             SoundSet.CHIP -> CHIP_CHORD
         }
         Instrument.BASS -> when (set) {
             SoundSet.FM -> BASS.fm(FmSound.BASS, fm)
+            SoundSet.STRINGS -> BASS.strings(StringSound.BASS, strings)
             SoundSet.NORMAL -> BASS
             SoundSet.CHIP -> CHIP_BASS
         }
         Instrument.LEAD -> if (lead.wave is Waveform.Fm) {
             LEAD.copy(partials = lead.partials).fm(lead.wave.sound, fm)
+        } else if (lead.wave is Waveform.Strings) {
+            LEAD.copy(partials = lead.partials).strings(lead.wave.sound, strings)
         } else {
             LEAD.copy(
                 partials = lead.partials,
@@ -468,6 +513,15 @@ object ToneSynth {
             wave = Waveform.Fm(sound, knobs),
         )
     }
+
+    private fun Timbre.strings(sound: StringSound, settings: Map<StringSound, StringKnobs>): Timbre = copy(
+        attack = 0.002,
+        decay = sound.ring / 7,
+        sustain = 0f,
+        release = sound.release,
+        gain = sound.gain.toFloat(),
+        wave = Waveform.Strings(sound, settings.of(sound)),
+    )
 
     /** MIDI ノート番号 -> 周波数 (Hz)。A4 = 69 = 440Hz。 */
     fun frequency(midi: Int): Double = 440.0 * 2.0.pow((midi - 69) / 12.0)

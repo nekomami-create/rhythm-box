@@ -2187,15 +2187,30 @@ input[type="text"] {
   }
 }
 
-/* 8 つのタブを、狭い画面にも 1 行で収める。 */
-@media (max-width: 359px) {
+/* 字の少ないタブも、指で押せる幅にする。 */
+@media (max-width: 480px) {
+  .nav-btn[data-screen="fm"],
+  .nav-btn[data-screen="strings"] {
+    min-width: 30px;
+  }
+}
+
+/* 9 つのタブを、狭い画面にも 1 行で収める。 */
+@media (max-width: 385px) {
   .nav-btn {
     font-size: 12px;
   }
 }
 
-@media (max-width: 340px) {
+@media (max-width: 357px) {
   .nav-btn {
+    font-size: 11.5px;
+  }
+}
+
+@media (max-width: 344px) {
+  .nav-btn {
+    padding: 10px 0;
     font-size: 11px;
   }
 }
@@ -2262,7 +2277,7 @@ input[type="text"] {
   }
 }
 
-/* --- FM 音源 ---------------------------------------------------------------
+/* --- FM 音源と弦 ---------------------------------------------------------------
    つまみを回す機械らしく、筐体ごとオレンジにする。 */
 .fm-panel {
   --deep: #e86f1f;
@@ -2340,7 +2355,7 @@ input[type="text"] {
   color: var(--paper);
 }
 
-#fm-wave {
+.fm-wave {
   display: block;
   width: 100%;
   height: 110px;
@@ -2365,13 +2380,15 @@ input[type="text"] {
 .fm-switch {
   flex: 1;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 5fr 5fr 3fr;
   padding: 4px;
   border-radius: 12px;
   background: var(--deep);
 }
 
 .fm-panel .fm-switch button {
+  padding: 0;
+  white-space: nowrap;
   background: none;
   font-size: 15px;
 }
@@ -2520,7 +2537,7 @@ input[type="text"] {
   background: #7a3a10;
 }
 
-#fm-note {
+.fm-note {
   margin: 0;
   font-size: 13px;
   font-weight: 500;
@@ -2534,7 +2551,7 @@ input[type="text"] {
   }
 
   /* 鍵盤まで 1 画面に収める。 */
-  #fm-wave {
+  .fm-wave {
     height: 64px;
   }
 
@@ -2546,7 +2563,7 @@ input[type="text"] {
     height: 116px;
   }
 
-  /* タブが 8 つあるので、短くする。 */
+  /* タブが 9 つあるので、短くする。 */
   .nav-long {
     display: none;
   }
@@ -2554,5 +2571,22 @@ input[type="text"] {
   .fm-panel .fm-tools button {
     padding: 0 10px;
     font-size: 13px;
+  }
+}
+
+@media (max-width: 344px) {
+  .fm-knob span {
+    font-size: 11px;
+    letter-spacing: -0.04em;
+  }
+
+  .fm-tools,
+  .fm-tools span {
+    gap: 4px;
+  }
+
+  .fm-panel .fm-tools button {
+    padding: 0 7px;
+    font-size: 12px;
   }
 }

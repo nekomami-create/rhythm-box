@@ -90,6 +90,9 @@ enum class SoundSet(val label: String) {
     /** FM 音源。コードはエレピ、ベースはベース。 */
     FM("FM音源"),
 
+    /** 弦の物理モデル。コードはギター、ベースはベース。 */
+    STRINGS("弦"),
+
     /** 加算合成（今までの音）。 */
     NORMAL("標準"),
 
@@ -989,6 +992,8 @@ data class Song(
     val soundSet: SoundSet = SoundSet.NORMAL,
     /** FM 音源のつまみの位置。触っていない音色は入っていない（[of] で読む）。 */
     val fm: Map<FmSound, FmKnobs> = emptyMap(),
+    /** 弦のつまみの位置。[fm] と同じ。 */
+    val strings: Map<StringSound, StringKnobs> = emptyMap(),
     /** 高速アルペジオで音を進める速さ。 */
     val arpeggioSpeed: ArpeggioSpeed = ArpeggioSpeed.NORMAL,
     /**
@@ -1023,11 +1028,15 @@ data class Song(
     val chordPadSevenths: Boolean = false,
     val updatedAt: Long = 0L,
 ) {
-    /** コード・ベース・メロディの音を [set] にそろえた曲。 */
+    /**
+     * コード・ベース・メロディの音を [set] にそろえた曲。
+     * 弦のときのメロディは FM 音源にする。はじく音ばかりだと、メロディが埋もれる。
+     */
     fun withSounds(set: SoundSet): Song = copy(
         soundSet = set,
         leadVoice = when (set) {
-            SoundSet.FM -> ToneSynth.LeadVoice.FM_BELL
+            SoundSet.FM -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Fm } ?: ToneSynth.LeadVoice.FM_BELL
+            SoundSet.STRINGS -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Live } ?: ToneSynth.LeadVoice.FM_BELL
             SoundSet.NORMAL -> ToneSynth.LeadVoice.SQUARE
             SoundSet.CHIP -> ToneSynth.LeadVoice.PULSE_25
         },

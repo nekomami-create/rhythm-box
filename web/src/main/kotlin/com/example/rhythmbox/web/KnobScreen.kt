@@ -1,0 +1,505 @@
+package com.example.rhythmbox.web
+
+import com.example.rhythmbox.core.Instrument
+import com.example.rhythmbox.core.PlaybackEngine
+import com.example.rhythmbox.core.STEPS_PER_BAR
+import com.example.rhythmbox.core.Song
+import com.example.rhythmbox.core.SoundSet
+import com.example.rhythmbox.core.ToneSynth
+import com.example.rhythmbox.core.secondsPerStep
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlinx.browser.document
+import kotlinx.browser.window
+import org.khronos.webgl.Float32Array
+import org.khronos.webgl.get
+import org.w3c.dom.CanvasRenderingContext2D
+import org.w3c.dom.HTMLButtonElement
+import org.w3c.dom.HTMLCanvasElement
+import org.w3c.dom.HTMLElement
+import org.w3c.dom.events.KeyboardEvent
+
+/** ▶ で鳴る短い演奏。[hits] は、ステップ・長さ・強さ・音の高さ。 */
+internal class Phrase(val bpm: Int, vararg val hits: Hit)
+internal class Hit(val step: Int, val length: Int, val velocity: Float, vararg val midis: Int)
+
+/** つまみ 1 つ。[range] は、回すと音がどう変わるか。 */
+internal class Knob(val name: String, val label: String, val range: String)
+
+/**
+ * 画面で選べる音色 1 つ。[part] は、標準の音で代わりに鳴らすときの楽器、
+ * [lowest] は鍵盤の左端の音、[start] はつまみのはじめの位置。
+ */
+internal class Patch(
+    val label: String,
+    val wave: ToneSynth.Waveform.Live,
+    val part: Instrument,
+    val lowest: Int,
+    val start: List<Float>,
+    val phrase: Phrase,
+)
+
+/**
+ * つまみを回して音を作る画面（「FM音源」と「弦」）。
+ *
+ * つまみの位置は開いている曲に入る。曲や鑑賞モードの音が鳴っていれば、
+ * 鳴っている音も一緒に変わる。▶ で鳴る短い演奏は、音を試すためのもので、曲には入らない。
+ *
+ * [id] は画面の名前で、部品の id の頭にも付く。
+ */
+internal abstract class KnobScreen(
+    val id: String,
+    private val patches: List<Patch>,
+    private val knobs: List<Knob>,
+) {
+    /** [song] に入っている、[patch] 番めの音色のつまみの位置。 */
+    protected abstract fun read(song: Song, patch: Int): List<Float>
+
+    protected abstract fun write(song: Song, patch: Int, values: List<Float>): Song
+
+    /** ▶ と鍵盤で、この画面の音色を鳴らせるか。つまみも、このときだけ動く。 */
+    protected abstract val live: Boolean
+
+    /** 画面のいちばん下の説明。 */
+    protected abstract val note: String
+
+    /** 止まっているあいだに出す形（-1〜1）。 */
+    protected abstract fun stillWave(count: Int): FloatArray
+
+    protected var chosen = 0
+        private set
+    private val patch: Patch get() = patches[chosen]
+    protected val values: List<Float> get() = read(song, chosen)
+    protected val song: Song get() = SongStore.song
+    private var octave = 0
+
+    private val soundButtons = mutableListOf<HTMLButtonElement>()
+    private val dials = mutableListOf<HTMLElement>()
+
+    private fun <T : HTMLElement> part(name: String): T = byId<HTMLElement>("$id-$name").unsafeCast<T>()
+
+    fun init() {
+        val row = part<HTMLElement>("sounds")
+        patches.forEachIndexed { index, each ->
+            val button = document.createElement("button") as HTMLButtonElement
+            button.type = "button"
+            button.innerHTML = "<b></b><span></span>"
+            button.querySelector("b")!!.textContent = each.label
+            button.onclick = { choose(index) }
+            row.appendChild(button)
+            soundButtons += button
+        }
+        for (index in knobs.indices) part<HTMLElement>("knobs").appendChild(dialOf(index))
+        part<HTMLButtonElement>("play").onclick = { if (playing) stop() else play() }
+        part<HTMLButtonElement>("standard").onclick = { use(SoundSet.NORMAL) }
+        part<HTMLButtonElement>("on").onclick = { use(SoundSet.FM) }
+        part<HTMLButtonElement>("strings").onclick = { use(SoundSet.STRINGS) }
+        part<HTMLButtonElement>("reset").onclick = { store(patch.start) }
+        part<HTMLButtonElement>("melody").onclick = {
+            val voice = melodyVoice(patch)
+            if (voice != null) changeSound { it.copy(leadVoice = voice) }
+        }
+        part<HTMLButtonElement>("down").onclick = { shift(-1) }
+        part<HTMLButtonElement>("up").onclick = { shift(1) }
+        initKeys()
+        redraw()
+    }
+
+    /** この画面を開いた。 */
+    fun show() {
+        redraw()
+        window.requestAnimationFrame(::drawWave)
+    }
+
+    private fun choose(next: Int) {
+        chosen = next
+        redraw()
+        if (playing) play()
+    }
+
+    // --- 曲の音 ---------------------------------------------------------------
+
+    /** 開いている曲の音を [next] にそろえる。 */
+    private fun use(next: SoundSet) {
+        val now = mainSound(song)
+        if (now == next) return
+        former[now ?: SoundSet.NORMAL] = Triple(song.id, song.soundSet, song.leadVoice)
+        val back = former[next]?.takeIf { it.first == song.id }
+        changeSound { if (back == null) it.withSounds(next) else it.copy(soundSet = back.second, leadVoice = back.third) }
+        if (playing) play()
+    }
+
+    private fun changeSound(change: (Song) -> Song) {
+        SongStore.update(change)
+        SoundDialog.changed()
+        redrawAll()
+    }
+
+    private fun melodyVoice(patch: Patch): ToneSynth.LeadVoice? =
+        ToneSynth.LeadVoice.entries.firstOrNull { (it.wave as? ToneSynth.Waveform.Live)?.patch == patch.wave.patch }
+
+    /** 開いている曲で、[patch] を鳴らしている楽器。 */
+    private fun partsOf(patch: Patch): String = Instrument.entries.filter { instrument ->
+        val wave = ToneSynth.timbre(instrument, song.leadVoice, song.soundSet).wave
+        (wave as? ToneSynth.Waveform.Live)?.patch == patch.wave.patch
+    }.joinToString("・") { if (it == Instrument.LEAD) "メロディ" else it.label }
+
+    /** 画面を、開いている曲に合わせる。 */
+    fun redraw() {
+        soundButtons.forEachIndexed { index, button ->
+            button.setAttribute("aria-pressed", (index == chosen).toString())
+            button.querySelector("span")!!.textContent = partsOf(patches[index])
+        }
+        val now = mainSound(song)
+        for ((name, each) in listOf("standard" to SoundSet.NORMAL, "on" to SoundSet.FM, "strings" to SoundSet.STRINGS)) {
+            part<HTMLElement>(name).setAttribute("aria-pressed", (each == now).toString())
+        }
+        part<HTMLElement>("knobs").classList.toggle("off", !live)
+        dials.forEachIndexed(::draw)
+        part<HTMLButtonElement>("reset").disabled = !live || values == patch.start
+        val voice = melodyVoice(patch)
+        part<HTMLButtonElement>("melody").disabled = !live || voice == null || song.leadVoice == voice
+        part<HTMLButtonElement>("down").disabled = octave == -OCTAVES
+        part<HTMLButtonElement>("up").disabled = octave == OCTAVES
+        part<HTMLElement>("play").showPlaying(playing)
+        part<HTMLElement>("note").textContent =
+            if (FmPlayer.failed) "音を作る部品を読み込めなかったので、標準の音で鳴らしています。ページを再読み込みすると、直ることがあります。" else note
+    }
+
+    // --- つまみ ---------------------------------------------------------------
+
+    private fun store(next: List<Float>) {
+        SongStore.update { write(it, chosen, next) }
+        applyAll()
+        redraw()
+    }
+
+    private fun turn(knob: Int, value: Float) {
+        if (live) store(values.mapIndexed { index, old -> if (index == knob) value.coerceIn(0f, 1f) else old })
+    }
+
+    private fun dialOf(index: Int): HTMLElement {
+        val knob = knobs[index]
+        val box = document.createElement("div") as HTMLElement
+        box.className = "fm-knob"
+        box.innerHTML = """<div class="fm-dial" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="100"><svg viewBox="0 4 100 86" aria-hidden="true"><path class="fm-track" d="M21.7 78.3A40 40 0 1 1 78.3 78.3"/><path class="fm-arc" d="M21.7 78.3A40 40 0 1 1 78.3 78.3" pathLength="100"/><circle class="fm-edge" cx="50" cy="53" r="31"/><circle class="fm-body" cx="50" cy="50" r="31"/><circle class="fm-cap" cx="50" cy="50" r="25"/><rect class="fm-hand" x="47.4" y="20" width="5.2" height="17" rx="2.6"/></svg></div><b></b><span></span>"""
+        box.querySelector("b")!!.textContent = knob.label
+        box.querySelector("span")!!.textContent = knob.range
+        val dial = box.querySelector(".fm-dial") as HTMLElement
+        dial.id = "$id-knob-${knob.name}"
+        dial.setAttribute("aria-label", knob.label)
+        dials += dial
+
+        var from: Triple<Double, Double, Float>? = null
+        var tapped = -TWICE_MS
+        dial.on("pointerdown") { e ->
+            e.preventDefault()
+            dial.asDynamic().focus(js("({ preventScroll: true })"))
+            dial.asDynamic().setPointerCapture(e.pointerId)
+            val now = e.timeStamp as Double
+            if (now - tapped < TWICE_MS) {
+                turn(index, patch.start[index])
+                tapped = -TWICE_MS
+            } else {
+                from = Triple(e.clientX as Double, e.clientY as Double, values[index])
+                tapped = now
+            }
+        }
+        dial.on("pointermove") move@{ e ->
+            val (x, y, value) = from ?: return@move
+            val moved = (e.clientX as Double) - x + (y - (e.clientY as Double))
+            // 続けて 2 回押したのか、回しているのかを見分ける。
+            if (abs(moved) > SLACK_PX) tapped = -TWICE_MS
+            turn(index, value + (moved / FULL_TURN_PX).toFloat())
+        }
+        for (end in listOf("pointerup", "pointercancel")) dial.on(end) { from = null }
+        dial.on("keydown") key@{ e ->
+            val value = when (e.key as String) {
+                "ArrowUp", "ArrowRight" -> values[index] + 0.05f
+                "ArrowDown", "ArrowLeft" -> values[index] - 0.05f
+                "PageUp" -> values[index] + 0.2f
+                "PageDown" -> values[index] - 0.2f
+                "Home" -> 0f
+                "End" -> 1f
+                else -> return@key
+            }
+            turn(index, value)
+            e.preventDefault()
+        }
+        return box
+    }
+
+    private fun draw(index: Int, dial: HTMLElement) {
+        val value = values[index]
+        dial.querySelector(".fm-hand")!!.setAttribute("transform", "rotate(${-135 + value * 270} 50 50)")
+        dial.querySelector(".fm-arc")!!.setAttribute("stroke-dasharray", if (value < 0.004f) "0 200" else "${value * 100} 200")
+        dial.setAttribute("aria-valuenow", (value * 100).roundToInt().toString())
+        dial.setAttribute("aria-disabled", (!live).toString())
+    }
+
+    // --- 試し弾き -------------------------------------------------------------
+
+    /** 試し弾きの音。曲の音量やミュートは通さない。 */
+    private var trial: FmPlayer? = null
+    private var trialOut: dynamic = null
+    private var standardOut: dynamic = null
+    private var ctx: dynamic = null
+    private var playing = false
+    private var runs = 0
+    private var schedule: dynamic = null
+
+    private fun withTrial(block: () -> Unit) = SequencerScreen.withMixer { context, mixer ->
+        if (trialOut == null) {
+            ctx = context
+            trialOut = mixer.trialInput(TRIAL_LEVEL)
+            trial = FmPlayer.create(context, List(Instrument.entries.size) { trialOut })
+            trial?.knobs(song)
+            if (FmPlayer.failed) redrawAll()
+        }
+        block()
+    }
+
+    private fun play() {
+        SequencerScreen.stop()
+        AppreciationScreen.stop()
+        stopAll()
+        playing = true
+        val run = ++runs
+        redraw()
+        withTrial {
+            if (run != runs) return@withTrial
+            val phrase = patch.phrase
+            val own = live
+            standardOut = ctx.createGain()
+            standardOut.connect(trialOut)
+            val transport = Tone.getTransport()
+            transport.bpm.value = phrase.bpm
+            var step = 0
+            schedule = transport.scheduleRepeat({ time: Double ->
+                for (hit in phrase.hits) if (hit.step == step) {
+                    val gate = hit.length * secondsPerStep(phrase.bpm) * GATE
+                    if (own) {
+                        trial?.play(0, hit.midis.map { FmNote(patch.wave.patch, it, gate, hit.velocity) }, time, choke = false)
+                    } else {
+                        for (midi in hit.midis) playStandard(midi, gate, hit.velocity, time)
+                    }
+                }
+                step = (step + 1) % PHRASE_STEPS
+            }, "16n")
+            transport.start()
+        }
+    }
+
+    fun stop() {
+        if (!playing) return
+        playing = false
+        runs++
+        val id = schedule
+        if (id != null) {
+            val transport = Tone.getTransport()
+            transport.clear(id)
+            transport.stop()
+            standardOut.gain.setTargetAtTime(0.0, ctx.currentTime, FADE_SECONDS)
+        }
+        schedule = null
+        trial?.stop(FADE_SECONDS)
+        redraw()
+    }
+
+    /** 標準の音で、選んでいる音色と同じ役目の楽器を鳴らす。 */
+    private fun playStandard(midi: Int, gate: Double, velocity: Float, time: Double) {
+        val instrument = patch.part
+        val lead = song.leadVoice.takeIf { it.wave !is ToneSynth.Waveform.Live } ?: ToneSynth.LeadVoice.SQUARE
+        val set = song.soundSet.takeIf { it == SoundSet.CHIP } ?: SoundSet.NORMAL
+        val rate = PlaybackEngine.DEFAULT_SAMPLE_RATE
+        SequencerScreen.playTone(instrument, midi, ToneSynth.timbre(instrument, lead, set), (gate * rate).toLong(), velocity, time, standardOut ?: trialOut)
+    }
+
+    // --- 鍵盤 ----------------------------------------------------------------
+
+    private class Pressed(val key: Int, val midi: Int, var sounding: Boolean = false)
+
+    private val pressed = mutableMapOf<String, Pressed>()
+    private val keyViews = mutableMapOf<Int, HTMLElement>()
+
+    /** 鍵盤の左端の音。 */
+    private val lowest: Int get() = patch.lowest + octave * 12
+
+    private fun shift(by: Int) {
+        octave = (octave + by).coerceIn(-OCTAVES, OCTAVES)
+        redraw()
+    }
+
+    private fun initKeys() {
+        val board = part<HTMLElement>("keys")
+        val whites = listOf(0, 2, 4, 5, 7, 9, 11, 12, 14, 16)
+        for (key in 0..16) {
+            val view = document.createElement("div") as HTMLElement
+            val white = whites.indexOf(key)
+            view.className = if (white >= 0) "fm-white" else "fm-black"
+            view.setAttribute("data-key", key.toString())
+            view.style.left = if (white >= 0) "${white * WIDTH}%" else "${(whites.indexOfFirst { it > key } - 0.31) * WIDTH}%"
+            board.appendChild(view)
+            keyViews[key] = view
+        }
+        fun under(e: dynamic): Int? =
+            document.elementFromPoint(e.clientX as Double, e.clientY as Double)?.getAttribute("data-key")?.toInt()
+        board.on("pointerdown") { e ->
+            e.preventDefault()
+            val key = under(e)
+            if (key != null) {
+                board.asDynamic().setPointerCapture(e.pointerId)
+                press("p${e.pointerId}", key)
+            }
+        }
+        board.on("pointermove") { e ->
+            val finger = "p${e.pointerId}"
+            // 押したまま滑らせると、次の鍵へ移る。
+            if (finger in pressed) under(e)?.let { press(finger, it) }
+        }
+        for (end in listOf("pointerup", "pointercancel", "lostpointercapture")) board.on(end) { e -> lift("p${e.pointerId}") }
+        document.addEventListener("keydown", { event ->
+            val e = event as KeyboardEvent
+            val key = COMPUTER_KEYS.indexOf(e.key.lowercase())
+            val busy = e.repeat || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]") != null
+            if (currentScreen == id && e.key.length == 1 && key >= 0 && !busy) press("k$key", key)
+        })
+        document.addEventListener("keyup", { event ->
+            val key = COMPUTER_KEYS.indexOf((event as KeyboardEvent).key.lowercase())
+            if (key >= 0) lift("k$key")
+        })
+        window.addEventListener("blur", { liftAll() })
+    }
+
+    private fun press(finger: String, key: Int) {
+        if (pressed[finger]?.key == key) return
+        lift(finger)
+        val held = Pressed(key, lowest + key)
+        pressed[finger] = held
+        keyViews.getValue(key).classList.add("down")
+        val voice = patch.wave.patch
+        withTrial {
+            val still = pressed[finger] === held
+            if (!live) {
+                playStandard(held.midi, SHORT_SECONDS, VELOCITY, ctx.currentTime as Double)
+            } else if (still) {
+                trial?.down(0, FmNote(voice, held.midi, 0.0, VELOCITY))
+                held.sounding = true
+            } else {
+                // 音の用意ができる前に離した。
+                trial?.play(0, listOf(FmNote(voice, held.midi, TAP_SECONDS, VELOCITY)), ctx.currentTime as Double, choke = false)
+            }
+        }
+    }
+
+    private fun lift(finger: String) {
+        val held = pressed.remove(finger) ?: return
+        if (pressed.values.none { it.key == held.key }) keyViews.getValue(held.key).classList.remove("down")
+        if (held.sounding) trial?.up(0, held.midi)
+    }
+
+    private fun liftAll() {
+        for (finger in pressed.keys.toList()) lift(finger)
+    }
+
+    /** ほかの画面へ移った。 */
+    fun leave() {
+        stop()
+        liftAll()
+    }
+
+    // --- 波の形 ---------------------------------------------------------------
+
+    private val samples = Float32Array(MixerGraph.SCOPE_SIZE)
+    private var drawn = 0.0
+
+    private fun drawWave(now: Double) {
+        if (currentScreen != id) return
+        window.requestAnimationFrame(::drawWave)
+        if (now - drawn < DRAW_INTERVAL_MS) return
+        drawn = now
+        val canvas = part<HTMLElement>("wave") as HTMLCanvasElement
+        val density = min(2.0, window.devicePixelRatio)
+        val width = canvas.clientWidth.toDouble()
+        val height = canvas.clientHeight.toDouble()
+        if (canvas.width != (width * density).roundToInt()) {
+            canvas.width = (width * density).roundToInt()
+            canvas.height = (height * density).roundToInt()
+        }
+        val pen = canvas.getContext("2d") as CanvasRenderingContext2D
+        pen.setTransform(density, 0.0, 0.0, density, 0.0, 0.0)
+        pen.clearRect(0.0, 0.0, width, height)
+
+        var top = 0f
+        val scope = MixerGraph.scope
+        if (scope != null) {
+            scope.getFloatTimeDomainData(samples)
+            for (i in 0 until MixerGraph.SCOPE_SIZE) top = max(top, abs(samples[i]))
+        }
+        val live = top > QUIET
+        val still = if (live) null else stillWave(SHOWN)
+        // 波が止まって見えるよう、0 を上向きに横切るところから描く。
+        val from = if (live) (1 until MixerGraph.SCOPE_SIZE - SHOWN).firstOrNull { samples[it - 1] < 0 && samples[it] >= 0 } ?: 0 else 0
+        val scale = height * 0.4 / max(top, if (live) 0.06f else 1f)
+        pen.beginPath()
+        for (i in 0 until SHOWN) {
+            val y = height / 2 - (still?.get(i) ?: samples[from + i]) * scale
+            pen.lineTo(i * width / (SHOWN - 1), y)
+        }
+        pen.strokeStyle = if (live) "#ffd9a8" else "#a8643a"
+        pen.lineWidth = 2.5
+        pen.asDynamic().lineJoin = "round"
+        pen.stroke()
+    }
+
+    private fun HTMLElement.on(type: String, action: (dynamic) -> Unit) = addEventListener(type, { action(it.asDynamic()) })
+
+    companion object {
+        val all: List<KnobScreen> by lazy { listOf(FmScreen, StringScreen) }
+
+        fun stopAll() = all.forEach { it.stop() }
+
+        fun redrawAll() = all.forEach { it.redraw() }
+
+        /** つまみの位置を、鳴っている音に行き渡らせる。 */
+        fun applyAll() {
+            for (screen in all) screen.trial?.knobs(SongStore.song)
+            SequencerScreen.applyKnobs()
+            AppreciationScreen.applyKnobs()
+        }
+
+        /** 音を切り替える前の、曲の音。聴き比べて戻したときに、選んであった音色へ戻す。 */
+        private val former = mutableMapOf<SoundSet, Triple<String, SoundSet, ToneSynth.LeadVoice>>()
+
+        /** [song] をおもに鳴らしている音源。チップ音源なら null。 */
+        private fun mainSound(song: Song): SoundSet? = when (song.soundSet) {
+            SoundSet.FM, SoundSet.STRINGS -> song.soundSet
+            else -> if (song.usesFm) SoundSet.FM else SoundSet.NORMAL.takeIf { it == song.soundSet }
+        }
+
+        private const val PHRASE_STEPS = STEPS_PER_BAR * 4
+        private const val OCTAVES = 2
+        private const val TRIAL_LEVEL = 0.75
+        private const val VELOCITY = 0.85f
+        private const val GATE = 0.94
+        private const val FADE_SECONDS = 0.06
+        private const val SHORT_SECONDS = 0.5
+        private const val TAP_SECONDS = 0.12
+        private const val TWICE_MS = 300.0
+        private const val SLACK_PX = 4.0
+
+        /** 左端から右端まで回すのに動かす長さ。 */
+        private const val FULL_TURN_PX = 190.0
+        private const val DRAW_INTERVAL_MS = 30.0
+        private const val SHOWN = 700
+        private const val QUIET = 0.001f
+
+        /** 白鍵 1 つの幅（%）。 */
+        private const val WIDTH = 100.0 / 10
+
+        /** パソコンのキーボードを、ピアノの並びに見立てたもの。 */
+        private const val COMPUTER_KEYS = "awsedftgyhujkolp;"
+    }
+}
