@@ -110,8 +110,8 @@ class AppreciationTest {
         repeat(30) { stream.grow(); progressions += stream.status.progression.name }
         val plan = stream.plan()
         var sawMovement = false
-        // 途中で変わることが決まっている進行（雪幻進行など）の小節は、先取りではないので除く。
-        val written = listOf("雪幻進行（前奏）", "雪幻進行（サビ）", "Get Wild進行", "駆け上がり進行", "駆け下り進行")
+        // 途中で変わることが決まっている進行（SG進行など）の小節は、先取りではないので除く。
+        val written = listOf("SG進行（前奏）", "SG進行（サビ）", "GW進行", "駆け上がり進行", "駆け下り進行")
         for (bar in 0 until plan.barCount - 1) {
             if (progressions[bar / Appreciation.BLOCK] in written) continue
             // ブロック最後の小節は「次の小節」ではなく「ブロック最初」に戻る、

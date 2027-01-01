@@ -312,7 +312,7 @@ data class ProgressionTemplate(
 
         /** vi V - IV - V - I。TM NETWORK「Get Wild」のサビの形。 */
         val GET_WILD = ProgressionTemplate(
-            "Get Wild進行",
+            "GW進行",
             listOf(5, 3, 4, 0),
             scale = Scale.MAJOR,
             passing = listOf(Passing(0, 8, 4)),
@@ -323,7 +323,7 @@ data class ProgressionTemplate(
          * 2 拍ずつ下りてきて、3 小節目だけ 1 拍ずつ上がって帰る。
          */
         val YUKI_INTRO = ProgressionTemplate(
-            "雪幻進行（前奏）",
+            "SG進行（前奏）",
             listOf(0, 5, 3, 0),
             scale = Scale.NATURAL_MINOR,
             passing = listOf(Passing(0, 8, 6), Passing(1, 8, 4), Passing(2, 4, 4), Passing(2, 8, 5), Passing(2, 12, 6)),
@@ -331,7 +331,7 @@ data class ProgressionTemplate(
 
         /** IV V - vi - IV V - I。同じ曲のサビの形。同じ上がり方で、暗いほうと明るいほうへ着く。 */
         val YUKI_CHORUS = ProgressionTemplate(
-            "雪幻進行（サビ）",
+            "SG進行（サビ）",
             listOf(3, 5, 3, 0),
             scale = Scale.MAJOR,
             passing = listOf(Passing(0, 8, 4), Passing(2, 8, 4)),
@@ -342,7 +342,7 @@ data class ProgressionTemplate(
          * V から i へ落ちると見せて ♭VI へ戻り、2 周目で i に着く。
          */
         val RUSTY_NAIL = ProgressionTemplate(
-            "Rusty Nail進行",
+            "RN進行",
             listOf(5, 6, 2, 4, 5, 6, 0, 6),
             listOf(null, null, null, ChordQuality.MAJOR, null, null, null, null),
             scale = Scale.NATURAL_MINOR,
@@ -353,7 +353,7 @@ data class ProgressionTemplate(
          * 明るいほうへ開きそうな iv-♭VII から、V を挟んで i へ落ちる。
          */
         val HANA = ProgressionTemplate(
-            "花になって進行",
+            "HN進行",
             listOf(3, 6, 4, 0),
             listOf(ChordQuality.MINOR_SEVENTH, null, ChordQuality.MAJOR, null),
             scale = Scale.NATURAL_MINOR,
