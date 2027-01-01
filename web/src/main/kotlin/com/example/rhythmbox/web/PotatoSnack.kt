@@ -136,16 +136,7 @@ class PotatoSnack(val start: Int, private val stroll: (Double) -> Double, privat
         /** たぬきが後ろへ下がりきるころに落ち始める。3 往復（24 小節）に 1 回。 */
         fun begins(step: Int) = (step - 88).mod(384) < 2
 
-        private fun smooth(t: Double) = t.coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }
         private fun arch(t: Double) = 4 * t * (1 - t)
-        private fun bump(t: Double) = smooth(t * 4) * smooth((1 - t) * 4)
-
-        /** [from] から [to] へ、出だしと終わりの勢いを合わせてつなぐ。 */
-        private fun glide(t: Double, from: Double, speed: Double, to: Double, lastSpeed: Double): Double {
-            val u = t * t
-            val v = u * t
-            return (2 * v - 3 * u + 1) * from + (v - 2 * u + t) * speed + (3 * u - 2 * v) * to + (v - u) * lastSpeed
-        }
 
         // --- おいもの絵 ---------------------------------------------------------
 

@@ -22,9 +22,14 @@ import kotlin.random.Random
  * 顔は正面と横顔の 2 枚を持ち、ときどき進むほうを向く。[scattered] のあいだは、
  * 体が光の粒にほどけて漂う。
  *
+ * [cub] はこだぬき。頭が大きく、しっぽが短い。小さくするのは、描く側の unit で決める。
+ *
  * 座標は足元の真ん中が原点で、右向き・上がプラス。体の長さはおよそ 80。
  */
-class LightTanuki(private val calm: Boolean) {
+class LightTanuki(private val calm: Boolean, private val cub: Boolean = false) {
+    /** 粒の間隔。こだぬきは小さく描くので、粗くして粒を見せる。 */
+    private val gap = if (cub) 3.4 else 2.4
+
     private enum class Part { FAR_LEGS, TAIL, BODY, NEAR_LEGS, HEAD, PROFILE }
 
     private class Grain(val x: Double, val y: Double, val size: Double, val color: String, val phase: Double)
@@ -44,7 +49,9 @@ class LightTanuki(private val calm: Boolean) {
     }
 
     /** 部位を置く先。点 (x, y) を (a x + c y + e, b x + d y + f) へ移す。 */
-    private class Pose(val a: Double, val b: Double, val c: Double, val d: Double, val e: Double, val f: Double)
+    private class Pose(val a: Double, val b: Double, val c: Double, val d: Double, val e: Double, val f: Double) {
+        fun resized(size: Double) = Pose(a * size, b * size, c * size, d * size, e, f)
+    }
 
     private val shapes: List<Shape> = Random(20).let { dice ->
         listOf(
@@ -74,21 +81,21 @@ class LightTanuki(private val calm: Boolean) {
         var y = up.from
         var row = 0
         while (y <= up.to) {
-            var x = across.from + (if (row % 2 == 0) 0.0 else GAP / 2)
+            var x = across.from + (if (row % 2 == 0) 0.0 else gap / 2)
             while (x <= across.to) {
                 val color = colorAt(x, y)
                 if (color != null) {
                     grains += Grain(
-                        x + (dice.nextDouble() - 0.5) * GAP * 0.6,
-                        y + (dice.nextDouble() - 0.5) * GAP * 0.6,
-                        GAP * (0.24 + 0.26 * dice.nextDouble()),
+                        x + (dice.nextDouble() - 0.5) * gap * 0.6,
+                        y + (dice.nextDouble() - 0.5) * gap * 0.6,
+                        gap * (0.24 + 0.26 * dice.nextDouble()),
                         color,
                         dice.nextDouble() * 2 * PI,
                     )
                 }
-                x += GAP
+                x += gap
             }
-            y += GAP * 0.87
+            y += gap * 0.87
             row++
         }
         return Shape(part, across, up, List(TWINKLES) { twinkle(grains, across, up, it * 2 * PI / TWINKLES) }, grains.filterIndexed { index, _ -> index % MOTE_EVERY == 0 })
@@ -101,7 +108,7 @@ class LightTanuki(private val calm: Boolean) {
         pen.globalAlpha = 0.5
         for (grain in grains) {
             pen.fillStyle = grain.color
-            circle(pen, grain.x, grain.y, GAP * 0.62)
+            circle(pen, grain.x, grain.y, gap * 0.62)
         }
         for (grain in grains) {
             pen.fillStyle = grain.color
@@ -190,7 +197,7 @@ class LightTanuki(private val calm: Boolean) {
 
     /**
      * ([x], [y]) を足元にして描く。[unit] は座標 1 あたりの画素。
-     * [walk] が null なら立ち止まっている。[floor] は、足元から前後にずれた所の地面の高さ。
+     * [walk] が null なら立ち止まっている。[facing] は 1 が右向き、-1 が左向き。[floor] は、足元から前（向いているほう）へずれた所の地面の高さ。
      */
     fun draw(
         ctx: CanvasRenderingContext2D,
@@ -199,14 +206,14 @@ class LightTanuki(private val calm: Boolean) {
         unit: Double,
         clock: Double,
         walk: Walk?,
-        faceLeft: Boolean = false,
+        facing: Double = 1.0,
         floor: (Double) -> Double = { 0.0 },
     ) {
         val time = if (calm) 0.0 else clock
         if (!calm) feel(time, walk != null)
         ctx.save()
         ctx.translate(x, y)
-        ctx.scale(if (faceLeft) -unit else unit, -unit)
+        ctx.scale(unit * facing, -unit)
 
         ctx.asDynamic().globalCompositeOperation = "lighter"
         ctx.globalAlpha = 0.34 + 0.3 * loose
@@ -241,12 +248,13 @@ class LightTanuki(private val calm: Boolean) {
                 paint(ctx, shape, leg(HIP_FRONT, 0.0), time)
                 paint(ctx, shape, leg(HIP_BACK, 0.5), time)
             }
-            Part.TAIL -> paint(ctx, shape, tilted(-24.0, 27.0 + lift, -0.45 + 0.16 * sin(time * 1.7) + 0.12 * swing), time)
+            Part.TAIL -> paint(ctx, shape, tilted(-24.0, 27.0 + lift, -0.45 + 0.16 * sin(time * 1.7) + 0.12 * swing).resized(if (cub) 0.78 else 1.0), time)
             Part.BODY -> paint(ctx, shape, tilted(0.0, lift), time)
             // 向きを変える途中は、顔の幅を縮めて、いちばん細いところで入れ替える。
             Part.HEAD, Part.PROFILE -> if ((shape.part == Part.PROFILE) == (aside > 0.5)) {
                 val narrow = 0.72 + 0.28 * abs(1 - 2 * aside)
-                val pose = tilted(NECK_X + 4 * bow + 3 * hurry, NECK_Y + lift * 1.3 - 12 * bow - 2 * hurry, nod).let { Pose(it.a * narrow, it.b * narrow, it.c, it.d, it.e, it.f) }
+                val pose = tilted(NECK_X + 4 * bow + 3 * hurry, NECK_Y + lift * 1.3 - 12 * bow - 2 * hurry + (if (cub) 2.5 else 0.0), nod).resized(if (cub) 1.24 else 1.0)
+                    .let { Pose(it.a * narrow, it.b * narrow, it.c, it.d, it.e, it.f) }
                 paint(ctx, shape, pose, time)
                 expression(ctx, pose, time, shape.part == Part.PROFILE)
             }
@@ -314,7 +322,7 @@ class LightTanuki(private val calm: Boolean) {
     // しぐさの間合いは、3D の「ホンドタヌキ」に合わせてある。まばたきは不規則で、たまに 2 回続く。
     // 笑うと、目が ⌒ に閉じて口が開く。
 
-    private val whim = Random(5)
+    private val whim = Random(if (cub) 11 else 5)
     private var seen = 0.0
     private var blinkFrom = 1.5
     private var moodUntil = 3.0
@@ -495,9 +503,6 @@ class LightTanuki(private val calm: Boolean) {
         /** まわりの光まで含めた、絵の幅と高さ。 */
         const val WIDTH = 132.0
         const val HEIGHT = 88.0
-
-        /** 粒の間隔。 */
-        private const val GAP = 2.4
 
         /** 部位の絵の、まわりの余白と細かさ。 */
         private const val EDGE = 3.0

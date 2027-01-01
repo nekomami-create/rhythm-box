@@ -198,8 +198,6 @@ internal object MoonFace {
 
     private fun facing(x: Double, y: Double): Double = sqrt(max(0.0, 1 - x * x - y * y))
 
-    private fun smooth(value: Double): Double = value.coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }
-
     /** なめらかなむら（0〜1）。細かさの違う 4 枚を重ねる。 */
     private fun cloud(x: Double, y: Double): Double {
         var sum = 0.0

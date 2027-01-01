@@ -103,7 +103,7 @@ object HomeScreen {
         pen.clearRect(0.0, 0.0, width, height)
         val unit = min(width / LightTanuki.WIDTH, height / LightTanuki.HEIGHT)
         // 見出しのほうを向いて立つ。
-        tanuki.draw(pen, width / 2 - 4 * unit, height, unit, window.performance.now() / 1000, walk = null, faceLeft = true)
+        tanuki.draw(pen, width / 2 - 4 * unit, height, unit, window.performance.now() / 1000, walk = null, facing = -1.0)
     }
 
     /** いま開いている曲には触らず、新しい曲として作る。 */

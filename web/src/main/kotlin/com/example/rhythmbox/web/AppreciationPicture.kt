@@ -60,10 +60,15 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
     private val calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
     private val tanuki = LightTanuki(calm)
+    private val cub = LightTanuki(calm, cub = true)
     private val weather = AppreciationWeather(calm)
+    private val constellations = Constellations(calm)
 
     /** おいもを食べている（追いかけている）ところ。 */
     private var snack: PotatoSnack? = null
+
+    /** こだぬきを迎えに行っている（連れて歩いている）ところ。 */
+    private var visit: CubVisit? = null
 
     /** 最後に見たブロックの始まり。句が替わったところで天気を進める。 */
     private var lastBlock = 0
@@ -113,7 +118,10 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         lastBlock = 0
         tanuki.gather()
         tanuki.manner = null
+        cub.gather()
+        cub.manner = null
         snack = null
+        visit = null
         sparks.clear()
         rings.clear()
         moon = 0.0
@@ -188,7 +196,12 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         weather.follow(dt)
         // ジャンルを選び直したときと、おまかせで次のジャンルへ移る少し前からほどける。
         tanuki.scattered = (live.turnStep > at && live.turnStep - at < SCATTER_STEPS) || live.seenAt(step + SCATTER_STEPS)?.let { it.status.label != block.status.label } == true
-        if (!calm) followSnack(live, at, block.status.label)
+        cub.scattered = tanuki.scattered
+        if (!calm) {
+            tanuki.manner = null
+            followSnack(live, at, block.status.label)
+            followVisit(live, at, block.status.label)
+        }
         val chord = block.chords[step - block.startStep]
         val tones = chord.voicing().map { it.mod(12) }
         val slow = 1 - exp(-dt * 2.2)
@@ -215,14 +228,13 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
     private fun followSnack(live: LiveAppreciation, at: Double, genre: String) {
         val step = floor(at).toInt()
         snack?.let { if (at - it.start !in 0.0..PotatoSnack.LENGTH_STEPS.toDouble()) snack = null }
-        if (snack == null && PotatoSnack.begins(step) && !live.changing &&
+        if (snack == null && visit == null && PotatoSnack.begins(step) && !live.changing &&
             live.seenAt(step + PotatoSnack.LENGTH_STEPS)?.let { it.status.label != genre } != true
         ) {
             snack = PotatoSnack(step, ::stroll, ::strollPace)
         }
-        val now = snack
-        tanuki.manner = now?.manner(at)
-        if (now == null) return
+        val now = snack ?: return
+        tanuki.manner = now.manner(at)
         val unit = stepWidth() * TANUKI_SIZE
         val x = nowX() + now.ahead(at) * stepWidth()
         val y = ground(live, at + now.ahead(at))
@@ -231,6 +243,22 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
             now.bitten = now.bites(at)
             burst(8, x + PotatoSnack.MOUTH * unit, y - 12 * unit, 46.0, spread = 36.0, rise = 34.0)
         }
+    }
+
+    /** こだぬきを迎えに行かせ、走っていくこだぬきの足元から粒を散らす。 */
+    private fun followVisit(live: LiveAppreciation, at: Double, genre: String) {
+        val step = floor(at).toInt()
+        visit?.let { if (at - it.start !in 0.0..CubVisit.LENGTH_STEPS.toDouble()) visit = null }
+        if (visit == null && snack == null && CubVisit.begins(step) && !live.changing &&
+            live.seenAt(step + CubVisit.LENGTH_STEPS)?.let { it.status.label != genre } != true
+        ) {
+            visit = CubVisit(step, ::stroll, ::strollPace)
+        }
+        val now = visit ?: return
+        tanuki.manner = now.manner(at)
+        cub.manner = now.cubManner(at)
+        val spot = now.cub(at) ?: return
+        if (now.leaving(at) && random.nextDouble() < 0.25) burst(1, nowX() + (spot - 1) * stepWidth(), ground(live, at + spot), 42.0, spread = 24.0, rise = 22.0)
     }
 
     /** [step] で鳴り始めた音に、景色が応える。 */
@@ -282,6 +310,7 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         }
         ctx.clearRect(0.0, 0.0, width, height)
         paintStars(at)
+        constellations.paint(ctx, width, height, at.coerceAtLeast(0.0) * STAR_FLOW, clock, weather.night * (1 - weather.overcast), chordHit)
         paintMoon()
         paintSun()
         weather.paintClouds(ctx, width, height, at, clock)
@@ -333,7 +362,7 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         val dark = weather.night * (1 - weather.overcast)
         for (star in stars) {
             val twinkle = if (calm) 0.0 else 0.18 * sin(clock * 1.3 + star.phase)
-            val x = (star.x * width - at * 0.35).mod(width)
+            val x = (star.x * width - at * STAR_FLOW).mod(width)
             val size = star.size * (1 + star.flash * 1.3)
             ctx.fillStyle = "rgba(255,255,255,${((0.34 + twinkle) * dark + star.flash * (0.45 + 0.15 * dark)).coerceIn(0.0, 1.0)})"
             ctx.fillRect(x, star.y * height * HORIZON * 0.8, size, size)
@@ -435,28 +464,43 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         val unit = stepWidth() * TANUKI_SIZE
         val walking = live != null && at >= 0
         val snack = snack?.takeIf { walking }
-        val ahead = if (walking && !calm) snack?.ahead(at) ?: stroll(at) else 0.0
+        val visit = visit?.takeIf { walking }
+        val ahead = if (walking && !calm) snack?.ahead(at) ?: visit?.ahead(at) ?: stroll(at) else 0.0
         val pace = if (walking && !calm) 1 + strollPace(at) else 1.0
         val place = at + ahead
         val here = ground(live, place)
         // 光はたぬきの後ろに。前に置くと、顔がかすむ。
         val potato = snack?.potato(at, sky = height / unit)
         if (potato != null) glowRound(30, nowX() + potato.offset * stepWidth(), ground(live, at + potato.offset) - potato.height * unit, 26 * unit, 0.5)
+        val stride = stepWidth() * STEPS_PER_BEAT / 2 / unit
+        val facing = visit?.facing(at) ?: 1.0
+        val front = if (facing < 0) -1 else 1
         tanuki.draw(
             ctx, nowX() + ahead * stepWidth(), here, unit, clock,
             walk = when {
                 !walking || snack?.standing(at) == true -> null
-                else -> snack?.walk(at, stepWidth() * STEPS_PER_BEAT / 2 / unit)
-                    ?: LightTanuki.Walk(at / STEPS_PER_BEAT, pace * stepWidth() * STEPS_PER_BEAT / 2 / unit)
+                else -> snack?.walk(at, stride) ?: visit?.walk(at, stride) ?: LightTanuki.Walk(at / STEPS_PER_BEAT, pace * stride)
             },
-            floor = { far -> (here - ground(live, place + far * unit / stepWidth())) / unit },
+            facing = facing,
+            floor = { far -> (here - ground(live, place + front * far * unit / stepWidth())) / unit },
         )
+        visit?.cub(at)?.let { spot -> paintCub(live, visit, at, spot, unit * CubVisit.SIZE, stride) }
         if (potato == null) return
         val spot = at + potato.offset
         val x = nowX() + potato.offset * stepWidth()
         val y = ground(live, spot) - potato.height * unit
         val lean = atan((ground(live, spot + 1) - ground(live, spot - 1)) / (2 * stepWidth()))
         PotatoSnack.paint(ctx, potato, x, y, unit, lean)
+    }
+
+    private fun paintCub(live: LiveAppreciation?, visit: CubVisit, at: Double, ahead: Double, unit: Double, stride: Double) {
+        val place = at + ahead
+        val here = ground(live, place)
+        cub.draw(
+            ctx, nowX() + ahead * stepWidth(), here, unit, clock,
+            walk = visit.cubWalk(at, stride),
+            floor = { far -> (here - ground(live, place + far * unit / stepWidth())) / unit },
+        )
     }
 
     /** 手前の丘に立つ木。場所と背の高さは番号から決まるので、流れても形が変わらない。 */
@@ -693,6 +737,9 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         const val BEFORE_FIRST = -0.5
 
         const val STARS = 90
+
+        /** 星が 1 ステップに流れる長さ（画素）。 */
+        const val STAR_FLOW = 0.35
 
         /** 空の細かさ（1 点あたりの画素）と、手前を何回描くごとに描くか。 */
         const val SKY_DETAIL = 0.25
