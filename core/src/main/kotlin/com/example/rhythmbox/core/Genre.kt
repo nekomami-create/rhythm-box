@@ -94,7 +94,7 @@ data class ProgressionTemplate(
         val CANON = ProgressionTemplate("カノン進行", listOf(0, 4, 5, 2, 3, 0, 3, 4), scale = Scale.MAJOR)
 
         /** 50 年代進行 I - vi - IV - V。バラードに合う。 */
-        val FIFTIES = ProgressionTemplate("I-vi-IV-V", listOf(0, 5, 3, 4), scale = Scale.MAJOR)
+        val FIFTIES = ProgressionTemplate("50年代進行", listOf(0, 5, 3, 4), scale = Scale.MAJOR)
 
         /**
          * 丸サ進行 IVM7 - III7 - vi7 - vi7。シティポップの手触り。
@@ -180,7 +180,7 @@ data class ProgressionTemplate(
          * 短調の曲で主和音が長三和音（AM7）になってしまう。
          */
         val TWO_FIVE_ONE = ProgressionTemplate(
-            "ii-V-I",
+            "ツーファイブワン",
             listOf(1, 4, 0, 0),
             listOf(
                 ChordQuality.MINOR_SEVENTH,
@@ -199,7 +199,7 @@ data class ProgressionTemplate(
          * 使い方そのもの。短調のバラードやボス戦の芯になる。
          */
         val MINOR_TWO_FIVE = ProgressionTemplate(
-            "短調のii-V-i",
+            "短調のツーファイブワン",
             listOf(1, 4, 0, 0),
             listOf(
                 ChordQuality.HALF_DIMINISHED,
@@ -240,7 +240,7 @@ data class ProgressionTemplate(
          * 最後に張り詰める V の組み合わせがそのまま曲の性格になる。
          */
         val ANDALUSIAN = ProgressionTemplate(
-            "i-♭VII-♭VI-V",
+            "アンダルシア進行",
             listOf(0, 6, 5, 4),
             listOf(null, null, null, ChordQuality.SEVENTH),
             scale = Scale.NATURAL_MINOR,
@@ -447,7 +447,7 @@ data class ProgressionTemplate(
 
         /** vi - IV - I - ii iii IV V。最後の小節だけ、1 拍ずつ駆け上がって頭へ戻る。 */
         val CLIMB = ProgressionTemplate(
-            "駆け上がり進行",
+            "vi-IV-I-ii-iii-IV-V",
             listOf(5, 3, 0, 1),
             scale = Scale.MAJOR,
             passing = listOf(Passing(3, 4, 2), Passing(3, 8, 3), Passing(3, 12, 4)),
@@ -455,7 +455,7 @@ data class ProgressionTemplate(
 
         /** I - V - vi - IV iii ii V。最後の小節だけ、1 拍ずつ下りてから V で折り返す。 */
         val DESCENT = ProgressionTemplate(
-            "駆け下り進行",
+            "I-V-vi-IV-iii-ii-V",
             listOf(0, 4, 5, 3),
             scale = Scale.MAJOR,
             passing = listOf(Passing(3, 4, 2), Passing(3, 8, 1), Passing(3, 12, 4)),

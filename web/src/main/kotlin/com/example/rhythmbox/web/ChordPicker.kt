@@ -153,7 +153,13 @@ object ChordPicker {
         }
         val list = byId<HTMLElement>("progression-list")
         list.innerHTML = ""
-        for (seed in progressions) {
+        for ((index, seed) in progressions.withIndex()) {
+            if (index == 0 || seed.generated != progressions[index - 1].generated) {
+                val heading = document.createElement("p") as HTMLElement
+                heading.className = "chord-heading"
+                heading.textContent = if (seed.generated) "おまかせ（コードを選ぶ画面を開くたびに、新しく作ります）" else "定番"
+                list.appendChild(heading)
+            }
             val button = document.createElement("button") as HTMLButtonElement
             button.type = "button"
             button.className = "progression"

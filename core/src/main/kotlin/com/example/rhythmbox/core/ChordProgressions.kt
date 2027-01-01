@@ -33,6 +33,8 @@ object ChordProgressions {
         val name: String,
         val chords: List<Chord>,
         val changes: List<List<MelodyGenerator.ChordChange>> = emptyList(),
+        /** 定番ではなく、その場で作ったものか。画面では、定番とは見出しを分けて並べる。 */
+        val generated: Boolean = false,
     ) {
         /** [bar] 小節目のコードの名前。途中で変わるなら「Am G」のように並べる。 */
         fun label(bar: Int): String =
@@ -79,7 +81,7 @@ object ChordProgressions {
             val chords = draw()
             if (seen.add(chords)) found += chords
         }
-        return found.mapIndexed { index, chords -> Seed("作らせた ${index + 1}", chords) }
+        return found.mapIndexed { index, chords -> Seed("おまかせ ${index + 1}", chords, generated = true) }
     }
 
     /**
@@ -131,7 +133,7 @@ object ChordProgressions {
      * 種をひと通り。頭に定番、後ろに作らせたものを置く。
      *
      * 作らせたほうは定番と重なったものを外す。同じ並びが「カノン進行」と
-     * 「作らせた 2」の両方で出ていると、違うものだと思って選んでしまう。
+     * 「おまかせ 2」の両方で出ていると、違うものだと思って選んでしまう。
      */
     fun seeds(key: MusicKey, bars: Int = BARS, random: Random = Random): List<Seed> {
         val templates = templates(key, bars)

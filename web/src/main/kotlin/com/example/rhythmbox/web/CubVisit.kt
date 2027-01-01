@@ -108,7 +108,10 @@ class CubVisit(val start: Int, private val stroll: (Double) -> Double, private v
         /** たぬきに対する、こだぬきの大きさ。 */
         const val SIZE = 0.54
 
-        /** たぬきが後ろへ下がりきるころに始まる。6 往復（48 小節）に 1 回、おいもの合間に。 */
-        fun begins(step: Int) = (step - 216).mod(768) < 2
+        /**
+         * たぬきが後ろへ下がりきるころに始まる。おいもの合間（24 小節に 1 回）のうち、4 回に 1 回は休むので、
+         * ならすと 32 小節に 1 回。
+         */
+        fun begins(step: Int) = (step - 216).mod(384) < 2 && (step - 216).floorDiv(384).mod(4) != 2
     }
 }

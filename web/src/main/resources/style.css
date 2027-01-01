@@ -2873,3 +2873,8 @@ main.flick-back > .screen.active {
 .home-author b {
   color: var(--text);
 }
+
+.home-author .home-version {
+  margin-top: 6px;
+  opacity: 0.75;
+}

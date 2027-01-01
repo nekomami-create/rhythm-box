@@ -13,7 +13,7 @@
 <meta property="og:url" content="https://nekomami-create.github.io/rhythm-box/" />
 <meta property="og:image" content="https://nekomami-create.github.io/rhythm-box/card.jpg" />
 <meta name="twitter:card" content="summary_large_image" />
-<link rel="stylesheet" href="style.css" />
+<link rel="stylesheet" href="style.css?v=@version@" />
 <!-- 最初の音で待たせないよう、FM 音源と弦の束は先に取っておく（FmPlayer.kt）。 -->
 <link rel="preload" href="fm-voices.js" as="fetch" crossorigin="anonymous" />
 </head>
@@ -81,6 +81,7 @@
     <footer class="home-author">
       <p>作った人: <b>ねこま</b></p>
       <p>Rhythm-boX で作った曲は、動画や配信に自由に使えます。</p>
+      <p class="home-version">バージョン: <span id="home-version">@version@</span></p>
     </footer>
   </section>
 
@@ -311,7 +312,7 @@
     <p id="chord-suggest-title" class="chord-heading"></p>
     <div id="chord-suggestions" class="chord-chips"></div>
     <details id="chord-progressions">
-      <summary class="chord-heading">定番のコード進行を置く</summary>
+      <summary class="chord-heading">コード進行をまとめて置く</summary>
       <div class="chord-chips two">
         <button id="progression-bars" class="chord-chip" type="button">1 小節に 1 コード</button>
         <button id="progression-one" class="chord-chip" type="button">1 拍に 1 コード</button>
@@ -557,6 +558,6 @@
      動かないので、静的ファイルとして同梱して script タグで読み込む
      （Mp3.kt 参照）。 -->
 <script src="lame.min.js"></script>
-<script src="breakbox-web.js"></script>
+<script src="breakbox-web.js?v=@version@"></script>
 </body>
 </html>

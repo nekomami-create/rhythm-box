@@ -50,7 +50,7 @@ class ChordProgressionsTest {
         // 引き直すので、素直に 4 回引いたら重なる調でも 4 つ並ぶ。
         listOf(cMajor, aMinor).forEach { key ->
             val made = ChordProgressions.seeds(key, random = Random(1))
-                .filter { it.name.startsWith("作らせた") }
+                .filter { it.generated }
             assertEquals(key.toString(), ChordProgressions.GENERATED, made.size)
         }
     }

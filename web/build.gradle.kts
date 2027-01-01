@@ -41,7 +41,13 @@ kotlin {
 
 // FM 音源を動かす束（:web-fm）も、同じ場所に置いて配る。
 evaluationDependsOn(":web-fm")
+
+// ホームに出すバージョン。公開するときに、web.yml が日時を渡す。
+val appVersion = providers.environmentVariable("APP_VERSION").orElse("開発版").get()
 tasks.named<Copy>("jsProcessResources") {
+    inputs.property("appVersion", appVersion)
+    filteringCharset = "UTF-8"
+    filesMatching("index.html") { filter { line -> line.replace("@version@", appVersion) } }
     from(project(":web-fm").tasks.named("jsBrowserDistribution")) {
         include("fm-voices.js", "fm-processor.js")
     }

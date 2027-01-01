@@ -40,7 +40,8 @@ jobs:
       # :web は core の Kotlin ソースをそのまま使う（core/build.gradle.kts は
       # 変えていないので :app の Android ビルドには影響しない）。
       - name: Build the web bundle
-        run: ./gradlew :web:jsBrowserDistribution --no-daemon
+        # ホームに出すバージョンは、組み立てた日時（日本時間）。
+        run: APP_VERSION="$(TZ=Asia/Tokyo date '+%Y.%m.%d-%H%M')" ./gradlew :web:jsBrowserDistribution --no-daemon
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

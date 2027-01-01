@@ -425,7 +425,14 @@ fun ChordPickerDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(4.dp))
-                        progressions.forEach { seed ->
+                        progressions.forEachIndexed { index, seed ->
+                            if (index == 0 || seed.generated != progressions[index - 1].generated) {
+                                Text(
+                                    text = if (seed.generated) "おまかせ（開き直すたびに変わります）" else "定番",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.padding(vertical = 4.dp),
+                                )
+                            }
                             // 小節ごとに置くと、パターンの終わりを過ぎるぶんは入らない。
                             // 押す前に何小節ぶん入るかを出しておく。
                             val span = if (overBars) progressionBarSpan(seed) else seed.chords.size
