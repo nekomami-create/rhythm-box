@@ -5,7 +5,9 @@ import com.example.rhythmbox.core.FmKnob
 import com.example.rhythmbox.core.FmShape
 import com.example.rhythmbox.core.FmSound
 import com.example.rhythmbox.core.FmVoice
-import com.example.rhythmbox.core.GuitarEcho
+import com.example.rhythmbox.core.GuitarKnob
+import com.example.rhythmbox.core.GuitarPedals
+import com.example.rhythmbox.core.GuitarShape
 import com.example.rhythmbox.core.GuitarSound
 import com.example.rhythmbox.core.GuitarVoice
 import com.example.rhythmbox.core.Instrument
@@ -39,8 +41,8 @@ class FmRack(private val sampleRate: Int) {
         private val plucked: Boolean get() = sound >= FM_SOUNDS
         private val driven: Boolean get() = sound >= GUITARS
 
-        /** メロディのギターか（こだまを付ける）。 */
-        val echoes: Boolean get() = sound == GUITARS + GuitarSound.LEAD.ordinal
+        /** 鳴っているロックの楽器（[GuitarSound] の番号）。ほかの音なら負。 */
+        val guitarSound: Int get() = sound - GUITARS
 
         val sounding: Boolean get() = if (driven) guitar.sounding else if (plucked) string.sounding else fm.sounding
         val level: Float get() = if (driven) guitar.level else if (plucked) string.level else fm.level
@@ -53,7 +55,7 @@ class FmRack(private val sampleRate: Int) {
             else if (plucked) string.render(out, offset, count, shapes.strings[sound - FM_SOUNDS], 1f, 1f)
             else fm.render(out, offset, count, shapes.fm[sound], 1f, 1f)
 
-        fun start(message: dynamic, gate: Int, sampleRate: Int) {
+        fun start(message: dynamic, gate: Int, sampleRate: Int, shapes: Shapes) {
             val midi = message.midi as Int
             val velocity = message.velocity as Float
             val clock = message.time as Double
@@ -62,7 +64,10 @@ class FmRack(private val sampleRate: Int) {
             val arpeggio = message.arpeggio as? IntArray
             val ticks = message.ticks as Int
             if (driven) {
-                guitar.start(GuitarSound.entries[sound - GUITARS], midi, velocity, gate, sampleRate, clock, stretch, modulation, arpeggio)
+                guitar.start(
+                    GuitarSound.entries[guitarSound], midi, velocity, gate, sampleRate, clock, stretch, modulation, arpeggio,
+                    shapes.guitars[guitarSound],
+                )
             } else if (plucked) {
                 val order = message.order as Int
                 string.start(StringSound.entries[sound - FM_SOUNDS], midi, velocity, gate, sampleRate, clock, stretch, modulation, arpeggio, ticks, order)
@@ -79,10 +84,15 @@ class FmRack(private val sampleRate: Int) {
     private class Shapes(private val sampleRate: Int) {
         val fm = List(FM_SOUNDS) { FmShape() }
         val strings = List(StringSound.entries.size) { StringShape() }
+        val guitars = List(GuitarSound.entries.size) { GuitarShape(GuitarSound.entries[it]) }
+        val pedals = List(GuitarSound.entries.size) { GuitarPedals(sampleRate) }
 
         fun set(sound: Int, k: FloatArray) {
             if (sound < FM_SOUNDS) fm[sound].set(k[0], k[1], k[2], k[3], k[4], k[5])
-            else strings[sound - FM_SOUNDS].set(StringSound.entries[sound - FM_SOUNDS], k[0], k[1], k[2], k[3], k[4], k[5], sampleRate)
+            else if (sound >= GUITARS) {
+                guitars[sound - GUITARS].set(k[0], k[1], k[2])
+                pedals[sound - GUITARS].set(k[3], k[4], k[5])
+            } else strings[sound - FM_SOUNDS].set(StringSound.entries[sound - FM_SOUNDS], k[0], k[1], k[2], k[3], k[4], k[5], sampleRate)
         }
     }
 
@@ -91,13 +101,14 @@ class FmRack(private val sampleRate: Int) {
     /** 時刻の順に並んだ、これから鳴らすもの。同じ時刻なら、届いた順。 */
     private val waiting = ArrayList<dynamic>()
 
-    private val targets = FmSound.entries.map(::knobsOf) + StringSound.entries.map(::knobsOf)
+    private val targets = FmSound.entries.map(::knobsOf) + StringSound.entries.map(::knobsOf) + GuitarSound.entries.map(::knobsOf)
     private val knobs = targets.map { it.copyOf() }
     private val shapes = Shapes(sampleRate).also { for (i in knobs.indices) it.set(i, knobs[i]) }
     private var moving = true
     private var scratch = FloatArray(0)
-    private val echo = GuitarEcho(sampleRate)
-    private var leadOnly = FloatArray(0)
+
+    /** ロックの楽器 1 つの音だけを集めて、エフェクターを掛けるところ。 */
+    private var apart = FloatArray(0)
 
     fun asPort(): dynamic {
         val port: dynamic = js("({})")
@@ -116,7 +127,7 @@ class FmRack(private val sampleRate: Int) {
             // いま鳴っている音も、これから鳴らすはずだった音も、すぐに消す。
             "stop" -> {
                 waiting.clear()
-                echo.hush()
+                for (pedal in shapes.pedals) pedal.hush()
                 for (item in voices) if (item.sounding) item.release(message.fade as Double)
             }
             "up" -> for (item in voices) {
@@ -163,17 +174,23 @@ class FmRack(private val sampleRate: Int) {
 
     private fun sing(frames: Int, from: Int, until: Int) {
         if (until <= from) return
-        var solo = echo.sounding
-        for (item in voices) {
-            if (!item.sounding) continue
-            if (item.echoes) solo = true else item.render(scratch, item.part * frames + from, until - from, shapes)
-        }
-        if (!solo) return
         val count = until - from
-        if (leadOnly.size < frames * CHANNELS) leadOnly = FloatArray(frames * CHANNELS)
-        leadOnly.fill(0f)
-        for (item in voices) if (item.sounding && item.echoes) item.render(leadOnly, 0, count, shapes)
-        echo.process(leadOnly, 0, scratch, Instrument.LEAD.ordinal * frames + from, count)
+        for (item in voices) {
+            if (!item.sounding || item.guitarSound >= 0 && shapes.pedals[item.guitarSound].active) continue
+            item.render(scratch, item.part * frames + from, count, shapes)
+        }
+        for ((sound, pedal) in shapes.pedals.withIndex()) {
+            if (!pedal.active) continue
+            if (apart.size < frames * CHANNELS) apart = FloatArray(frames * CHANNELS)
+            apart.fill(0f, 0, count * CHANNELS)
+            for (item in voices) if (item.sounding && item.guitarSound == sound) item.render(apart, 0, count, shapes)
+            val part = when (GuitarSound.entries[sound]) {
+                GuitarSound.LEAD -> Instrument.LEAD
+                GuitarSound.BASS -> Instrument.BASS
+                else -> Instrument.CHORD
+            }
+            pedal.process(apart, 0, scratch, part.ordinal * frames + from, count)
+        }
     }
 
     private fun begin(message: dynamic) {
@@ -189,7 +206,7 @@ class FmRack(private val sampleRate: Int) {
         item.sound = message.sound as Int
         item.held = if (message.held == true) message.midi as Int else -1
         val gate = if (message.held == true) Int.MAX_VALUE else ((message.gate as Double) * sampleRate).toInt()
-        item.start(message, gate, sampleRate)
+        item.start(message, gate, sampleRate, shapes)
     }
 
     /** つまみを、段差の雑音が出ない速さで行き先へ近づける。 */
@@ -233,6 +250,7 @@ class FmRack(private val sampleRate: Int) {
             if (depth <= 0.0) STILL else ToneSynth.Modulation(VIBRATO.vibratoHz, depth, VIBRATO.vibratoDelay)
 
         fun knobsOf(sound: FmSound) = FloatArray(FmKnob.entries.size) { sound.knobs[FmKnob.entries[it]] }
+        fun knobsOf(sound: GuitarSound) = FloatArray(GuitarKnob.entries.size) { sound.knobs[GuitarKnob.entries[it]] }
         fun knobsOf(sound: StringSound) = FloatArray(StringKnob.entries.size) { sound.knobs[StringKnob.entries[it]] }
     }
 }

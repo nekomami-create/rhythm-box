@@ -111,6 +111,7 @@ object ToneSynth {
         data class Guitar(
             val sound: GuitarSound,
             val bass: FmKnobs = FmSound.BASS.knobs,
+            val knobs: GuitarKnobs = sound.knobs,
             override val stretch: Double = 1.0,
         ) : Live {
             override val patch get() = FmSound.entries.size + StringSound.entries.size + sound.ordinal
@@ -488,19 +489,21 @@ object ToneSynth {
         fm: Map<FmSound, FmKnobs> = emptyMap(),
         /** 弦のつまみの位置（[Song.strings]）。 */
         strings: Map<StringSound, StringKnobs> = emptyMap(),
+        /** ロックの楽器のつまみの位置（[Song.guitars]）。 */
+        guitars: Map<GuitarSound, GuitarKnobs> = emptyMap(),
     ): Timbre = when (instrument) {
         Instrument.CHORD -> when (set) {
             SoundSet.FM -> CHORD.fm(FmSound.EPIANO, fm)
             SoundSet.STRINGS -> CHORD.strings(StringSound.GUITAR, strings)
-            SoundSet.GUITAR -> CHORD.guitar(GuitarSound.POWER)
-            SoundSet.HEAVY -> CHORD.guitar(GuitarSound.HEAVY)
+            SoundSet.GUITAR -> CHORD.guitar(GuitarSound.POWER, guitars)
+            SoundSet.HEAVY -> CHORD.guitar(GuitarSound.HEAVY, guitars)
             SoundSet.NORMAL -> CHORD
             SoundSet.CHIP -> CHIP_CHORD
         }
         Instrument.BASS -> when (set) {
             SoundSet.FM -> BASS.fm(FmSound.BASS, fm)
             SoundSet.STRINGS -> BASS.strings(StringSound.BASS, strings)
-            SoundSet.GUITAR, SoundSet.HEAVY -> BASS.copy(wave = Waveform.Guitar(GuitarSound.BASS, fm.of(FmSound.BASS)))
+            SoundSet.GUITAR, SoundSet.HEAVY -> BASS.copy(wave = Waveform.Guitar(GuitarSound.BASS, fm.of(FmSound.BASS), guitars.of(GuitarSound.BASS)))
             SoundSet.NORMAL -> BASS
             SoundSet.CHIP -> CHIP_BASS
         }
@@ -510,7 +513,7 @@ object ToneSynth {
             LEAD.copy(partials = lead.partials).strings(lead.wave.sound, strings)
         } else if (lead.wave is Waveform.Guitar) {
             // 次の音が無くても、しばらく伸ばす。歪んだギターは、弾いたあとも音が減らない。
-            LEAD.copy(partials = lead.partials, maxGateSteps = 12).guitar(lead.wave.sound)
+            LEAD.copy(partials = lead.partials, maxGateSteps = 12).guitar(lead.wave.sound, guitars)
         } else {
             LEAD.copy(
                 partials = lead.partials,
@@ -546,13 +549,13 @@ object ToneSynth {
         wave = Waveform.Strings(sound, settings.of(sound)),
     )
 
-    private fun Timbre.guitar(sound: GuitarSound): Timbre = copy(
+    private fun Timbre.guitar(sound: GuitarSound, settings: Map<GuitarSound, GuitarKnobs>): Timbre = copy(
         attack = 0.001,
         decay = 1.0,
         sustain = 0.95f,
         release = GuitarVoice.RELEASE,
         gain = sound.gain.toFloat(),
-        wave = Waveform.Guitar(sound),
+        wave = Waveform.Guitar(sound, knobs = settings.of(sound)),
     )
 
     /** MIDI ノート番号 -> 周波数 (Hz)。A4 = 69 = 440Hz。 */

@@ -1424,7 +1424,7 @@ object SequencerScreen {
     private fun timbreOf(instrument: Instrument): ToneSynth.Timbre {
         val mix = SongStore.song
         return with(ToneSynth) {
-            val base = timbre(instrument, mix.leadVoice.orStandard(), mix.soundSet.orStandard(), mix.fm, mix.strings).withHold(mix.track(instrument.trackIndex).hold)
+            val base = timbre(instrument, mix.leadVoice.orStandard(), mix.soundSet.orStandard(), mix.fm, mix.strings, mix.guitars).withHold(mix.track(instrument.trackIndex).hold)
             if (instrument == Instrument.LEAD) base.withVibrato(mix.leadVibrato) else base
         }
     }

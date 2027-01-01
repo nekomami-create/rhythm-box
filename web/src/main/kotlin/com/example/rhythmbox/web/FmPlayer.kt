@@ -2,6 +2,8 @@ package com.example.rhythmbox.web
 
 import com.example.rhythmbox.core.FmKnob
 import com.example.rhythmbox.core.FmSound
+import com.example.rhythmbox.core.GuitarKnob
+import com.example.rhythmbox.core.GuitarSound
 import com.example.rhythmbox.core.Song
 import com.example.rhythmbox.core.SoundSet
 import com.example.rhythmbox.core.StringKnob
@@ -102,7 +104,8 @@ internal class FmPlayer private constructor(private val ctx: dynamic, private va
         val message: dynamic = js("({ type: 'knobs' })")
         val fm = FmSound.entries.map { sound -> song.fm.of(sound).let { knobs -> FmKnob.entries.map { knobs[it] } } }
         val strings = StringSound.entries.map { sound -> song.strings.of(sound).let { knobs -> StringKnob.entries.map { knobs[it] } } }
-        message.values = (fm + strings).map { it.toTypedArray() }.toTypedArray()
+        val guitars = GuitarSound.entries.map { sound -> song.guitars.of(sound).let { knobs -> GuitarKnob.entries.map { knobs[it] } } }
+        message.values = (fm + strings + guitars).map { it.toTypedArray() }.toTypedArray()
         node.port.postMessage(message)
     }
 

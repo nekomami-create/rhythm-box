@@ -104,6 +104,7 @@ object AppreciationScreen {
             // つまみは、開いている曲の位置で鳴らしている。
             fm = SongStore.song.fm,
             strings = SongStore.song.strings,
+            guitars = SongStore.song.guitars,
         )
         return Excerpt.of(base, heard.plan, heard.last - blocks + 1, blocks)
     }

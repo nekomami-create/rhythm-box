@@ -110,16 +110,105 @@ class RockTest {
         val dry = FloatArray(rate * 2).also { it[0] = 1f; it[1] = 1f }
         fun peaks(out: FloatArray) = out.indices.filter { it > 1 && abs(out[it]) > 0.01f }.map { it / 2 / rate.toDouble() }
         val out = FloatArray(dry.size)
-        val echo = GuitarEcho(rate).also { it.process(dry, 0, out, 0, rate) }
+        val knobs = GuitarSound.LEAD.knobs
+        val echo = GuitarPedals(rate).also { it.set(knobs); it.process(dry, 0, out, 0, rate) }
         assertEquals(listOf(0.27, 0.54), peaks(out).map { Math.round(it * 100) / 100.0 })
         assertTrue(!echo.sounding)
         val cut = FloatArray(dry.size)
-        GuitarEcho(rate).apply {
+        GuitarPedals(rate).apply {
+            set(knobs)
             process(dry, 0, cut, 0, 400)
             hush()
             process(dry, 400, cut, 400, rate - 400)
         }
         assertEquals(emptyList<Double>(), peaks(cut))
+    }
+
+    // --- つまみ ---------------------------------------------------------------
+
+    /** つまみを [knobs] にして弾いた音。エフェクターも掛ける。 */
+    private fun played(sound: GuitarSound, knobs: GuitarKnobs, seconds: Double = 1.0, tail: Double = 0.0): FloatArray {
+        val frames = ((seconds + tail) * rate).toInt()
+        val dry = FloatArray(frames * CHANNELS)
+        val out = FloatArray(frames * CHANNELS)
+        val chord = sound == GuitarSound.POWER || sound == GuitarSound.HEAVY
+        val amp = GuitarShape(sound).also { it.set(knobs) }
+        GuitarVoice().apply {
+            start(sound, if (sound == GuitarSound.LEAD) 69 else if (chord) 45 else 33, 1f, (seconds * rate).toInt(), rate, offsets = if (chord) power else null, shape = amp)
+            render(dry, 0, frames, shape, 1f, 1f)
+        }
+        GuitarPedals(rate).apply { set(knobs) }.process(dry, 0, out, 0, frames)
+        return out
+    }
+
+    /** [x] の、隣り合うサンプルの差の大きさ。高い音が多いほど大きい。 */
+    private fun sharp(x: FloatArray): Double =
+        sqrt((2 until x.size).sumOf { val d = (x[it] - x[it - 2]).toDouble(); d * d } / x.sumOf { it.toDouble() * it })
+
+    @Test
+    fun `つまみをどこへ回しても、壊れず、うるさくなりすぎない`() {
+        for (sound in GuitarSound.entries) {
+            val usual = loud(played(sound, sound.knobs), 0.05, 0.9)
+            for (corner in 0 until 64) {
+                val knobs = GuitarKnob.entries.fold(GuitarKnobs()) { all, knob -> all.with(knob, (corner shr knob.ordinal and 1).toFloat()) }
+                val x = played(sound, knobs)
+                assertTrue("$sound $knobs", x.all { it.isFinite() && abs(it) < 2.5f })
+                assertTrue("$sound $knobs ${loud(x, 0.05, 0.9) / usual}", loud(x, 0.05, 0.9) / usual in 0.3..3.0)
+            }
+        }
+    }
+
+    @Test
+    fun `歪みを回しても、大きさはほとんど変わらない`() {
+        for (sound in GuitarSound.entries) for (drive in listOf(0f, 0.25f, 0.75f, 1f)) {
+            val ratio = loud(played(sound, GuitarKnobs(drive = drive)), 0.05, 0.9) / loud(played(sound, GuitarKnobs()), 0.05, 0.9)
+            assertTrue("$sound $drive $ratio", ratio in 0.65..1.25)
+        }
+    }
+
+    @Test
+    fun `高音は鋭く、低音は丸くなる`() {
+        for (sound in GuitarSound.entries) {
+            // ベースは、歪ませないと高い音がほとんど無い。
+            val drive = if (sound == GuitarSound.BASS) 0.9f else 0.5f
+            fun at(low: Float, high: Float) = sharp(played(sound, GuitarKnobs(drive, low, high)))
+            assertTrue("$sound", at(0.5f, 1f) > at(0.5f, 0.5f) * 1.1 && at(0.5f, 0f) < at(0.5f, 0.5f) * 0.96)
+            assertTrue("$sound", at(1f, 0.5f) < at(0f, 0.5f) * 0.97)
+        }
+    }
+
+    @Test
+    fun `響きとこだまは、弾き終えたあとに残り、やがて止まる`() {
+        fun after(knobs: GuitarKnobs) = loud(played(GuitarSound.POWER, knobs, 0.5, 0.5), 0.65, 0.95)
+        val plain = after(GuitarKnobs())
+        assertTrue(after(GuitarKnobs(room = 0.7f)) > plain * 20 + 0.001)
+        assertTrue(after(GuitarKnobs(echo = 0.7f)) > plain * 20 + 0.001)
+        val pedals = GuitarPedals(rate).apply { set(GuitarKnobs(echo = 1f, room = 1f)) }
+        val silence = FloatArray(rate * CHANNELS)
+        pedals.process(FloatArray(rate * CHANNELS).also { it[0] = 1f; it[1] = 1f }, 0, FloatArray(rate * CHANNELS), 0, rate)
+        assertTrue(pedals.sounding)
+        var seconds = 0
+        while (pedals.sounding && seconds < 60) {
+            pedals.process(silence, 0, FloatArray(rate * CHANNELS), 0, rate)
+            seconds++
+        }
+        assertTrue("$seconds 秒たっても止まらない", seconds < 30)
+    }
+
+    @Test
+    fun `回していない曲は、つまみを付ける前と同じ音で鳴り、回した位置は保存される`() {
+        val song = Song.newSong("s", "x", 0L).withSounds(SoundSet.GUITAR)
+        val wave = ToneSynth.timbre(Instrument.CHORD, song.leadVoice, song.soundSet, song.fm, song.strings, song.guitars).wave as ToneSynth.Waveform.Guitar
+        assertEquals(GuitarSound.POWER.knobs, wave.knobs)
+        val plain = play(GuitarSound.POWER, 45, 1.0, 1f, power)
+        org.junit.Assert.assertArrayEquals(plain, played(GuitarSound.POWER, GuitarSound.POWER.knobs), 1e-6f)
+
+        val turned = song.copy(guitars = mapOf(GuitarSound.HEAVY to GuitarKnobs(drive = 0.9f, echo = 0.3f)))
+        val back = SongCodec.decodeSong(SongCodec.encodeSong(turned))!!
+        assertEquals(turned.guitars, back.guitars)
+        val broken = SongCodec.decodeSong(SongCodec.encodeSong(song.copy(guitars = mapOf(GuitarSound.BASS to GuitarKnobs(drive = 9f, room = -1f)))))!!
+        assertEquals(1f, broken.guitars.of(GuitarSound.BASS).drive)
+        assertEquals(0f, broken.guitars.of(GuitarSound.BASS).room)
     }
 
     // --- 生ドラム -------------------------------------------------------------

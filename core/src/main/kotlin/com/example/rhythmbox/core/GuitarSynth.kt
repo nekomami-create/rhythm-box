@@ -1,24 +1,27 @@
 package com.example.rhythmbox.core
 
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlinx.serialization.Serializable
 
 /**
  * ロックの楽器。[GuitarVoice] が鳴らす。
  *
  * [drive] は歪みの深さ。[thick] は、スピーカーの箱の低い響き（dB）。
  */
+@Serializable
 enum class GuitarSound(
     val label: String,
     internal val drive: Double,
     internal val thick: Double,
     internal val gain: Double,
+    /** つまみのはじめの位置。 */
+    val knobs: GuitarKnobs = GuitarKnobs(),
 ) {
     /** 左右に 1 人ずつ、2 人で弾く伴奏。ルート・5 度・オクターブをまとめて歪ませる。 */
     POWER("ギター", 11.0, 2.5, 0.21),
@@ -26,8 +29,8 @@ enum class GuitarSound(
     /** ハードロック向け。歪みが深く、低いほうが太い。 */
     HEAVY("重いギター", 26.0, 5.0, 0.2),
 
-    /** メロディを弾くギター。長く伸び、後ろにこだまが付く（[GuitarEcho]）。 */
-    LEAD("ギター", 26.0, 0.0, 0.138),
+    /** メロディを弾くギター。長く伸び、後ろにこだまが付く（[GuitarPedals]）。 */
+    LEAD("リード", 26.0, 0.0, 0.138, GuitarKnobs(echo = GuitarPedals.LEAD_ECHO)),
 
     /** FM 音源のベースを、軽く歪ませたもの。 */
     BASS("ベース", 0.73, 0.0, 1.2),
@@ -145,6 +148,11 @@ private class Amp {
     private val settle = Biquad()
     private val cabinet = Array(6) { Biquad() }
     private var drive = 1.0
+    private var level = 1.0
+    private var thick = 0.0
+    private var lead = false
+    private var fine = 44_100.0
+    private var seen = -1
 
     // 2 倍の細かさで歪ませる。そのままだと、折り返した雑音が混ざる。
     private val rises = DoubleArray(HALF)
@@ -153,10 +161,10 @@ private class Amp {
     private var fallAt = 0
 
     fun start(
-        sound: GuitarSound, hz: DoubleArray, count: Int, rate: Int, ring: Double, muted: Boolean, spread: Double, wait: Int, seed: Int,
+        sound: GuitarSound, shape: GuitarShape, hz: DoubleArray, count: Int, rate: Int, ring: Double, muted: Boolean, spread: Double, wait: Int, seed: Int,
     ) {
         this.count = count
-        val lead = sound == GuitarSound.LEAD
+        lead = sound == GuitarSound.LEAD
         for (i in 0 until count) {
             val jitter = ((seed * 31 + i * 17).mod(61) - 30) / 30.0 * 0.03
             hz[i] *= 2.0.pow((spread + if (lead) 0.0 else jitter) / 12)
@@ -170,23 +178,33 @@ private class Amp {
                 seed = seed + i,
             )
         }
-        val fine = rate.toDouble()
+        fine = rate.toDouble()
         tight.highPass(if (lead) 250.0 else if (muted) 85.0 else 105.0, 0.7, fine)
         push.peak(800.0, 0.6, 5.0, fine)
         smooth.lowPass(9000.0, 0.7, fine * 2)
         settle.highPass(60.0, 0.7, fine * 2)
         // スピーカーの箱。低い響きと 2〜3 kHz の張りを残して、上は落とす。
         cabinet[0].highPass(75.0, 0.8, fine)
-        cabinet[1].peak(130.0, 1.0, if (muted) sound.thick + 2.5 else sound.thick, fine)
         cabinet[2].peak(420.0, 0.9, -3.5, fine)
-        cabinet[3].peak(2400.0, 1.1, 4.5, fine)
-        cabinet[4].lowPass(4800.0, 0.75, fine)
-        cabinet[5].lowPass(5400.0, 0.9, fine)
+        thick = if (muted) sound.thick + 2.5 else sound.thick
+        seen = -1
+        follow(shape)
         for (each in cabinet) each.clear()
         for (each in arrayOf(tight, push, smooth, settle)) each.clear()
         rises.fill(0.0)
         falls.fill(0.0)
-        drive = sound.drive
+    }
+
+    /** つまみが動いていたら、アンプの設定を合わせる。 */
+    fun follow(shape: GuitarShape) {
+        if (seen == shape.version) return
+        seen = shape.version
+        drive = shape.drive
+        level = shape.level
+        cabinet[1].peak(if (lead) 380.0 else 130.0, 1.0, thick + shape.low, fine)
+        cabinet[3].peak(2400.0, 1.1, 4.5 + shape.high, fine)
+        cabinet[4].lowPass(4800.0 * shape.open, 0.75, fine)
+        cabinet[5].lowPass(5400.0 * shape.open, 0.9, fine)
     }
 
     fun bend(hz: DoubleArray, rate: Int) {
@@ -221,7 +239,7 @@ private class Amp {
                 if (at == TAPS) at = 0
             }
             for (each in cabinet) y = each.next(y)
-            out[k] = y
+            out[k] = y * level
         }
     }
 
@@ -251,6 +269,39 @@ private class Amp {
     }
 }
 
+/** ベースのアンプ。軽く歪ませてから、低い響きと弦の当たる音の量を変える。 */
+private class BassAmp {
+    private val lows = Array(CHANNELS) { Biquad() }
+    private val highs = Array(CHANNELS) { Biquad() }
+    private var rate = 44_100.0
+    private var drive = 1.0
+    private var level = 1.0
+    private var flat = true
+    private var seen = -1
+
+    fun start(sampleRate: Int) {
+        rate = sampleRate.toDouble()
+        seen = -1
+        for (each in lows) each.clear()
+        for (each in highs) each.clear()
+    }
+
+    fun follow(shape: GuitarShape) {
+        if (seen == shape.version) return
+        seen = shape.version
+        drive = shape.drive
+        level = shape.level
+        flat = shape.low == 0.0 && shape.high == 0.0
+        for (each in lows) each.peak(80.0, 0.7, shape.low, rate)
+        for (each in highs) each.peak(700.0, 0.5, shape.high, rate)
+    }
+
+    fun next(channel: Int, x: Float): Double {
+        val y = Amp.clip(drive * x) * level
+        return if (flat) y else highs[channel].next(lows[channel].next(y))
+    }
+}
+
 /**
  * ロックの 1 音。和音は、弦をまとめて 1 つの音として鳴らす。
  *
@@ -266,6 +317,8 @@ class GuitarVoice {
         private set
 
     private var sound = GuitarSound.POWER
+    private var shape = GuitarShape(sound)
+    private var tone: BassAmp? = null
 
     // 使わないあいだは場所を取らないよう、初めて鳴らすときに作る。
     private var left: Amp? = null
@@ -304,13 +357,16 @@ class GuitarVoice {
         stretch: Double = 1.0,
         modulation: ToneSynth.Modulation = ToneSynth.Modulation(),
         offsets: IntArray? = null,
+        shape: GuitarShape = GuitarShape(sound),
     ) {
         this.sound = sound
+        this.shape = shape
         sounding = true
         rate = sampleRate
         if (sound == GuitarSound.BASS) {
             val voice = bass ?: FmVoice().also { bass = it }
             voice.start(FmSound.BASS, midi, velocity, gateFrames, sampleRate, clock, stretch, modulation)
+            (tone ?: BassAmp().also { tone = it }).start(sampleRate)
             level = velocity * 0.5f
             return
         }
@@ -334,11 +390,11 @@ class GuitarVoice {
         val one = left ?: Amp().also { left = it }
         pitches.copyInto(bent)
         // 2 人は、音の高さも弾くタイミングも、ほんの少しだけずれる。
-        one.start(sound, bent, count, rate, ring, muted, if (lead) 0.0 else -0.035, if (lead) 0 else late(seed), seed)
+        one.start(sound, shape, bent, count, rate, ring, muted, if (lead) 0.0 else -0.035, if (lead) 0 else late(seed), seed)
         if (!lead) {
             val two = right ?: Amp().also { right = it }
             pitches.copyInto(bent)
-            two.start(sound, bent, count, rate, ring, muted, 0.04, late(seed + 7), seed + 100)
+            two.start(sound, shape, bent, count, rate, ring, muted, 0.04, late(seed + 7), seed + 100)
         }
         level = strength.toFloat()
     }
@@ -382,16 +438,20 @@ class GuitarVoice {
         voice.render(plain, 0, count, shape, 1f, 1f)
         val left = gainLeft * sound.gain
         val right = gainRight * sound.gain
+        val tone = tone!!
+        tone.follow(this.shape)
         for (k in 0 until count) {
             val at = (offset + k) * CHANNELS
-            out[at] += (Amp.clip(sound.drive * plain[k * CHANNELS]) * left).toFloat()
-            out[at + 1] += (Amp.clip(sound.drive * plain[k * CHANNELS + 1]) * right).toFloat()
+            out[at] += (tone.next(0, plain[k * CHANNELS]) * left).toFloat()
+            out[at + 1] += (tone.next(1, plain[k * CHANNELS + 1]) * right).toFloat()
         }
         level = voice.level
         sounding = voice.sounding
     }
 
     private fun control() {
+        left?.follow(shape)
+        right?.follow(shape)
         if (modulation.vibratoDepth > 0.0) {
             val semitones = ToneSynth.semitoneOffset(modulation, (at.toDouble() / rate * ToneSynth.TICKS_PER_SECOND).toInt())
             for (i in 0 until count) bent[i] = pitches[i] * 2.0.pow(semitones / 12)
@@ -433,54 +493,5 @@ class GuitarVoice {
         const val RELEASE = 0.005
         const val LONG_RELEASE = 0.12
         const val SILENT = 0.001
-    }
-}
-
-/** メロディのギターに付ける、こだま。左へ 1 回、右へもう 1 回返ってくる。 */
-class GuitarEcho(private val sampleRate: Int) {
-    private val first = (sampleRate * 0.27).toInt()
-    private val second = first * 2
-    private val line = FloatArray((second + 1) * CHANNELS)
-    private var write = 0
-
-    /** 最後に音が入ってからのフレーム数。 */
-    private var idle = second + 1
-    val sounding: Boolean get() = idle <= second
-
-    /** 残っているこだまの大きさ。[hush] すると小さくなっていく。 */
-    private var wet = 1f
-    private var falling = false
-    private val fall = exp(-1.0 / (0.02 * sampleRate)).toFloat()
-
-    fun clear() {
-        line.fill(0f)
-        idle = second + 1
-        wet = 1f
-        falling = false
-    }
-
-    /** 残っているこだまを、段差が出ないように素早く消す。 */
-    fun hush() {
-        falling = sounding
-    }
-
-    /** [dry]（左右交互）を [out] へ足し、こだまも足す。 */
-    fun process(dry: FloatArray, dryOffset: Int, out: FloatArray, offset: Int, count: Int) {
-        val size = second + 1
-        for (k in 0 until count) {
-            if (falling) {
-                wet *= fall
-                if (wet < 0.001f) clear()
-            }
-            val left = dry[(dryOffset + k) * CHANNELS]
-            val right = dry[(dryOffset + k) * CHANNELS + 1]
-            line[write * CHANNELS] = left
-            line[write * CHANNELS + 1] = right
-            idle = if (abs(left) + abs(right) > 1e-6f) 0 else min(idle + 1, size)
-            val at = (offset + k) * CHANNELS
-            out[at] += left + line[(write - first + size) % size * CHANNELS] * 0.22f * wet
-            out[at + 1] += right + line[(write + 1) % size * CHANNELS + 1] * 0.16f * wet
-            write = (write + 1) % size
-        }
     }
 }

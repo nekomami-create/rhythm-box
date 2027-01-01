@@ -67,6 +67,8 @@ data class EngineConfig(
     val fm: Map<FmSound, FmKnobs> = emptyMap(),
     /** 弦のつまみの位置。 */
     val strings: Map<StringSound, StringKnobs> = emptyMap(),
+    /** ロックの楽器のつまみの位置。 */
+    val guitars: Map<GuitarSound, GuitarKnobs> = emptyMap(),
     /** 高速アルペジオで音を進める速さ。 */
     val arpeggioSpeed: ArpeggioSpeed = ArpeggioSpeed.NORMAL,
     /** 残響の量。0 で掛けない。 */
@@ -152,9 +154,9 @@ class PlaybackEngine(
     private val slotLive = BooleanArray(maxPolyphony)
     private val liveSamples by lazy { LiveKit.samples(sampleRate) }
 
-    /** メロディのギターだけを集めて、こだまを付ける。 */
-    private val echo = GuitarEcho(sampleRate)
-    private var leadOnly = FloatArray(0)
+    /** ロックの楽器の音を 1 つずつ集めて、エフェクターを掛ける。 */
+    private val pedals = List(GuitarSound.entries.size) { GuitarPedals(sampleRate) }
+    private var apart = FloatArray(0)
     private val slotPos = DoubleArray(maxPolyphony)
 
     /** 発音ごとの読み出し速さ。1.0 から少しずらすと音の高さが変わる。 */
@@ -383,28 +385,27 @@ class PlaybackEngine(
     /** コード / ベース / リードを合成してミックスする。 */
     private fun renderTones(out: FloatArray, offset: Int, count: Int, cfg: EngineConfig) {
         val master = cfg.masterVolume
-        var solo = echo.sounding
         for (voice in toneVoices) {
             val instrument = voice.instrument ?: continue
-            if (voice.echoes) {
-                solo = true
-                continue
-            }
+            if (voice.guitarSound >= 0 && pedals[voice.guitarSound].active) continue
             val track = instrument.trackIndex
             val gain = master * trackGain(cfg, track)
             val pan = trackPan(cfg, track)
             voice.render(out, offset, count, gain * panLeft(pan), gain * panRight(pan))
         }
-        if (!solo) return
-        if (leadOnly.size < count * CHANNELS) leadOnly = FloatArray(count * CHANNELS)
-        leadOnly.fill(0f, 0, count * CHANNELS)
-        val track = Instrument.LEAD.trackIndex
-        val gain = master * trackGain(cfg, track)
-        val pan = trackPan(cfg, track)
-        for (voice in toneVoices) {
-            if (voice.instrument != null && voice.echoes) voice.render(leadOnly, 0, count, gain * panLeft(pan), gain * panRight(pan))
+        for ((sound, pedal) in pedals.withIndex()) {
+            if (!pedal.active) continue
+            if (apart.size < count * CHANNELS) apart = FloatArray(count * CHANNELS)
+            apart.fill(0f, 0, count * CHANNELS)
+            for (voice in toneVoices) {
+                val track = voice.instrument?.trackIndex ?: continue
+                if (voice.guitarSound != sound) continue
+                val gain = master * trackGain(cfg, track)
+                val pan = trackPan(cfg, track)
+                voice.render(apart, 0, count, gain * panLeft(pan), gain * panRight(pan))
+            }
+            pedal.process(apart, 0, out, offset, count)
         }
-        echo.process(leadOnly, 0, out, offset, count)
     }
 
     private fun trackGain(cfg: EngineConfig, track: Int): Float =
@@ -563,7 +564,7 @@ class PlaybackEngine(
     /** 「音の伸び」つまみを反映した、そのトラックの音色。 */
     private fun timbreOf(cfg: EngineConfig, instrument: Instrument): ToneSynth.Timbre =
         with(ToneSynth) {
-            val base = timbre(instrument, cfg.leadVoice, cfg.soundSet, cfg.fm, cfg.strings).withHold(
+            val base = timbre(instrument, cfg.leadVoice, cfg.soundSet, cfg.fm, cfg.strings, cfg.guitars).withHold(
                 cfg.holds.getOrElse(instrument.trackIndex) { ToneSynth.DEFAULT_HOLD },
             )
             // 揺れはリードだけ。コードとベースまで揺れると土台が不安定に聞こえる。
@@ -662,6 +663,7 @@ class PlaybackEngine(
             }
             if (quietest == null || voice.level < quietest.level) quietest = voice
         }
+        (timbre.wave as? ToneSynth.Waveform.Guitar)?.let { pedals[it.sound.ordinal].set(it.knobs) }
         (target ?: quietest)
             ?.start(
                 instrument, midi, gate, sampleRate, timbre, velocity, arpeggio, arpeggioTicks,
@@ -681,7 +683,7 @@ class PlaybackEngine(
         // 前に鳴らしたぶんの尾を持ち越さない（頭から鳴らせば必ず同じ音になる）。
         reverb.clear()
         polish.clear()
-        echo.clear()
+        for (pedal in pedals) pedal.clear()
         for (voice in toneVoices) voice.silence()
         absoluteStep = 0L
         nextStepFrame = framePosition.toDouble()
@@ -704,7 +706,7 @@ class PlaybackEngine(
         // 前に鳴らしたぶんの尾を持ち越さない（頭から鳴らせば必ず同じ音になる）。
         reverb.clear()
         polish.clear()
-        echo.clear()
+        for (pedal in pedals) pedal.clear()
         for (voice in toneVoices) voice.silence()
         absoluteStep = 0L
         framePosition = 0L
@@ -764,8 +766,10 @@ class PlaybackEngine(
         /** 歪んだギターも同じ。 */
         private val guitar = GuitarVoice()
 
-        /** メロディのギターで鳴っている（こだまを付ける）。 */
-        var echoes = false
+        private val guitarShapes = List(GuitarSound.entries.size) { GuitarShape(GuitarSound.entries[it]) }
+
+        /** 鳴っているロックの楽器（[GuitarSound] の番号）。ほかの音なら -1。 */
+        var guitarSound = -1
             private set
         private var modulation = ToneSynth.Modulation()
         private var baseStep = 0.0
@@ -800,16 +804,17 @@ class PlaybackEngine(
         ) {
             val frequency = ToneSynth.frequency(midi)
             this.instrument = instrument
-            echoes = false
+            guitarSound = -1
             val guitarWave = timbre.wave as? ToneSynth.Waveform.Guitar
             if (guitarWave != null) {
                 waveKind = WAVE_GUITAR
                 stage = Stage.SUSTAIN
-                echoes = guitarWave.sound == GuitarSound.LEAD
+                guitarSound = guitarWave.sound.ordinal
+                val shape = guitarShapes[guitarSound].also { it.set(guitarWave.knobs) }
                 fmShape.set(guitarWave.bass)
                 guitar.start(
                     guitarWave.sound, midi, velocity, gateFrames.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt(), sampleRate,
-                    clock, guitarWave.stretch, timbre.modulation, arpeggio,
+                    clock, guitarWave.stretch, timbre.modulation, arpeggio, shape,
                 )
                 level = guitar.level
                 return

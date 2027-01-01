@@ -812,6 +812,7 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
             soundSet = song.soundSet,
             fm = song.fm,
             strings = song.strings,
+            guitars = song.guitars,
             arpeggioSpeed = song.arpeggioSpeed,
             reverb = song.reverb,
             polish = song.soundSet.polished,

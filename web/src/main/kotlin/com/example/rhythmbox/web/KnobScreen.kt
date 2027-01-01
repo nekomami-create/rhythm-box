@@ -42,7 +42,7 @@ internal class Patch(
     val phrase: Phrase,
 )
 
-/** 同じつまみを持つ音色の集まり（FM 音源と弦）。[set] は、曲でこの音色を使う音源。 */
+/** 同じつまみを持つ音色の集まり（FM 音源・弦・ロック）。[set] は、曲でこの音色を使う音源。 */
 internal abstract class Bank(
     val label: String,
     val set: SoundSet,
@@ -54,19 +54,25 @@ internal abstract class Bank(
 
     abstract fun write(song: Song, patch: Int, values: List<Float>): Song
 
+    /** [now] の音源で鳴っている曲で、[patch] 番めの音色を使うときの音源。 */
+    open fun setFor(patch: Int, now: SoundSet?): SoundSet = set
+
+    /** [set] の曲で、はじめに選んでおく音色。 */
+    open fun patchFor(set: SoundSet): Int = 0
+
     /** 止まっているあいだに出す、つまみの位置に合わせた形（-1〜1）。 */
     abstract fun stillWave(song: Song, patch: Int, count: Int): FloatArray
 }
 
 /**
- * 「音源」画面。つまみを回して、FM 音源と弦の音を作る。
+ * 「音源」画面。つまみを回して、FM 音源・弦・ロックの音を作る。
  *
  * つまみの位置は開いている曲に入る。曲や鑑賞モードの音が鳴っていれば、
  * 鳴っている音も一緒に変わる。▶ で鳴る短い演奏は、音を試すためのもので、曲には入らない。
  */
 internal object KnobScreen {
     const val ID = "synth"
-    private val banks = listOf(FmBank, StringBank)
+    private val banks = listOf(FmBank, StringBank, GuitarBank)
 
     private var bank: Bank = FmBank
     private var chosen = 0
@@ -82,7 +88,7 @@ internal object KnobScreen {
      * 選んでいる音色の音源で、曲が鳴っているか。標準の音の曲では、どの音色も
      * 選ばれていないことにし、▶ も標準の音で鳴らす。
      */
-    private val used: Boolean get() = bank.set == mainSound(heard)
+    private val used: Boolean get() = mainSound(heard).let { it != null && it == bank.setFor(chosen, it) }
 
     /** 選んでいる音色を鳴らせるか。つまみも、このときだけ動く。 */
     private val live: Boolean get() = used && !FmPlayer.failed
@@ -92,19 +98,19 @@ internal object KnobScreen {
             FmPlayer.failed -> "音を作る部品を読み込めなかったので、標準の音で鳴らしています。ページを再読み込みすると、直ることがあります。"
             used && AppreciationScreen.soundNow != null -> "鑑賞モードで流れている曲の音を変えられます。音色とつまみの位置は、開いている曲にも保存されます。"
             used -> "つまみの位置は、開いている曲に保存されます。鑑賞モードの音も、同じつまみの位置で鳴ります。"
-            else -> "${if (AppreciationScreen.soundNow != null) "流れている曲" else "開いている曲"}は、${plainName}で鳴ります。「エレピ」や「ギター」などを押すと、曲の音も FM音源や弦に替わります。"
+            else -> "${if (AppreciationScreen.soundNow != null) "流れている曲" else "開いている曲"}は、${plainName}で鳴ります。「エレピ」や「ギター」などを押すと、曲の音も、押した音色に合わせて替わります。"
         }
 
     /** つまみの無い音源の呼び名。 */
     private val plainName: String
-        get() = if (heard.soundSet.guitar) "ロックギターの音" else if (mainSound(heard) == null) "ゲーム機の音" else "標準の音"
+        get() = if (mainSound(heard) == null) "ゲーム機の音" else "標準の音"
 
     private var octave = 0
 
     private val soundButtons = mutableMapOf<Patch, HTMLButtonElement>()
     private val dials = mutableListOf<HTMLElement>()
 
-    /** FM 音源と弦の、全部の音色のつまみを戻す。 */
+    /** 全部の音色のつまみを戻す。 */
     private var resetAll: ResetButton<List<List<Float>>>? = null
 
     private fun <T : HTMLElement> part(name: String): T = byId<HTMLElement>("$ID-$name").unsafeCast<T>()
@@ -117,6 +123,7 @@ internal object KnobScreen {
             row.setAttribute("aria-label", each.label)
             val name = document.createElement("i") as HTMLElement
             name.textContent = each.label
+            name.classList.toggle("tall", each.label.length > 2)
             row.appendChild(name)
             each.patches.forEachIndexed { index, patch ->
                 val button = document.createElement("button") as HTMLButtonElement
@@ -134,6 +141,7 @@ internal object KnobScreen {
         part<HTMLButtonElement>("standard").onclick = { use(SoundSet.NORMAL) }
         part<HTMLButtonElement>("fm").onclick = { use(SoundSet.FM) }
         part<HTMLButtonElement>("strings").onclick = { use(SoundSet.STRINGS) }
+        part<HTMLButtonElement>("rock").onclick = { if (mainSound(heard)?.guitar != true) use(SoundSet.GUITAR) }
         part<HTMLButtonElement>("reset").onclick = { store(patch.start) }
         resetAll = ResetButton(
             part("reset-all"), "全部の音色のつまみを標準にリセット",
@@ -162,7 +170,7 @@ internal object KnobScreen {
     private fun choose(from: Bank, next: Int) {
         bank = from
         chosen = next
-        if (!used) return use(from.set)
+        if (!used) return use(from.setFor(next, mainSound(heard)), next)
         redraw()
         if (playing) play()
     }
@@ -173,17 +181,18 @@ internal object KnobScreen {
     }
 
     private fun pick(set: SoundSet?) {
-        val next = banks.firstOrNull { it.set == set } ?: return
-        if (next === bank) return
+        if (set == null) return
+        val next = banks.firstOrNull { it.set == set || it.set.guitar && set.guitar } ?: return
+        if (next === bank && next.setFor(chosen, set) == set) return
         bank = next
-        chosen = 0
+        chosen = next.patchFor(set)
     }
 
     // --- 曲の音 ---------------------------------------------------------------
 
-    /** 開いている曲の音を [next] にそろえる。 */
-    private fun use(next: SoundSet) {
-        pick(next)
+    /** 開いている曲の音を [next] にそろえる。[patch] を渡すと、その音色を選んだままにする。 */
+    private fun use(next: SoundSet, patch: Int? = null) {
+        if (patch == null) pick(next)
         val before = heard
         val now = mainSound(before)
         if (now == next) {
@@ -191,12 +200,13 @@ internal object KnobScreen {
             if (playing) play()
             return
         }
-        if (!before.soundSet.guitar) former[now ?: SoundSet.NORMAL] = Triple(song.id, before.soundSet, before.leadVoice)
+        former[now ?: SoundSet.NORMAL] = Triple(song.id, before.soundSet, before.leadVoice)
         val back = former[next]?.takeIf { it.first == song.id }
         changeSound(
             when {
-                // FM 音源と弦のあいだでは、選んであったメロディの音色を残す。
-                next != SoundSet.NORMAL && before.leadVoice.wave is ToneSynth.Waveform.Live && !before.soundSet.guitar -> before.copy(soundSet = next)
+                // FM 音源と弦、ギターとヘヴィのあいだでは、選んであったメロディの音色を残す。
+                next != SoundSet.NORMAL && before.leadVoice.wave is ToneSynth.Waveform.Live && before.soundSet.guitar == next.guitar ->
+                    before.copy(soundSet = next)
                 back != null -> before.copy(soundSet = back.second, leadVoice = back.third)
                 else -> before.withSounds(next)
             },
@@ -240,6 +250,7 @@ internal object KnobScreen {
         for ((name, each) in listOf("standard" to SoundSet.NORMAL, "fm" to SoundSet.FM, "strings" to SoundSet.STRINGS)) {
             part<HTMLElement>(name).setAttribute("aria-pressed", (each == now).toString())
         }
+        part<HTMLElement>("rock").setAttribute("aria-pressed", (now?.guitar == true).toString())
         part<HTMLElement>("knobs").classList.toggle("off", !live)
         dials.forEachIndexed(::draw)
         part<HTMLButtonElement>("reset").disabled = !live || values == patch.start
@@ -265,7 +276,7 @@ internal object KnobScreen {
     private fun storeAll(all: List<List<Float>>) {
         val places = banks.flatMap { bank -> bank.patches.indices.map { bank to it } }
         SongStore.update { old ->
-            places.zip(all).fold(old.copy(fm = emptyMap(), strings = emptyMap())) { song, (place, values) ->
+            places.zip(all).fold(old.copy(fm = emptyMap(), strings = emptyMap(), guitars = emptyMap())) { song, (place, values) ->
                 val (bank, index) = place
                 if (values == bank.patches[index].start) song else bank.write(song, index, values)
             }
@@ -403,7 +414,7 @@ internal object KnobScreen {
                     val gate = hit.length * secondsPerStep(phrase.bpm) * GATE
                     if (own) SoundMonitor.notes(patch.part, ToneSynth.timbre(patch.part).copy(wave = patch.wave), hit.midis.toList(), time, gate)
                     if (own) {
-                        trial?.play(0, hit.midis.map { FmNote(patch.wave.patch, it, gate, hit.velocity) }, time, choke = false)
+                        trial?.play(0, notesOf(hit.midis, gate, hit.velocity), time, choke = false)
                     } else {
                         for (midi in hit.midis) playStandard(midi, gate, hit.velocity, time)
                     }
@@ -413,6 +424,15 @@ internal object KnobScreen {
             transport.start()
         }
     }
+
+    /** 伴奏のギターは、弦をまとめて 1 つの音として鳴らす。 */
+    private fun notesOf(midis: IntArray, gate: Double, velocity: Float): List<FmNote> =
+        if (patch.part == Instrument.CHORD && patch.wave is ToneSynth.Waveform.Guitar) {
+            val strings = if (midis.size > 1) midis.map { it - midis[0] }.toIntArray() else POWER_CHORD
+            listOf(FmNote(patch.wave.patch, midis[0], gate, velocity, arpeggio = strings))
+        } else {
+            midis.map { FmNote(patch.wave.patch, it, gate, velocity) }
+        }
 
     fun stop() {
         if (!playing) return
@@ -503,18 +523,17 @@ internal object KnobScreen {
         val held = Pressed(key, lowest + key)
         pressed[finger] = held
         keyViews.getValue(key).classList.add("down")
-        val voice = patch.wave.patch
         withTrial {
             val still = pressed[finger] === held
             if (!live) {
                 playStandard(held.midi, SHORT_SECONDS, VELOCITY, ctx.currentTime as Double)
             } else if (still) {
-                trial?.down(0, FmNote(voice, held.midi, 0.0, VELOCITY))
+                trial?.down(0, notesOf(intArrayOf(held.midi), 0.0, VELOCITY).single())
                 SoundMonitor.notes(patch.part, ToneSynth.timbre(patch.part).copy(wave = patch.wave), listOf(held.midi), ctx.currentTime as Double, SHORT_SECONDS)
                 held.sounding = true
             } else {
                 // 音の用意ができる前に離した。
-                trial?.play(0, listOf(FmNote(voice, held.midi, TAP_SECONDS, VELOCITY)), ctx.currentTime as Double, choke = false)
+                trial?.play(0, notesOf(intArrayOf(held.midi), TAP_SECONDS, VELOCITY), ctx.currentTime as Double, choke = false)
             }
         }
     }
@@ -607,12 +626,15 @@ internal object KnobScreen {
 
     /** [song] をおもに鳴らしている音源。チップ音源なら null。 */
     private fun mainSound(song: Song): SoundSet? = when (song.soundSet) {
-        SoundSet.FM, SoundSet.STRINGS -> song.soundSet
+        SoundSet.FM, SoundSet.STRINGS, SoundSet.GUITAR, SoundSet.HEAVY -> song.soundSet
         else -> if (song.usesFm) SoundSet.FM else SoundSet.NORMAL.takeIf { it == song.soundSet }
     }
 
     private const val PHRASE_STEPS = STEPS_PER_BAR * 4
     private const val OCTAVES = 2
+
+    /** 伴奏のギターで、鍵盤 1 つを押したときに一緒に弾く弦。 */
+    private val POWER_CHORD = intArrayOf(0, 7, 12)
     private const val TRIAL_LEVEL = 0.75
     private const val VELOCITY = 0.85f
     private const val GATE = 0.94

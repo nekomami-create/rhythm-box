@@ -90,7 +90,8 @@ core/   … 音源合成・シーケンサ・データモデル（純 Kotlin）
   ToneSynth.kt      コード / ベース / リードの音色（倍音構成と ADSR）
   FmSynth.kt        FM 音源（エレピ / ベル / ベース / ブラスと、6 つのつまみ）
   StringSynth.kt    弦の物理モデル（ギター / ベース / 琴 / ハープと、6 つのつまみ）
-  GuitarSynth.kt    歪んだギター（弦の物理モデルとアンプ）と、こだま
+  GuitarSynth.kt    歪んだギター（弦の物理モデルとアンプ）
+  GuitarPedals.kt   ロックの楽器のつまみと、エフェクター（揺れ・こだま・響き）
   LiveKit.kt        生ドラム風のキット（シンバルと 3 つのタム、部屋の響き）
   RockBand.kt       ロックの編曲（刻みと鳴らしきり、シンバル）
   ChordSuggester.kt 調の推定と「つぎに合うコード」、コード進行の自動生成

@@ -1007,6 +1007,8 @@ data class Song(
     val fm: Map<FmSound, FmKnobs> = emptyMap(),
     /** 弦のつまみの位置。[fm] と同じ。 */
     val strings: Map<StringSound, StringKnobs> = emptyMap(),
+    /** ロックの楽器のつまみの位置。[fm] と同じ。 */
+    val guitars: Map<GuitarSound, GuitarKnobs> = emptyMap(),
     /** 高速アルペジオで音を進める速さ。 */
     val arpeggioSpeed: ArpeggioSpeed = ArpeggioSpeed.NORMAL,
     /**
@@ -1049,7 +1051,7 @@ data class Song(
         soundSet = set,
         leadVoice = when (set) {
             SoundSet.FM -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Fm } ?: ToneSynth.LeadVoice.FM_EPIANO
-            SoundSet.STRINGS -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Live } ?: ToneSynth.LeadVoice.FM_EPIANO
+            SoundSet.STRINGS -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Fm || it.wave is ToneSynth.Waveform.Strings } ?: ToneSynth.LeadVoice.FM_EPIANO
             SoundSet.GUITAR, SoundSet.HEAVY -> ToneSynth.LeadVoice.ROCK_GUITAR
             SoundSet.NORMAL -> ToneSynth.LeadVoice.SQUARE
             SoundSet.CHIP -> ToneSynth.LeadVoice.PULSE_25
