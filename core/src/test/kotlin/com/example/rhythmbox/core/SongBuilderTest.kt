@@ -187,7 +187,9 @@ class SongBuilderTest {
         // 32 小節でようやく 6 幕を全部組める長さになる（[SongBuilder.sections] 参照）。
         assertEquals(listOf(0, 0, 1, 2, 2, 0, 3, 2), SongBuilder.patternLayout(32))
 
-        val song = SongBuilder.build(base(), Genre.ROCK.recipe(), key, 64, Random(1))
+        // ブルースのような長い型は幕を分けないので、ふつうの型で確かめる。
+        val recipe = Genre.ROCK.recipe().copy(progressions = listOf(ProgressionTemplate.POP_PUNK, ProgressionTemplate.KOMURO))
+        val song = SongBuilder.build(base(), recipe, key, 64, Random(1))
         val used = song.arrangement.map { it.patternIndex }.distinct()
         assertEquals(SongBuilder.MAX_PATTERNS, used.size)
         // E 以降は手で書く用に空けておく

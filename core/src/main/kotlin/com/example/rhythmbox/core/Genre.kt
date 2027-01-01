@@ -27,6 +27,8 @@ data class ProgressionTemplate(
      * 長調の ♭VI や ♯IV のように、音階に無い音から積む和音に使う。
      */
     val shifts: List<Int> = emptyList(),
+    /** どの和音でも、ベースは主音から動かない（D/E のような分数コードになる）。 */
+    val pedal: Boolean = false,
 ) {
     /** [bar] 小節目（0 始まり）の [step] から、[degree] 度の和音に変わる。[quality] が null なら音階どおりの響き。 */
     data class Passing(val bar: Int, val step: Int, val degree: Int, val quality: ChordQuality? = null)
@@ -46,8 +48,14 @@ data class ProgressionTemplate(
             chord.copy(
                 root = (chord.root + (shifts.getOrNull(index) ?: 0)).mod(12),
                 quality = quality ?: chord.quality,
-            )
+            ).over(key)
         }
+    }
+
+    /** [pedal] なら、主音の上に載せる。 */
+    private fun Chord.over(key: MusicKey): Chord {
+        val tonic = keyFor(key).tonic.mod(12)
+        return if (pedal && root.mod(12) != tonic) copy(bass = tonic) else this
     }
 
     /** [key] での、小節の途中で変わる和音。[degrees] と同じ数だけ、小節ごとに並ぶ。 */
@@ -57,7 +65,7 @@ data class ProgressionTemplate(
             passing.filter { it.bar == bar }.sortedBy { it.step }
                 .map {
                     val chord = diatonic[it.degree]
-                    MelodyGenerator.ChordChange(chord.copy(quality = it.quality ?: chord.quality), it.step)
+                    MelodyGenerator.ChordChange(chord.copy(quality = it.quality ?: chord.quality).over(key), it.step)
                 }
         }
     }
@@ -360,6 +368,52 @@ data class ProgressionTemplate(
         )
 
         /**
+         * i7 isus2 - ♭VIIsus2 ♭VI - i7 isus2 - iv i。ベースは主音のまま動かない。
+         * 「シーモアバトル」で回り続ける形。上の和音だけが入れ替わって、張り詰めたままになる。
+         */
+        val SEYMOUR_LOOP = ProgressionTemplate(
+            "SB進行（ループ）",
+            listOf(0, 6, 0, 3),
+            listOf(ChordQuality.MINOR_SEVENTH, ChordQuality.SUS2, ChordQuality.MINOR_SEVENTH, null),
+            scale = Scale.NATURAL_MINOR,
+            passing = listOf(
+                Passing(0, 8, 0, ChordQuality.SUS2), Passing(1, 8, 5), Passing(2, 8, 0, ChordQuality.SUS2), Passing(3, 8, 0),
+            ),
+            pedal = true,
+        )
+
+        /** i7 ♭VII - ♭VI6 ♭VI - iv v - ♭VI ♭VII。同じ曲の展開の形。ベースが動きだして、頭の i へ駆け上がる。 */
+        val SEYMOUR_BREAK = ProgressionTemplate(
+            "SB進行（展開）",
+            listOf(0, 5, 3, 5),
+            listOf(ChordQuality.MINOR_SEVENTH, ChordQuality.SIXTH, null, null),
+            scale = Scale.NATURAL_MINOR,
+            passing = listOf(Passing(0, 8, 6), Passing(1, 8, 5), Passing(2, 8, 4), Passing(3, 8, 6)),
+        )
+
+        /** i - ♭VI - iv - V7。「イニシエノウタ」の基本の形。静かに沈んで、V7 だけが頭へ引き戻す。 */
+        val ANCIENTS_LOOP = ProgressionTemplate(
+            "IU進行（ループ）",
+            listOf(0, 5, 3, 4),
+            listOf(null, null, null, ChordQuality.SEVENTH),
+            scale = Scale.NATURAL_MINOR,
+        )
+
+        /**
+         * i - V7 - ♭IIIM7 - I7 - iv - ♭III - ii - V7。同じ曲の展開の形。
+         * ♭III で明るくなりかけ、I7 から iv へ落ちて、長いほうの 6 度を含む ii を通って帰る。
+         */
+        val ANCIENTS_BREAK = ProgressionTemplate(
+            "IU進行（展開）",
+            listOf(0, 4, 2, 0, 3, 2, 1, 4),
+            listOf(
+                null, ChordQuality.SEVENTH, ChordQuality.MAJOR_SEVENTH, ChordQuality.SEVENTH,
+                null, null, ChordQuality.MINOR, ChordQuality.SEVENTH,
+            ),
+            scale = Scale.NATURAL_MINOR,
+        )
+
+        /**
          * iv7 - ♭VII7 - ♭IIIM7 - ♭VIM7 - iiø - V7 - i - i。「枯葉」の形。
          * 5 度ずつ下り続けて、8 小節かけて短調へ着く。
          */
@@ -557,7 +611,12 @@ enum class GameScene(
         "ダンジョン",
         "遅め。暗く落ちていく",
         92..112,
-        listOf(ProgressionTemplate.GAME_DUNGEON, ProgressionTemplate.GAME_CAVERN),
+        listOf(
+            ProgressionTemplate.GAME_DUNGEON,
+            ProgressionTemplate.GAME_CAVERN,
+            ProgressionTemplate.ANCIENTS_LOOP,
+            ProgressionTemplate.ANCIENTS_BREAK,
+        ),
         MelodyDensity.SPARSE,
         ToneSynth.LeadVoice.PULSE_50,
     ),
@@ -570,6 +629,8 @@ enum class GameScene(
             ProgressionTemplate.GAME_CAVERN,
             // 導音が立つので、戦闘曲の張り詰めた感じが出る。
             ProgressionTemplate.MINOR_TWO_FIVE,
+            ProgressionTemplate.SEYMOUR_LOOP,
+            ProgressionTemplate.SEYMOUR_BREAK,
         ),
         MelodyDensity.BUSY,
         ToneSynth.LeadVoice.PULSE_25,
@@ -634,6 +695,8 @@ enum class Genre(
             ProgressionTemplate.FANFARE,
             ProgressionTemplate.MAJOR_TO_MINOR,
             ProgressionTemplate.BLUES,
+            ProgressionTemplate.SEYMOUR_BREAK,
+            ProgressionTemplate.ANCIENTS_BREAK,
         ),
         MelodyDensity.NORMAL,
         bassStyle = BassStyle.FIFTH,
@@ -654,6 +717,9 @@ enum class Genre(
             ProgressionTemplate.YUKI_INTRO,
             ProgressionTemplate.RUSTY_NAIL,
             ProgressionTemplate.BLUES,
+            ProgressionTemplate.SEYMOUR_LOOP,
+            ProgressionTemplate.SEYMOUR_BREAK,
+            ProgressionTemplate.ANCIENTS_LOOP,
         ),
         MelodyDensity.NORMAL,
         // 7th は足さない。角が取れて、歪んだギターで押す感じが消える。
@@ -682,6 +748,9 @@ enum class Genre(
             ProgressionTemplate.RUSTY_NAIL,
             ProgressionTemplate.HANA,
             ProgressionTemplate.CHROMATIC_RISE,
+            ProgressionTemplate.SEYMOUR_BREAK,
+            ProgressionTemplate.ANCIENTS_LOOP,
+            ProgressionTemplate.ANCIENTS_BREAK,
         ),
         MelodyDensity.NORMAL,
         seventhChance = 0.25,
@@ -701,6 +770,8 @@ enum class Genre(
             ProgressionTemplate.MINOR_TWO_FIVE,
             ProgressionTemplate.DESCENT,
             ProgressionTemplate.AUTUMN_LEAVES,
+            ProgressionTemplate.ANCIENTS_LOOP,
+            ProgressionTemplate.ANCIENTS_BREAK,
             ProgressionTemplate.MAJOR_TO_MINOR,
             ProgressionTemplate.CLICHE,
         ),
@@ -723,6 +794,7 @@ enum class Genre(
             ProgressionTemplate.AUTUMN_LEAVES,
             ProgressionTemplate.STAIRS,
             ProgressionTemplate.GROOVE,
+            ProgressionTemplate.ANCIENTS_BREAK,
         ),
         MelodyDensity.BUSY,
         seventhChance = 0.7,
@@ -741,6 +813,9 @@ enum class Genre(
             ProgressionTemplate.GET_WILD,
             ProgressionTemplate.STAIRS,
             ProgressionTemplate.GROOVE,
+            ProgressionTemplate.SEYMOUR_LOOP,
+            ProgressionTemplate.SEYMOUR_BREAK,
+            ProgressionTemplate.ANCIENTS_LOOP,
         ),
         MelodyDensity.NORMAL,
         seventhChance = 0.15,
@@ -763,6 +838,9 @@ enum class Genre(
             ProgressionTemplate.YUKI_CHORUS,
             ProgressionTemplate.CLIMB,
             ProgressionTemplate.FANFARE,
+            ProgressionTemplate.SEYMOUR_LOOP,
+            ProgressionTemplate.SEYMOUR_BREAK,
+            ProgressionTemplate.ANCIENTS_LOOP,
         ),
         MelodyDensity.BUSY,
         // 少しだけ色を付ける。素の三和音だと、速さのわりに平たく聞こえる。
@@ -801,6 +879,10 @@ enum class Genre(
             ProgressionTemplate.HANA,
             ProgressionTemplate.AUTUMN_LEAVES,
             ProgressionTemplate.CHROMATIC_RISE,
+            ProgressionTemplate.SEYMOUR_LOOP,
+            ProgressionTemplate.SEYMOUR_BREAK,
+            ProgressionTemplate.ANCIENTS_LOOP,
+            ProgressionTemplate.ANCIENTS_BREAK,
         ),
         MelodyDensity.BUSY,
         // 素の三和音だと速さに音の情報量が追いつかない。色を付けて密度を出す。

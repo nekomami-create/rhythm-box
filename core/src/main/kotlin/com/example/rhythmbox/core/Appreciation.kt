@@ -22,7 +22,7 @@ import kotlin.random.Random
  * 場面（調・テンポ）は一定のブロック数ごとに移り変わる。ずっと同じ場面の
  * ままだと単調になるが、毎ブロック変えると逆に「曲」として聴けなくなる
  * ので、数十秒〜数分単位の「場面」で区切る。切り替わるのは句（起承転結）
- * の区切りだけで、しかもそこは必ず V7 → I の終止に着地させてから次の
+ * の区切りだけで、しかもそこは必ず終止（[Cadence]）に着地させてから次の
  * 場面へ渡す。句の途中でいきなり別ジャンルへ飛ぶと、曲が終止しないまま
  * 断ち切られたように聞こえるため。
  *
@@ -65,7 +65,7 @@ object Appreciation {
         SongBuilder.Section.C_MELODY, // 結
     )
 
-    /** [Stream.ending] の小節数。V7 で 1 小節、I を伸ばして 1 小節。 */
+    /** [Stream.ending] の小節数。主和音へ向かう 1 小節と、主和音を伸ばす 1 小節。 */
     const val ENDING_BARS = 2
 
     /** [Stream.ending] の進行。画面に名前と和音を出すために使う。 */
@@ -74,7 +74,7 @@ object Appreciation {
     /** [Stream.ending] の締めの音を伸ばす長さ（ステップ）。残りの 1 拍は休む。 */
     private const val LAST_NOTE_STEPS = STEPS_PER_BAR - 4
 
-    /** 終止に使う和音の度数。V（ドミナント）。 */
+    /** 旋律が下り始める度数。5 度。 */
     private const val CADENCE_DOMINANT_DEGREE = 4
 
     /**
@@ -198,6 +198,9 @@ object Appreciation {
         private var era: Era = newEra(genre, key, scene)
         private var previousLead: List<Int>? = null
 
+        /** 最後に使った終わり方。同じものを続けない。 */
+        private var lastCadence: Cadence? = null
+
         /** 直近で作ったブロックの進行。 */
         private var latest: ProgressionTemplate = era.mainProgression
 
@@ -304,7 +307,11 @@ object Appreciation {
             if (!long && (phraseBlock == TURN_BLOCK - 1 || phraseBlock == TURN_BLOCK)) {
                 chords[BLOCK - 1] = Harmony.settled(chords.last(), soundingKey)
             }
-            if (endsEra) landOnTonic(chords, soundingKey)
+            val cadence = if (endsEra) pickCadence(soundingKey) else null
+            // 曲が続く（同じジャンルのまま場面だけ移る）ときは、短調を明るく終わらせない。
+            if (cadence != null) {
+                land(chords, soundingKey, cadence, if (wander) cadence.landing(soundingKey) else soundingKey.diatonicChords()[0])
+            }
 
             val style = recipe.pickRhythm(random)
             val generated = PatternGenerator.generate(style, random, blockName(mutablePatterns.size))
@@ -318,7 +325,8 @@ object Appreciation {
             val own = List(BLOCK) { bar ->
                 val moves = dressed.changes[(from + bar) % dressed.changes.size]
                 when {
-                    endsEra && bar >= BLOCK - 2 -> emptyList()
+                    cadence != null && bar == BLOCK - 2 -> cadence.approach(soundingKey).drop(1)
+                    endsEra && bar == BLOCK - 1 -> emptyList()
                     // 終止の手前に、行き先を失う借用和音を残さない。
                     endsEra && bar == BLOCK - 3 -> moves.filterNot { Harmony.borrowed(it.chord, soundingKey) }
                     else -> moves
@@ -341,9 +349,9 @@ object Appreciation {
             )
             pattern = pattern.withLeads(leads)
             // ジャンルが替わる前は、[ending] と同じ終わり方にする。
-            if (endsEra && wander) {
+            if (cadence != null && wander) {
                 val rest = BLOCK - ENDING_BARS
-                finale(pattern, soundingKey, chords.last()).toList().forEachIndexed { i, bar ->
+                finale(pattern, soundingKey, cadence).toList().forEachIndexed { i, bar ->
                     pattern = pattern.withGrid(rest + i, bar.gridAt(0))
                         .withLeads(pattern.leadBars.toMutableList().also { it[rest + i] = bar.leadBars.first() })
                 }
@@ -361,34 +369,49 @@ object Appreciation {
          * [block] 番目のブロックを途中で切り上げて、曲を終わらせる [ENDING_BARS] 小節。
          * 聴きながらジャンルを変えるとき、断ち切らずに次へ渡すために使う。
          *
-         * V7 の小節は今のリズムのまま旋律が主音へ下り、I の小節は頭で全員が 1 度だけ
+         * 1 小節目は [Cadence] のどれかで主和音へ向かい、2 小節目は頭で全員が 1 度だけ
          * 鳴らして伸ばす。続き（[BLOCK] 小節に足りないぶん）は空の小節で埋めてある。
          */
         fun ending(block: Int): PlaybackPlan {
             val key = soundingKeys[block]
-            val chords = MutableList(ENDING_BARS) { Chord() }
-            landOnTonic(chords, key)
-            val (fifth, tonic) = chords
-            val (going, held) = finale(mutablePatterns[block], key, tonic)
+            val cadence = pickCadence(key)
+            val (going, held) = finale(mutablePatterns[block], key, cadence)
+            val first = cadence.approach(key).first().chord
+            val tonic = cadence.landing(key)
             return PlaybackPlan(
                 listOf(going, held, Pattern("休み")),
-                List(BLOCK) { Bar(patternIndex = it.coerceAtMost(ENDING_BARS), chord = if (it == 0) fifth else tonic, patternBar = 0) },
+                List(BLOCK) { Bar(patternIndex = it.coerceAtMost(ENDING_BARS), chord = if (it == 0) first else tonic, patternBar = 0) },
             )
         }
 
-        /** [bars] のリズムと旋律の続きになる、曲を終わらせる 2 小節（V7 と I の打ち込み）。 */
-        private fun finale(bars: Pattern, key: MusicKey, tonic: Chord): Pair<Pattern, Pattern> {
-            val scale = key.diatonicChords().map { it.root }
-            // 直前の旋律に近い高さの主音へ、上から 1 段ずつ下りる。
+        /** [key] での終わり方を選ぶ。 */
+        private fun pickCadence(key: MusicKey): Cadence =
+            Cadence.choicesFor(key).filter { it != lastCadence }.random(random).also { lastCadence = it }
+
+        /** [bars] のリズムと旋律の続きになる、[cadence] で曲を終わらせる 2 小節の打ち込み。 */
+        private fun finale(bars: Pattern, key: MusicKey, cadence: Cadence): Pair<Pattern, Pattern> {
+            val minor = Cadence.isMinor(key)
+            val melody = cadence.melody?.let { if (minor) it.second else it.first }
+                ?: key.diatonicChords().map { it.root }.let { scale -> List(4) { (scale[CADENCE_DOMINANT_DEGREE - it] - key.tonic).mod(12) } }
+            val end = if (minor) cadence.last.second else cadence.last.first
+            // 直前の旋律に近い高さの主音を、行き先の目安にする。
             val near = (0 until BLOCK).flatMap { bar -> List(STEPS_PER_BAR) { bars.leadAt(bar, it) } }.filter(Pattern::isNote)
                 .let { if (it.isEmpty()) LEAD_MIDDLE else it.average().toInt() }
-            val home = (MelodyGenerator.LOWEST_MIDI..MelodyGenerator.HIGHEST_MIDI - 7)
-                .filter { it.mod(12) == tonic.root.mod(12) }.minBy { abs(it - near) }
-            val down = MutableList(STEPS_PER_BAR) { Pattern.REST }
-            for (beat in 0..3) down[beat * 4] = home + (scale[CADENCE_DOMINANT_DEGREE - beat] - tonic.root).mod(12)
-            val last = List(STEPS_PER_BAR) { if (it == 0) home else if (it < LAST_NOTE_STEPS) Pattern.TIE else Pattern.REST }
+            val reach = melody + end + 0
+            val home = (MelodyGenerator.LOWEST_MIDI - reach.min()..MelodyGenerator.HIGHEST_MIDI - reach.max())
+                .filter { it.mod(12) == key.tonic.mod(12) }.minBy { abs(it - near) }
+            // 2 拍ずつの旋律は、次の音の手前まで伸ばす。
+            val each = STEPS_PER_BAR / melody.size
+            val line = List(STEPS_PER_BAR) { step ->
+                if (step % each == 0) home + melody[step / each] else if (each > 4 && step % each < each - 2) Pattern.TIE else Pattern.REST
+            }
+            val last = List(STEPS_PER_BAR) { if (it == 0) home + end else if (it < LAST_NOTE_STEPS) Pattern.TIE else Pattern.REST }
 
-            val going = PatternGenerator.fill(bars.at(0), random).withLeads(listOf(down)).copy(name = "終止", chords = emptyList())
+            val moves = cadence.approach(key)
+            val rhythm = if (cadence.still) Pattern("終止").toggle(Voice.KICK.ordinal, 0)
+            else PatternGenerator.fill(bars.at(0), random).copy(name = "終止", chords = emptyList())
+            val going = rhythm.set(ROW_CHORD, 0, true).set(ROW_BASS, 0, true)
+                .withChangesAt(0, moves.drop(1)).withLeads(listOf(line))
             var held = Pattern("終止").withLeads(listOf(last))
             for (row in listOf(Voice.KICK.ordinal, Voice.OPEN_HAT.ordinal, ROW_CHORD, ROW_BASS)) held = held.toggle(row, 0)
             return going to held
@@ -450,21 +473,18 @@ object Appreciation {
         }
 
         /**
-         * 場面の最後の 2 小節を V7 → I の終止に差し替える。
+         * 場面の最後の 2 小節を、[cadence] で [tonic] に着地する形に差し替える。
+         * 1 小節目の途中で変わる和音は、呼び出し側で置く。
          *
          * 次のブロックから別のジャンル・調・テンポへ切り替わるので、進行が
          * 中途半端なところで断ち切られると、そこだけ曲が途切れたように聞こえる。
          * 7th・sus4 の色付けより後にここで上書きすることで、色付けの結果に
          * 関係なく必ずしっかり着地させる。
          */
-        private fun landOnTonic(chords: MutableList<Chord>, key: MusicKey) {
-            val diatonic = key.diatonicChords()
-            val fifth = diatonic[CADENCE_DOMINANT_DEGREE]
-            chords[chords.lastIndex] = diatonic[0]
-            chords[chords.lastIndex - 1] =
-                // フリジアンの V は減三和音で、着地する力が無い。この音階らしい ♭II から下りる。
-                if (fifth.quality == ChordQuality.DIMINISHED) diatonic[1] else fifth.copy(quality = ChordQuality.SEVENTH)
-            // V へ向かわない借用和音が手前に残っていると、行き先を失う。
+        private fun land(chords: MutableList<Chord>, key: MusicKey, cadence: Cadence, tonic: Chord) {
+            chords[chords.lastIndex] = tonic
+            chords[chords.lastIndex - 1] = cadence.approach(key).first().chord
+            // 主和音へ向かわない借用和音が手前に残っていると、行き先を失う。
             // ♭VI-♭VII のように借用が続くときは、つながっているぶんをまとめて戻す。
             for (bar in chords.lastIndex - 2 downTo 0) {
                 if (!Harmony.borrowed(chords[bar], key)) break

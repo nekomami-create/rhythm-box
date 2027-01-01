@@ -106,14 +106,16 @@ class AppreciationTest {
         // 動く位置そのものにも幅を持たせたので、真ん中固定ではなく
         // 実際に切り替わったステップを都度 nextChangeStepAt で読む。
         val stream = Appreciation.Stream(Genre.JPOP, MusicKey(0, Scale.MAJOR), random = Random(3))
-        val progressions = mutableListOf(stream.status.progression.name)
-        repeat(30) { stream.grow(); progressions += stream.status.progression.name }
+        val blocks = mutableListOf(stream.status)
+        repeat(31) { stream.grow(); blocks += stream.status }
         val plan = stream.plan()
         var sawMovement = false
         // 途中で変わることが決まっている進行（SG進行など）の小節は、先取りではないので除く。
-        val written = listOf("SG進行（前奏）", "SG進行（サビ）", "GW進行", "vi-IV-I-ii-iii-IV-V", "I-V-vi-IV-iii-ii-V")
-        for (bar in 0 until plan.barCount - 1) {
-            if (progressions[bar / Appreciation.BLOCK] in written) continue
+        for (bar in 0 until plan.barCount - Appreciation.BLOCK) {
+            val block = bar / Appreciation.BLOCK
+            if (blocks[block].progression.passing.isNotEmpty()) continue
+            // 場面の最後は、終止形で和音が動く。
+            if (blocks[block + 1].blocksIntoEra == 1 && bar % Appreciation.BLOCK == Appreciation.BLOCK - 2) continue
             // ブロック最後の小節は「次の小節」ではなく「ブロック最初」に戻る、
             // 別の仕組み（下の別テストで確認する）。ここでは対象外にする。
             if ((bar + 1) % Appreciation.BLOCK == 0) continue
@@ -225,7 +227,10 @@ class AppreciationTest {
                         val chord = plan.chordAt(firstBar + i, 0)
                         // IV から V へ半音で上がる途中の ♯IVdim だけは、音階の外でも元の調の動き。
                         val rising = chord == Chord((homeKey.tonic + 6).mod(12), ChordQuality.DIMINISHED)
-                        val diatonic = rising || homeKey.degreeOf(chord) != null
+                        // 場面の最後の結は、♭VI から始まる終止形で終わることがある。
+                        val closing = phraseBlock == 3 && i == Appreciation.BLOCK - 2 &&
+                            Cadence.entries.any { it.approach(homeKey).first().chord == chord }
+                        val diatonic = rising || closing || homeKey.degreeOf(chord) != null
                         if (phraseBlock == 2) {
                             if (!diatonic) sawForeignRoot = true
                         } else {
@@ -244,10 +249,10 @@ class AppreciationTest {
     }
 
     @Test
-    fun `a scene only changes at a phrase boundary, landing on a V7-to-I cadence first`() {
+    fun `a scene only changes at a phrase boundary, landing on a cadence first`() {
         // 場面転換がブロックの途中で起きると、進行が終止しないまま
         // 断ち切られたように聞こえる。起承転結の区切り（4 ブロックごと）
-        // でしか変わらず、しかもその最後の 2 小節が V7 → I に着地することを確かめる。
+        // でしか変わらず、しかもその最後の 2 小節が終止形で着地することを確かめる。
         val stream = Appreciation.Stream(Genre.HARD_ROCK, MusicKey(9, Scale.NATURAL_MINOR), random = Random(6))
         val startKey = stream.status.key
         // ジャンルは変わらないので、場面転換は blocksIntoEra が 1 に戻ることで見分ける。
@@ -261,12 +266,15 @@ class AppreciationTest {
 
         val plan = stream.plan()
         val lastBar = blocksGrown * Appreciation.BLOCK - 1
-        val diatonic = startKey.diatonicChords()
-        assertEquals("結の最後はトニックに着地する", diatonic[0], plan.chordAt(lastBar))
-        assertEquals(
-            "その 1 小節前はドミナント 7th",
-            diatonic[4].copy(quality = ChordQuality.SEVENTH),
-            plan.chordAt(lastBar - 1),
+        val sounding = startKey.diatonicChords()[0]
+        assertEquals("結の最後はトニックに着地する", sounding, plan.chordAt(lastBar))
+        val before = listOf(0, 8).map { plan.chordAt(lastBar - 1, it) }
+        assertTrue(
+            "その 1 小節前は、どれかの終止形 $before",
+            Cadence.entries.any { cadence ->
+                val moves = cadence.approach(startKey)
+                before == listOf(moves.first().chord, moves.last().chord)
+            },
         )
     }
 
@@ -327,11 +335,13 @@ class AppreciationTest {
 
     @Test
     fun `wandering changes the genre about every ninety seconds, always after a cadence`() {
+        val endings = mutableSetOf<List<Pair<Int, ChordQuality>>>()
         for (seed in 0 until 12) {
             val stream = Appreciation.Stream(null, null, random = Random(seed), wander = true)
             var status = stream.status
             var seconds = 0.0
             var changes = 0
+            var lastEnding: List<Pair<Int, ChordQuality>>? = null
             repeat(200) {
                 seconds += Appreciation.BLOCK * STEPS_PER_BAR * secondsPerStep(status.bpm)
                 val bars = stream.barCount
@@ -352,9 +362,12 @@ class AppreciationTest {
                     }
                     assertTrue("コードとベースは鳴らす", last.isOn(ROW_CHORD, 0) && last.isOn(ROW_BASS, 0))
                     val melody = (bars - 2 until bars).flatMap { bar -> List(STEPS_PER_BAR) { plan.patternAt(bar).leadAt(plan.patternBarAt(bar), it) } }.filter(Pattern::isNote)
-                    assertEquals("旋律は 4 拍で下りて主音に着く", 5, melody.size)
-                    assertTrue(melody.zipWithNext().all { (high, low) -> high > low })
-                    assertEquals(plan.chordAt(bars - 1).root.mod(12), melody.last().mod(12))
+                    assertTrue("旋律は 2 つか 4 つ動いて着く", melody.size in listOf(3, 5))
+                    assertTrue("着いた音は、締めの和音の中", (melody.last() - status.key.tonic).mod(12) in plan.chordAt(bars - 1).quality.intervals)
+                    val ending = List(2) { plan.chordAt(bars - 2, it * 8).let { c -> (c.root - status.key.tonic).mod(12) to c.quality } }
+                    assertTrue("$seed: 同じ終わり方を続けない", ending != lastEnding)
+                    lastEnding = ending
+                    endings += ending
                     seconds = 0.0
                 } else {
                     assertEquals(status.genre, now.genre)
@@ -364,26 +377,33 @@ class AppreciationTest {
             }
             assertTrue(changes >= 5)
         }
+        assertTrue("終わり方は 5 通り以上 $endings", endings.size >= 5)
     }
 
     @Test
-    fun `途中で切り上げると、V7 から I へ下りて終わり、最後は休む`() {
+    fun `途中で切り上げると、どれかの終止形で終わり、最後は休む`() {
+        val seen = mutableSetOf<String>()
         for (genre in Genre.entries) for (seed in 1..6) {
             val stream = Appreciation.Stream(genre, null, random = Random(seed))
             repeat(6) { stream.grow() }
             for (block in 0..6) {
                 val before = stream.plan()
                 val plan = stream.ending(block)
-                val (fifth, tonic) = List(2) { plan.chordAt(it) }
                 val where = "${genre.label} $seed $block"
                 assertEquals(where, Appreciation.BLOCK, plan.barCount)
-                // 短調でも V は長三和音の 7th。減三和音になる音階だけは ♭II から下りる。
-                assertTrue("$where $fifth $tonic", (fifth.root - tonic.root).mod(12) in if (fifth.quality == ChordQuality.SEVENTH) listOf(7) else listOf(1))
-                val down = List(STEPS_PER_BAR) { plan.patternAt(0).leadAt(0, it) }.filter(Pattern::isNote)
+                val tonic = plan.chordAt(1)
+                assertTrue("$where $tonic", tonic.quality == ChordQuality.MAJOR || tonic.quality == ChordQuality.MINOR)
+                val line = List(STEPS_PER_BAR) { plan.patternAt(0).leadAt(0, it) }
+                val going = line.filter(Pattern::isNote)
                 val last = plan.patternAt(1).leadAt(0, 0)
-                assertTrue(where, (down + last).zipWithNext().all { (high, low) -> high > low })
-                assertEquals(where, tonic.root.mod(12), last.mod(12))
-                assertTrue(where, (down + last).all { it in MelodyGenerator.LOWEST_MIDI..MelodyGenerator.HIGHEST_MIDI })
+                assertTrue(where, (going + last).all { it in MelodyGenerator.LOWEST_MIDI..MelodyGenerator.HIGHEST_MIDI })
+                assertTrue("$where 着いた音は和音の中", (last - tonic.root).mod(12) in tonic.quality.intervals)
+                assertTrue("$where 最後は近くへ動く", kotlin.math.abs(going.last() - last) in 1..3)
+                for (half in listOf(0, 8)) {
+                    val chord = plan.chordAt(0, half)
+                    assertTrue("$where 和音が変わるところは必ず鳴らす", plan.patternAt(0).isOn(ROW_CHORD, half) || chord == plan.chordAt(0, 0))
+                    seen += "${(chord.root - tonic.root).mod(12)}${chord.quality.suffix}"
+                }
                 for (row in 0 until STEP_ROW_COUNT) for (step in 0 until STEPS_PER_BAR) {
                     if (step > 0) assertTrue("$where 締めは頭の 1 度だけ", !plan.patternAt(1).isOn(row, step))
                     assertTrue("$where あとは休み", !plan.patternAt(2).isOn(row, step) && !plan.patternAt(3).isOn(row, step))
@@ -391,6 +411,22 @@ class AppreciationTest {
                 assertEquals("作ってある曲は変わらない", before.bars, stream.plan().bars)
             }
         }
+        assertTrue("$seen", seen.containsAll(listOf("77", "2m7", "2m7-5", "5", "5m", "8", "10", "77sus4")))
+    }
+
+    @Test
+    fun `終止形は、どの調でも決めたとおりの和音になる`() {
+        fun names(cadence: Cadence, key: MusicKey) = (cadence.approach(key).map { it.chord } + cadence.landing(key)).joinToString(" ") { it.name }
+        val major = MusicKey(0, Scale.MAJOR)
+        val minor = MusicKey(9, Scale.NATURAL_MINOR)
+        assertEquals(
+            listOf("G7 C", "Dm7 G7 C", "F G C", "F Fm C", "G# A# C", "G7sus4 G7 C"), Cadence.entries.map { names(it, major) },
+        )
+        assertEquals(
+            listOf("E7 Am", "Bm7-5 E7 Am", "Dm E Am", "Dm A", "F G Am", "E7sus4 E7 Am"), Cadence.entries.map { names(it, minor) },
+        )
+        // V が減三和音になる音階では、V を通らない。
+        assertEquals(listOf("F Em", "Am E", "C D Em"), Cadence.choicesFor(MusicKey(4, Scale.PHRYGIAN)).map { names(it, MusicKey(4, Scale.PHRYGIAN)) })
     }
 
     @Test

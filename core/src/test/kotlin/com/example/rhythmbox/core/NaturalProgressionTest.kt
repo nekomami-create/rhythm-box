@@ -168,6 +168,30 @@ class NaturalProgressionTest {
         assertEquals("Cm7 F D Gm", names(ProgressionTemplate.HANA, MusicKey(7, Scale.NATURAL_MINOR)))
     }
 
+    /** 小節ごとの和音の名前。途中で変わる和音も並べる。 */
+    private fun spelled(template: ProgressionTemplate, key: MusicKey): String =
+        template.chords(key).zip(template.changes(key)) { chord, changes -> (listOf(chord) + changes.map { it.chord }).joinToString(" ") { it.name } }.joinToString(" | ")
+
+    @Test
+    fun `the two game songs come out with their own chords`() {
+        val eMinor = MusicKey(4, Scale.NATURAL_MINOR)
+        assertEquals("Em7 Esus2 | Dsus2/E C/E | Em7 Esus2 | Am/E Em", spelled(ProgressionTemplate.SEYMOUR_LOOP, eMinor))
+        assertEquals("Em7 D | C6 C | Am Bm | C D", spelled(ProgressionTemplate.SEYMOUR_BREAK, eMinor))
+        // ト長調の曲に当てても、同じ音のホ短調で出る。
+        assertEquals("Em7 Esus2 | Dsus2/E C/E | Em7 Esus2 | Am/E Em", spelled(ProgressionTemplate.SEYMOUR_LOOP, MusicKey(7, Scale.MAJOR)))
+        val cMinor = MusicKey(0, Scale.NATURAL_MINOR)
+        assertEquals("Cm | G# | Fm | G7", spelled(ProgressionTemplate.ANCIENTS_LOOP, cMinor))
+        assertEquals("Cm | G7 | D#M7 | C7 | Fm | D# | Dm | G7", spelled(ProgressionTemplate.ANCIENTS_BREAK, cMinor))
+    }
+
+    @Test
+    fun `a pedal keeps the bass on the tonic through every genre decoration`() {
+        for (seed in 0 until 40) {
+            val dressed = Harmony.dress(ProgressionTemplate.SEYMOUR_LOOP, MusicKey(4, Scale.NATURAL_MINOR), 1.0, Random(seed))
+            for (chord in dressed.chords + dressed.changes.flatten().map { it.chord }) assertEquals(chord.name, 4, chord.bassMidi().mod(12))
+        }
+    }
+
     @Test
     fun `the melody follows the minor scale over the chords borrowed from it`() {
         // ハ長調の G#・A# の上で、A や E や B を歌うと半音でぶつかる。
