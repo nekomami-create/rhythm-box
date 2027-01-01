@@ -2599,10 +2599,29 @@ input[type="text"] {
   }
 }
 
-/* 左右に払ってタブを移ったとき。 */
+/* 横の動きは、タブの移動に使う（TabFlick.kt）。縦に送るのと、つまんで拡大するのは、ブラウザに任せる。 */
+body {
+  touch-action: pan-y pinch-zoom;
+}
+
+.zoomed body {
+  touch-action: auto;
+}
+
+/* 画面が指についてくるあいだと、隣の画面が入ってくるあいだ。 */
+main.flick-drag,
 main.flick-next,
 main.flick-back {
   overflow-x: clip;
+}
+
+main > .screen.active {
+  transition: transform 160ms ease-out;
+}
+
+main.flick-drag > .screen.active {
+  transform: translateX(var(--flick));
+  transition: none;
 }
 
 main.flick-next > .screen.active {
@@ -2616,24 +2635,25 @@ main.flick-back > .screen.active {
 @keyframes flick-next {
   from {
     opacity: 0.3;
-    transform: translateX(40px);
+    transform: translateX(40%);
   }
 }
 
 @keyframes flick-back {
   from {
     opacity: 0.3;
-    transform: translateX(-40px);
+    transform: translateX(-40%);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   main > .screen.active {
     animation: none !important;
+    transition: none;
   }
 }
 
-/* 払う動きで、ブラウザが前のページへ戻らないようにする。 */
+/* 横の動きで、ブラウザが前のページへ戻らないようにする。 */
 @media (pointer: coarse) {
   html {
     overscroll-behavior-x: none;

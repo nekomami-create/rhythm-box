@@ -4,71 +4,132 @@ import kotlinx.browser.document
 import kotlinx.browser.window
 import org.w3c.dom.Element
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.pointerevents.PointerEvent
+import org.w3c.dom.pointerevents.PointerEventInit
 import kotlin.math.abs
 
 /**
- * 画面を左右に速く払うと、隣のタブへ移る。
+ * 画面を指で左右に動かすと、隣のタブへ移る。
  *
- * 指で回す・弾く・叩く部品と、横に送れる列の上では、払っても移らない。
- * 譜面のマスの長押しと紛れないよう、長押しになる前に離した動きだけを拾う。
+ * 横に動かし始めたら画面が指についてきて、離したときに、十分に動いているか、
+ * 払う勢いがあれば移る。足りなければ元へ戻る。縦の動きはブラウザに任せる（style.css の touch-action）。
+ *
+ * 指で回す・弾く・叩く部品と、横に送れる列の上からは始まらない。
  */
 object TabFlick {
-    private class Start(val x: Double, val y: Double, val time: Double)
+    private class Drag(val target: Element, val x: Double, val y: Double, val time: Double) {
+        /** 横に動かしていると決まった。 */
+        var sideways = false
+        var dx = 0.0
+        /** 最近の速さ（px / ミリ秒）。右向きが正。 */
+        var speed = 0.0
+        var lastTime = time
+    }
 
-    private var start: Start? = null
+    private var drag: Drag? = null
+    private val main by lazy { document.querySelector("main") as HTMLElement }
 
     fun init() {
         val passive = js("({ passive: true })")
         fun on(type: String, handler: (dynamic) -> Unit) = document.asDynamic().addEventListener(type, handler, passive)
         on("touchstart") { e ->
+            release()
             val touch = e.touches[0]
-            start = if (e.touches.length == 1 && canStart(e.target.unsafeCast<Element>(), touch.clientX as Double)) {
-                Start(touch.clientX as Double, touch.clientY as Double, e.timeStamp as Double)
-            } else {
-                null
+            val target = e.target.unsafeCast<Element>()
+            if (e.touches.length == 1 && canStart(target, touch.clientX as Double)) {
+                drag = Drag(target, touch.clientX as Double, touch.clientY as Double, e.timeStamp as Double)
             }
         }
-        on("touchcancel") { start = null }
-        on("touchend") end@{ e ->
-            val from = start ?: return@end
-            start = null
-            val touch = e.changedTouches[0]
-            val dx = (touch.clientX as Double) - from.x
-            val dy = (touch.clientY as Double) - from.y
-            val quick = (e.timeStamp as Double) - from.time < MAX_MS
-            if (quick && abs(dx) >= MIN_PX && abs(dx) > abs(dy) * 2) move(if (dx < 0) 1 else -1)
+        on("touchmove") { e -> drag?.let { follow(it, e.touches[0], e.timeStamp as Double) } }
+        on("touchcancel") { release() }
+        on("touchend") { e ->
+            val done = drag
+            release()
+            if (done != null && done.sideways) {
+                // 離す前に指を止めていたら、勢いは無い。
+                val speed = if ((e.timeStamp as Double) - done.lastTime > STILL_MS) 0.0 else done.speed
+                val toward = if (abs(speed) >= FLICK_SPEED) speed else if (abs(done.dx) >= FAR_PX) done.dx else 0.0
+                // 動かした向きと逆に払ったときは、取りやめ。
+                if (toward * done.dx > 0) move(if (toward < 0) 1 else -1)
+            }
+        }
+        val view = window.asDynamic().visualViewport
+        if (view != null) {
+            view.addEventListener("resize", { document.documentElement!!.classList.toggle("zoomed", view.scale as Double > ZOOMED) })
         }
     }
 
     private fun canStart(target: Element, x: Double): Boolean {
-        // 画面の端から払う動きは、スマホの「戻る」。
-        if (x < EDGE_PX || x > window.innerWidth - EDGE_PX) return false
-        // 拡大しているあいだは、見える範囲を動かす操作。
-        val zoom = window.asDynamic().visualViewport?.scale as? Double ?: 1.0
-        if (zoom > 1.01) return false
-        if (target.closest("main, #nav") == null || target.closest(HANDS_ON) != null) return false
+        // 左の端から動かすのは、スマホの「戻る」。
+        if (x < EDGE_PX) return false
+        // 大きく拡大しているあいだは、見える範囲を動かす操作。
+        if (document.documentElement!!.classList.contains("zoomed")) return false
+        if (target.closest(HANDS_ON) != null) return false
         return generateSequence(target) { it.parentElement }.none {
             it.scrollWidth > it.clientWidth && window.getComputedStyle(it).overflowX in listOf("auto", "scroll")
         }
     }
 
-    private fun move(by: Int) {
+    private fun follow(drag: Drag, touch: dynamic, now: Double) {
+        val dx = (touch.clientX as Double) - drag.x
+        val dy = (touch.clientY as Double) - drag.y
+        if (!drag.sideways) {
+            if (abs(dx) < SLOP_PX && abs(dy) < SLOP_PX) return
+            // 縦に送っているか、譜面の長押しのあと。
+            if (abs(dx) <= abs(dy) || now - drag.time > HOLD_MS) {
+                this.drag = null
+                return
+            }
+            drag.sideways = true
+            main.classList.remove("flick-next", "flick-back")
+            main.classList.add("flick-drag")
+            // 指は触れたままなので、譜面の長押しを取り消しておく。
+            drag.target.dispatchEvent(PointerEvent("pointercancel", PointerEventInit(bubbles = true)))
+        }
+        val passed = now - drag.lastTime
+        if (passed > 0) {
+            val latest = (dx - drag.dx) / passed
+            drag.speed = if (drag.speed == 0.0) latest else (drag.speed + latest) / 2
+            drag.lastTime = now
+        }
+        drag.dx = dx
+        // 隣が無い向きへは、少ししか動かない。
+        val shown = if (neighbor(if (dx < 0) 1 else -1) == null) dx * 0.2 else dx
+        main.style.setProperty("--flick", "${shown}px")
+    }
+
+    /** 指についてきた画面を、元の位置へ戻す。 */
+    private fun release() {
+        drag = null
+        main.classList.remove("flick-drag")
+    }
+
+    private fun neighbor(by: Int): String? {
         val tabs = document.querySelectorAll("#nav [data-screen]")
         val names = List(tabs.length) { (tabs.item(it) as Element).getAttribute("data-screen")!! }
-        val next = names.getOrNull(names.indexOf(currentScreen) + by) ?: return
-        showScreen(next)
-        // 払った向きに、画面が入ってくるように見せる。
-        val main = document.querySelector("main") as HTMLElement
-        main.classList.remove("flick-next", "flick-back")
+        return names.getOrNull(names.indexOf(currentScreen) + by)
+    }
+
+    private fun move(by: Int) {
+        showScreen(neighbor(by) ?: return)
+        // 動かした向きに、画面が入ってくるように見せる。
         main.offsetWidth
         main.classList.add(if (by > 0) "flick-next" else "flick-back")
     }
 
     /** 指で直に動かす部品。 */
     private const val HANDS_ON = "dialog, input, select, textarea, .pad-button, .synth-dial, .synth-keys"
-    private const val EDGE_PX = 24.0
-    private const val MIN_PX = 50.0
+    private const val EDGE_PX = 20.0
+    private const val SLOP_PX = 10.0
+
+    /** ゆっくり動かしても、離したら移る長さ。 */
+    private const val FAR_PX = 70.0
+
+    /** 短くても移る、払う速さ（px / ミリ秒）。 */
+    private const val FLICK_SPEED = 0.25
+    private const val STILL_MS = 100.0
+    private const val ZOOMED = 1.2
 
     /** 譜面の長押し（450 ミリ秒）より短くする。 */
-    private const val MAX_MS = 400.0
+    private const val HOLD_MS = 400.0
 }
