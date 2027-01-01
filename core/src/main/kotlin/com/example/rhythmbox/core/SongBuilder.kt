@@ -68,6 +68,20 @@ object SongBuilder {
         SectionSlot(Section.OUTRO, patternIndex = 2, blocks = 2),
     )
 
+    /** EDM の型。静かなところと溜めは短く、盛り上がりを長くする。サビは 1 回め、まとめは 2 回めの盛り上がり。 */
+    private val EDM_TEMPLATE = listOf(
+        SectionSlot(Section.A_MELODY, patternIndex = 0, blocks = 2),
+        SectionSlot(Section.B_MELODY, patternIndex = 1, blocks = 1),
+        SectionSlot(Section.CHORUS, patternIndex = 2, blocks = 4),
+        SectionSlot(Section.A_MELODY, patternIndex = 0, blocks = 2),
+        SectionSlot(Section.B_MELODY, patternIndex = 1, blocks = 1),
+        SectionSlot(Section.CHORUS, patternIndex = 2, blocks = 2),
+        SectionSlot(Section.OUTRO, patternIndex = 3, blocks = 4),
+    )
+
+    /** 全部の幕は入らない長さの EDM で、使う幕（1 ブロックずつ）。短くても、盛り上がりは必ず入れる。 */
+    private val SHORT_EDM = listOf(listOf(2), listOf(1, 2), listOf(0, 1, 2), listOf(0, 1, 2, 6), listOf(0, 1, 2, 2, 6), listOf(0, 1, 2, 2, 6, 6))
+
     /**
      * [bars] 小節を、[SECTION_TEMPLATE] の重みに合わせて幕ごとのブロック数に配分する。
      *
@@ -76,13 +90,15 @@ object SongBuilder {
      * （曲としてのまとまりを持たせるには短すぎるので、今までどおりの
      * 素直な並びに落とす）。
      */
-    fun sections(bars: Int): List<SectionSlot> {
+    fun sections(bars: Int, edm: Boolean = false): List<SectionSlot> {
         val totalBlocks = normalizeBars(bars) / BLOCK
-        if (totalBlocks < SECTION_TEMPLATE.size) {
-            return SECTION_TEMPLATE.take(totalBlocks).map { it.copy(blocks = 1) }
+        val template = if (edm) EDM_TEMPLATE else SECTION_TEMPLATE
+        if (totalBlocks < template.size) {
+            val short = if (edm) SHORT_EDM[totalBlocks - 1].map(template::get) else template.take(totalBlocks)
+            return short.map { it.copy(blocks = 1) }
         }
-        val totalWeight = SECTION_TEMPLATE.sumOf { it.blocks }
-        val raw = SECTION_TEMPLATE.map { it.blocks.toDouble() * totalBlocks / totalWeight }
+        val totalWeight = template.sumOf { it.blocks }
+        val raw = template.map { it.blocks.toDouble() * totalBlocks / totalWeight }
         val counts = raw.map { it.toInt().coerceAtLeast(1) }.toMutableList()
         // 端数は、切り捨てた量が大きい幕から順に 1 ブロックずつ足していく（最大剰余法）。
         var remainder = totalBlocks - counts.sum()
@@ -93,7 +109,7 @@ object SongBuilder {
             remainder--
             i++
         }
-        return SECTION_TEMPLATE.mapIndexed { index, slot -> slot.copy(blocks = counts[index]) }
+        return template.mapIndexed { index, slot -> slot.copy(blocks = counts[index]) }
     }
 
     /** [bars] 小節ぶんに敷き詰めたときの、ブロックごとに使うパターンの番号（[sections] を展開したもの）。 */
@@ -114,7 +130,10 @@ object SongBuilder {
         withMelody: Boolean = true,
     ): Song {
         val total = normalizeBars(bars)
-        val slots = sections(total)
+        // 専用の弾き方は、その音で鳴らす曲にだけ付ける。
+        val fits = recipe.fits(base.soundSet)
+        val edm = fits && base.soundSet == SoundSet.EDM
+        val slots = sections(total, edm)
         // 12 小節のブルースのような長い型は、幕を作らず、曲の終わりまで繰り返す。
         val first = recipe.pickProgression(random)
         val layout =
@@ -122,7 +141,8 @@ object SongBuilder {
             else slots.flatMap { slot -> List(slot.blocks) { slot.patternIndex } }
         // 幕を全部組めるだけの長さがある曲だけ、幕ごとに進行そのものを選び直す。
         // 短い曲は今までどおり 1 本の進行を頭から敷くだけにする。
-        val structured = layout.size >= SECTION_TEMPLATE.size
+        // EDM は、溜めた進行のまま盛り上がりへ落とすので、選び直さない。
+        val structured = !edm && layout.size >= SECTION_TEMPLATE.size
 
         // パターン番号ごとの、その幕で敷く 1 ブロック（[BLOCK] 小節）ぶんの和音。
         // 幕の最初の出番だけで決め、同じパターン番号が後から出てきても
@@ -213,8 +233,8 @@ object SongBuilder {
                 .withBarCount(BLOCK)
                 .withRhythmAt(BLOCK - 1, PatternGenerator.fill(generated, random))
             changes.forEachIndexed { bar, moves -> pattern = pattern.withChangesAt(bar, moves) }
-            // ギターの弾き方は、ギターの音で鳴らす曲にだけ付ける。
-            if (base.soundSet.guitar) pattern = recipe.arranged(pattern, SECTION_TEMPLATE.first { it.patternIndex == patternIndex }.section, random)
+            val section = slots.first { it.patternIndex == patternIndex }.section
+            if (fits) pattern = recipe.arranged(pattern, section, random)
             if (withMelody) {
                 // ブロックのコード 1 つにつき 1 小節ぶんの旋律を作る。
                 val leads = MelodyGenerator.generateBars(
@@ -226,6 +246,7 @@ object SongBuilder {
                     chordChanges = changes,
                 )
                 pattern = pattern.withLeads(leads)
+                if (fits) pattern = recipe.sung(pattern, section)
                 previousLead = leads.lastOrNull()
             }
             song = song.withPattern(patternIndex, pattern)

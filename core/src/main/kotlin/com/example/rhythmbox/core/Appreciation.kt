@@ -222,8 +222,8 @@ object Appreciation {
         /** ブロックごとの、実際に鳴っている調。 */
         private val soundingKeys = mutableListOf<MusicKey>()
 
-        /** ブロックごとの、歪んだギターで弾くジャンルか。 */
-        private val guitars = mutableListOf<Boolean>()
+        /** ブロックごとの、ジャンルの中身。 */
+        private val recipes = mutableListOf<GenreRecipe>()
 
         /** ここまでに作った小節数。 */
         val barCount: Int get() = mutableBars.size
@@ -301,7 +301,7 @@ object Appreciation {
             latest = progression
             val soundingKey = progression.keyFor(key)
             soundingKeys += soundingKey
-            guitars += recipe.guitar != null
+            recipes += recipe
             val dressed = Harmony.dress(progression, key, recipe.seventhChance, random)
             // カノン進行のように 2 ブロックで 1 周する型は、起で前半、承と結で後半を鳴らす。
             val from = if (long) (era.blocksPlayed - 1) * BLOCK % dressed.chords.size
@@ -355,13 +355,13 @@ object Appreciation {
                 previous = previousLead,
                 chordChanges = movements,
             )
-            pattern = pattern.withLeads(leads)
+            pattern = recipe.sung(pattern.withLeads(leads), PHRASE_SECTIONS[phraseBlock])
             // ジャンルが替わる前は、[ending] と同じ終わり方にする。
             if (cadence != null && wander) {
                 val rest = BLOCK - ENDING_BARS
-                finale(pattern, soundingKey, cadence, recipe.guitar != null).toList().forEachIndexed { i, bar ->
+                finale(pattern, soundingKey, cadence, recipe).toList().forEachIndexed { i, bar ->
                     pattern = pattern.withGrid(rest + i, bar.gridAt(0))
-                        .withLeads(pattern.leadBars.toMutableList().also { it[rest + i] = bar.leadBars.first() })
+                        .withLeadsAt(rest + i, bar.leadBars.first())
                 }
             }
             previousLead = leads.lastOrNull()
@@ -383,7 +383,7 @@ object Appreciation {
         fun ending(block: Int): PlaybackPlan {
             val key = soundingKeys[block]
             val cadence = pickCadence(key)
-            val (going, held) = finale(mutablePatterns[block], key, cadence, guitars[block])
+            val (going, held) = finale(mutablePatterns[block], key, cadence, recipes[block])
             val first = cadence.approach(key).first().chord
             val tonic = cadence.landing(key)
             return PlaybackPlan(
@@ -397,7 +397,7 @@ object Appreciation {
             Cadence.choicesFor(key).filter { it != lastCadence }.random(random).also { lastCadence = it }
 
         /** [bars] のリズムと旋律の続きになる、[cadence] で曲を終わらせる 2 小節の打ち込み。 */
-        private fun finale(bars: Pattern, key: MusicKey, cadence: Cadence, guitar: Boolean): Pair<Pattern, Pattern> {
+        private fun finale(bars: Pattern, key: MusicKey, cadence: Cadence, recipe: GenreRecipe): Pair<Pattern, Pattern> {
             val minor = Cadence.isMinor(key)
             val melody = cadence.melody?.let { if (minor) it.second else it.first }
                 ?: key.diatonicChords().map { it.root }.let { scale -> List(4) { (scale[CADENCE_DOMINANT_DEGREE - it] - key.tonic).mod(12) } }
@@ -422,7 +422,7 @@ object Appreciation {
                 .withChangesAt(0, moves.drop(1)).withLeads(listOf(line))
             var held = Pattern("終止").withLeads(listOf(last))
             for (row in listOf(Voice.KICK.ordinal, Voice.OPEN_HAT.ordinal, ROW_CHORD, ROW_BASS)) held = held.toggle(row, 0)
-            return if (guitar) RockBand.finish(going, held) else going to held
+            return recipe.finished(going, held)
         }
 
         /** そのブロックのパターンに付ける、見分けが付けばいいだけの名前。 */

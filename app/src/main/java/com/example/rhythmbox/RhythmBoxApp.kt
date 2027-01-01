@@ -7,6 +7,7 @@ import com.example.rhythmbox.audio.AudioExporter
 import com.example.rhythmbox.audio.AudioOutput
 import com.example.rhythmbox.core.DrumKit
 import com.example.rhythmbox.core.DrumSynth
+import com.example.rhythmbox.core.EdmKit
 import com.example.rhythmbox.core.LiveKit
 import com.example.rhythmbox.core.PlaybackEngine
 import com.example.rhythmbox.files.FileExporter
@@ -85,6 +86,7 @@ class RhythmBoxApp : Application() {
         Thread({
             container.engine
             LiveKit.samples(container.sampleRate)
+            EdmKit.samples(container.sampleRate)
         }, "rhythmbox-warmup").start()
     }
 }

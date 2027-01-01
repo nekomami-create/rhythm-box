@@ -216,7 +216,7 @@ class RockTest {
     @Test
     fun `生ドラムの音は、どれも鳴って、終わりは静か`() {
         val kit = LiveKit.samples(rate)
-        assertEquals(LiveKit.SIZE, kit.size)
+        assertEquals(LiveKit.size, kit.size)
         for ((index, x) in kit.withIndex()) {
             assertTrue("$index", x.all { it.isFinite() } && x.maxOf { abs(it) } in 0.05f..1.3f)
             assertTrue("$index の終わりが切れている", x.takeLast(200).all { abs(it) < 0.003f })
@@ -277,7 +277,7 @@ class RockTest {
         // 音を変えずにリズムだけ当てたときは、弱い刻みが並ばない。
         val quiet = SongEditor.withGenre(Song.newSong("s", "t", 0L), 0, Genre.ROCK.recipe(), GenreOptions(sound = false), MusicKey(0, Scale.MAJOR), Random(1))
         assertTrue((0 until STEPS_PER_BAR).none { quiet.pattern(0).levelAt(ROW_CHORD, it) == Pattern.Level.GHOST })
-        for (genre in Genre.entries) if (genre != Genre.ROCK && genre != Genre.HARD_ROCK) assertEquals(null, genre.recipe().guitar)
+        for (genre in Genre.entries) if (genre != Genre.ROCK && genre != Genre.HARD_ROCK) assertTrue(genre.recipe().band?.guitar != true)
     }
 
     @Test
@@ -288,10 +288,10 @@ class RockTest {
         val hat = Voice.OPEN_HAT.ordinal
         for (bar in 0 until plan.barCount step Appreciation.BLOCK) {
             val pattern = plan.patternAt(bar)
-            assertTrue(pattern.isOn(hat, 0) && LiveKit.isCrash(hat, pattern.levelAt(hat, 0)))
+            assertTrue(pattern.isOn(hat, 0) && (LiveKit.nameOf(hat, pattern.levelAt(hat, 0)) != null))
         }
         val ending = stream.ending(7)
-        assertTrue(LiveKit.isCrash(hat, ending.patternAt(1).levelAt(hat, 0)))
+        assertTrue((LiveKit.nameOf(hat, ending.patternAt(1).levelAt(hat, 0)) != null))
     }
 
     @Test

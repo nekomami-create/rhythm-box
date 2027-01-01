@@ -19,17 +19,16 @@ import kotlin.random.Random
  * - 強くしたオープンハイハットは、シンバル（ジャーン）になる。
  * - タムは、拍の中の位置で、高い・中くらい・低いを叩き分ける。
  */
-object LiveKit {
+object LiveKit : StageKit {
     private val CRASH_LEFT = DRUM_COUNT
     private val CRASH_RIGHT = DRUM_COUNT + 1
     private val TOM_MIDDLE = DRUM_COUNT + 2
     private val TOM_LOW = DRUM_COUNT + 3
 
-    /** 音の数。 */
-    val SIZE = DRUM_COUNT + 4
+    override val size = DRUM_COUNT + 4
+    override val human = true
 
-    /** [bar] 小節目の [step] で、[voice] を [level] の強さで叩くときの音の番号。 */
-    fun soundAt(voice: Int, level: Pattern.Level, bar: Int, step: Int): Int = when {
+    override fun soundAt(voice: Int, level: Pattern.Level, bar: Int, step: Int): Int = when {
         isCrash(voice, level) -> if (bar / 4 % 2 == 0) CRASH_LEFT else CRASH_RIGHT
         voice != Voice.TOM.ordinal -> voice
         step % 4 == 3 -> TOM_LOW
@@ -37,18 +36,21 @@ object LiveKit {
         else -> voice
     }
 
-    fun isCrash(voice: Int, level: Pattern.Level): Boolean =
+    private fun isCrash(voice: Int, level: Pattern.Level): Boolean =
         voice == Voice.OPEN_HAT.ordinal && level == Pattern.Level.ACCENT
 
     /** 強弱。人が叩いたときの幅に合わせて、ほかのキットより狭い。 */
-    fun gainOf(level: Pattern.Level): Float = when (level) {
+    override fun gainOf(voice: Int, level: Pattern.Level): Float = when (level) {
         Pattern.Level.GHOST -> 0.62f
         Pattern.Level.NORMAL -> 1f
         Pattern.Level.ACCENT -> 1.1f
     }
 
-    /** [index] の音を出す行（音量とミュートは、行ごとのものを使う）。 */
-    fun rowOf(index: Int): Int = when (index) {
+    override fun nameOf(voice: Int, level: Pattern.Level): String? = if (isCrash(voice, level)) "シンバル" else null
+
+    override fun midiOf(voice: Int, level: Pattern.Level): Int? = if (isCrash(voice, level)) 49 else null
+
+    override fun rowOf(index: Int): Int = when (index) {
         CRASH_LEFT, CRASH_RIGHT -> Voice.OPEN_HAT.ordinal
         TOM_MIDDLE, TOM_LOW -> Voice.TOM.ordinal
         else -> index
@@ -56,10 +58,9 @@ object LiveKit {
 
     private var made: Pair<Int, List<FloatArray>>? = null
 
-    /** 全部の音（左右交互）。作るのに時間がかかるので、最後に作ったものは取っておく。 */
-    fun samples(sampleRate: Int): List<FloatArray> =
+    override fun samples(sampleRate: Int): List<FloatArray> =
         made?.takeIf { it.first == sampleRate }?.second
-            ?: List(SIZE) { render(it, sampleRate) }.also { made = sampleRate to it }
+            ?: List(size) { render(it, sampleRate) }.also { made = sampleRate to it }
 
     /** [index] の音 1 つ（左右交互）。 */
     fun render(index: Int, sampleRate: Int): FloatArray = making(index, sampleRate).last()!!
@@ -68,7 +69,7 @@ object LiveKit {
      * [render] を、短い仕事に分けたもの。途中は null を、最後にできた音を返す。
      * シンバルは響きが長くて重いので、画面と音が同じスレッドで動くブラウザでは、合間を空けながら作る。
      */
-    fun making(index: Int, sampleRate: Int): Sequence<FloatArray?> = sequence {
+    override fun making(index: Int, sampleRate: Int): Sequence<FloatArray?> = sequence {
         val rate = sampleRate.toDouble()
         suspend fun SequenceScope<FloatArray?>.metal(metal: Metal): DoubleArray {
             while (metal.more()) yield(null)

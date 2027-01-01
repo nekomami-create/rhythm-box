@@ -120,7 +120,7 @@ class GuitarShape(private val sound: GuitarSound) {
  * 足もとのエフェクター。揺れ → こだま → 響きの順に、1 つの楽器の音へまとめて掛ける。
  * 掛けていないものは計算もしない。
  */
-class GuitarPedals(private val sampleRate: Int) {
+class GuitarPedals(private val sampleRate: Int, longestEcho: Double = FIRST_ECHO) {
     private var sway = 0f
     private var echo = 0f
     private var room = 0f
@@ -131,9 +131,10 @@ class GuitarPedals(private val sampleRate: Int) {
     private var turn = 0.0
 
     // こだま: 左へ 1 回、右へもう 1 回返ってくる。
-    private val first = (sampleRate * 0.27).toInt()
-    private val second = first * 2
-    private val echoLine = FloatArray((second + 1) * CHANNELS)
+    private var first = (sampleRate * FIRST_ECHO).toInt()
+    private var second = first * 2
+    private val echoFrames = (sampleRate * longestEcho).toInt() * 2 + 1
+    private val echoLine = FloatArray(echoFrames * CHANNELS)
     private var echoAt = 0
 
     // 響き: 長さの違う 8 本の遅れを混ぜ合わせた部屋。
@@ -166,6 +167,12 @@ class GuitarPedals(private val sampleRate: Int) {
         }
     }
 
+    /** こだまが 1 回めに返ってくるまでの秒数を変える。 */
+    fun time(seconds: Double) {
+        first = (sampleRate * seconds).toInt().coerceIn(1, echoFrames / 2)
+        second = first * 2
+    }
+
     fun set(knobs: GuitarKnobs) = set(knobs.sway, knobs.echo, knobs.room)
 
     fun clear() {
@@ -186,7 +193,7 @@ class GuitarPedals(private val sampleRate: Int) {
 
     /** [dry]（左右交互）に掛けて、[out] へ足す。 */
     fun process(dry: FloatArray, dryOffset: Int, out: FloatArray, offset: Int, count: Int) {
-        val size = second + 1
+        val size = echoFrames
         val back = echo * ECHO_LEVEL
         // 深く回すと、2 回では終わらずに、だんだん遠くなりながら続く。
         val again = max(0f, echo - LEAD_ECHO) * 0.9f
@@ -211,7 +218,7 @@ class GuitarPedals(private val sampleRate: Int) {
                 if (turn >= 1) turn -= 1.0
             }
             val near = echoLine[(echoAt - first + size) % size * CHANNELS]
-            val far = echoLine[(echoAt + 1) % size * CHANNELS + 1]
+            val far = echoLine[(echoAt - second + size) % size * CHANNELS + 1]
             val feed = far * again * wet
             echoLine[echoAt * CHANNELS] = left + feed
             echoLine[echoAt * CHANNELS + 1] = right + feed
@@ -266,6 +273,9 @@ class GuitarPedals(private val sampleRate: Int) {
     internal companion object {
         val ROOM = intArrayOf(1103, 1327, 1559, 1801, 2053, 2311, 2579, 2851)
         const val ROOM_LEVEL = 0.55f
+
+        /** こだまが 1 回めに返ってくるまでの秒数。 */
+        const val FIRST_ECHO = 0.27
         const val ECHO_LEVEL = 0.55f
 
         /** メロディのギターの、はじめのこだま。 */

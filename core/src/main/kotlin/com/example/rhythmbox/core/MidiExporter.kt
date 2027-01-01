@@ -46,12 +46,14 @@ object MidiExporter {
     /** 歪んだギターの曲の、GM の音色番号。 */
     private const val DISTORTION_GUITAR = 30
     private const val PICKED_BASS = 34
-    private const val CRASH = 49
+    private const val SAW_LEAD = 81
 
     private fun programOf(song: Song, instrument: Instrument): Int = when {
         instrument == Instrument.LEAD && song.leadVoice == ToneSynth.LeadVoice.ROCK_GUITAR -> DISTORTION_GUITAR
         instrument == Instrument.CHORD && song.soundSet.guitar -> DISTORTION_GUITAR
         instrument == Instrument.BASS && song.soundSet.guitar -> PICKED_BASS
+        instrument == Instrument.LEAD && song.leadVoice.wave is ToneSynth.Waveform.Edm -> SAW_LEAD
+        instrument == Instrument.CHORD && song.soundSet == SoundSet.EDM -> SAW_LEAD
         else -> PROGRAMS.getValue(instrument).second
     }
 
@@ -87,12 +89,13 @@ object MidiExporter {
 
                 for (voice in Voice.entries) {
                     if (!pattern.isOn(voice.ordinal, step)) continue
+                    val other = song.drumKit.stage?.midiOf(voice.ordinal, pattern.levelAt(voice.ordinal, step))
+                    if (other != null && other < 0) continue
                     drums += Note(
                         start = start,
                         // 打楽器は長さを持たないので、短く置いて切る。
                         length = TICKS_PER_STEP / 2,
-                        midi = if (song.drumKit == DrumKit.LIVE && LiveKit.isCrash(voice.ordinal, pattern.levelAt(voice.ordinal, step))) CRASH
-                        else DRUM_NOTES.getValue(voice),
+                        midi = other ?: DRUM_NOTES.getValue(voice),
                         velocity = velocityOf(pattern.levelAt(voice.ordinal, step)),
                     )
                 }
@@ -114,6 +117,14 @@ object MidiExporter {
                     }
                     for (midi in song.chordStyle.notesAt(notes, index)) {
                         parts.getValue(Instrument.CHORD) += Note(start, length, midi, velocity)
+                    }
+                }
+
+                // 強く弾いた和音の上で回る、分散和音。
+                if (song.soundSet == SoundSet.EDM) {
+                    val voicing = if (song.chordVoicing.smooth) plan.voicingAt(bar, step) else chord.voicing()
+                    EdmBand.arpeggio(pattern, step, voicing)?.let {
+                        parts.getValue(Instrument.CHORD) += Note(start, TICKS_PER_STEP / 2, it, velocityOf(Pattern.Level.GHOST))
                     }
                 }
 

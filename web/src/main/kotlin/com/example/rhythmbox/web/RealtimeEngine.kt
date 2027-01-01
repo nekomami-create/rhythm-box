@@ -7,9 +7,10 @@ import com.example.rhythmbox.core.Chord
 import com.example.rhythmbox.core.DRUM_COUNT
 import com.example.rhythmbox.core.DrumKit
 import com.example.rhythmbox.core.DrumSynth
-import com.example.rhythmbox.core.GuitarSound
+import com.example.rhythmbox.core.EdmBand
 import com.example.rhythmbox.core.GameScene
 import com.example.rhythmbox.core.Genre
+import com.example.rhythmbox.core.GuitarSound
 import com.example.rhythmbox.core.Instrument
 import com.example.rhythmbox.core.NoteRole
 import com.example.rhythmbox.core.Pattern
@@ -20,14 +21,16 @@ import com.example.rhythmbox.core.ROW_CHORD
 import com.example.rhythmbox.core.STEPS_PER_BAR
 import com.example.rhythmbox.core.Song
 import com.example.rhythmbox.core.SongBuilder
+import com.example.rhythmbox.core.SoundSet
 import com.example.rhythmbox.core.ToneSynth
 import com.example.rhythmbox.core.Voice
 import com.example.rhythmbox.core.midiName
 import com.example.rhythmbox.core.noteRole
 import com.example.rhythmbox.core.polished
 import com.example.rhythmbox.core.secondsPerStep
-import kotlinx.browser.window
+import com.example.rhythmbox.core.stage
 import kotlin.random.Random
+import kotlinx.browser.window
 
 /**
  * tone（npm）は webpack にバンドルされるので、グローバル変数ではなく
@@ -99,12 +102,14 @@ internal object RealtimeNotes {
         val velocity: Float = 1f,
         /** [midi] と一緒に、1 つの音として鳴らす弦（[midi] からの半音）。 */
         val strings: List<Int>? = null,
+        /** 打ち込みには無い、付け足した音（分散和音）か。 */
+        val added: Boolean = false,
     )
 
     /** ドラムの 1 打。 */
     class DrumHit(val absoluteStep: Int, val voice: Int, val level: Pattern.Level, val bar: Int)
 
-    /** [rock] なら、コードの強弱も拾う（弦を押さえるか鳴らすかが、強弱で決まる）。[guitar] は、歪んだギターで弾くか。 */
+    /** [band] なら、強弱も拾う（専用の弾き方では、弾き方が強弱で決まる）。[set] は、コードとベースを鳴らす音。 */
     fun extractBlock(
         plan: PlaybackPlan,
         blockStartBar: Int,
@@ -112,8 +117,8 @@ internal object RealtimeNotes {
         timbreOf: (Instrument) -> ToneSynth.Timbre,
         bassStyle: BassStyle,
         sampleRate: Int,
-        rock: Boolean,
-        guitar: Boolean,
+        band: Boolean,
+        set: SoundSet,
     ): List<NoteSpec> {
         val specs = mutableListOf<NoteSpec>()
         val chordTimbre = timbreOf(Instrument.CHORD)
@@ -124,6 +129,9 @@ internal object RealtimeNotes {
             val bar = blockStartBar + localBar
             val pattern = plan.patternAt(bar)
             val patternBar = plan.patternBarAt(bar)
+            val busy = EdmBand.busy(pattern)
+            fun struck(timbre: ToneSynth.Timbre, level: Pattern.Level, step: Int) =
+                with(ToneSynth) { timbre.struck(if (band) level else Pattern.Level.NORMAL, bar, step, busy) }
 
             for (step in 0 until STEPS_PER_BAR) {
                 val absoluteStep = bar * STEPS_PER_BAR + step
@@ -132,13 +140,18 @@ internal object RealtimeNotes {
                     val chord = plan.chordAt(bar, step)
                     val nextHit = pattern.nextHit(ROW_CHORD, step)
                     val gate = PlaybackEngine.holdFrames(nextHit - step, chordTimbre.maxGateSteps, bpm, sampleRate)
-                    val velocity = if (rock) pattern.levelAt(ROW_CHORD, step).gain else 1f
-                    if (guitar) {
-                        val strings = GuitarSound.strings(chord)
+                    val velocity = struck(chordTimbre, pattern.levelAt(ROW_CHORD, step), step).second
+                    if (set.gathers) {
+                        val strings = if (set.guitar) GuitarSound.strings(chord) else chord.voicing()
                         specs += NoteSpec(absoluteStep, Instrument.CHORD, strings[0], gate, chordTimbre, velocity, strings.map { it - strings[0] })
                     } else for (midi in chord.voicing()) {
                         specs += NoteSpec(absoluteStep, Instrument.CHORD, midi, gate, chordTimbre, velocity)
                     }
+                }
+
+                if (band && set == SoundSet.EDM) EdmBand.arpeggio(pattern, step, plan.chordAt(bar, step).voicing())?.let { midi ->
+                    val timbre = with(ToneSynth) { chordTimbre.arpeggiated!! }
+                    specs += NoteSpec(absoluteStep, Instrument.CHORD, midi, PlaybackEngine.holdFrames(1, 1, bpm, sampleRate), timbre, added = true)
                 }
 
                 if (pattern.isOn(ROW_BASS, step)) {
@@ -158,7 +171,10 @@ internal object RealtimeNotes {
                 val leadMidi = pattern.leadAt(patternBar, step)
                 if (Pattern.isNote(leadMidi)) {
                     val gate = leadHoldFrames(plan, bar, step, leadTimbre, bpm, sampleRate)
-                    specs += NoteSpec(absoluteStep, Instrument.LEAD, leadMidi, gate, leadTimbre)
+                    // ほかの音のメロディは、これまでどおり、いつも同じ強さで弾く。
+                    val (timbre, velocity) =
+                        if (leadTimbre.wave is ToneSynth.Waveform.Edm) struck(leadTimbre, pattern.leadLevelAt(patternBar, step), step) else leadTimbre to 1f
+                    specs += NoteSpec(absoluteStep, Instrument.LEAD, leadMidi, gate, timbre, velocity)
                 }
             }
         }
@@ -498,11 +514,11 @@ class LiveAppreciation internal constructor(
             if (stale()) return@finish
             val hits = RealtimeNotes.extractDrumHits(block.plan, block.index * Appreciation.BLOCK)
             for (hit in hits) {
-                // 強弱と高さの揺れを付けるのは、生ドラムだけ。ほかのキットは、これまでどおりの平らな音で流す。
-                val live = kit == DrumKit.LIVE
+                // 強弱を付けるのは、専用のキットだけ。ほかのキットは、これまでどおりの平らな音で流す。
+                val stage = kit.stage
                 val step = hit.absoluteStep % STEPS_PER_BAR
-                val (index, level) = if (live) DrumBuffers.hit(kit, hit.voice, hit.level, hit.bar, step) else hit.voice to 1f
-                val rate = if (live) PlaybackEngine.drumRateAt(hit.bar, step, hit.voice) else 1.0
+                val (index, level) = if (stage != null) DrumBuffers.hit(kit, hit.voice, hit.level, hit.bar, step) else hit.voice to 1f
+                val rate = if (stage?.human == true) PlaybackEngine.drumRateAt(hit.bar, step, hit.voice) else 1.0
                 add(hit.absoluteStep, Shot(hit.voice, DrumBuffers.of(ctx, kit, index), level, rate))
             }
             block.sounds = sounds
@@ -520,8 +536,8 @@ class LiveAppreciation internal constructor(
             { sound.timbre(it, status.recipe, levels) },
             sound.bass(status.recipe),
             sampleRate,
-            rock = status.recipe.guitar != null,
-            guitar = sound.toneSet(status.recipe).guitar,
+            band = status.recipe.band != null,
+            set = sound.toneSet(status.recipe),
         )
     }
 
@@ -545,7 +561,7 @@ class LiveAppreciation internal constructor(
             startStep = origin + start,
             status = status,
             chords = chords,
-            chordHits = specs.filter { it.instrument == Instrument.CHORD }.map { origin + it.absoluteStep }.toSet(),
+            chordHits = specs.filter { it.instrument == Instrument.CHORD && !it.added }.map { origin + it.absoluteStep }.toSet(),
             lead = notes(Instrument.LEAD),
             bass = notes(Instrument.BASS),
             drums = drums,
@@ -731,6 +747,10 @@ class LiveAppreciation internal constructor(
         }
         val sounds = block.sounds.remove(at % BLOCK_STEPS)
         if (sounds != null) for (shot in sounds) playShot(ctx, tune.out(shot.track), shot, time, sampleRate)
+        val beat = secondsPerStep(bpm) * 4
+        mixer!!.fm?.tempo(beat)
+        val seen = block.seen
+        if (seen.drums[at % BLOCK_STEPS] shr Voice.KICK.ordinal and 1 == 1) mixer!!.fm?.kick(time, beat)
         val fmNotes = block.fmNotes.remove(at % BLOCK_STEPS)
         if (fmNotes != null) for ((part, notes) in fmNotes.groupBy({ it.first }, { it.second })) mixer!!.fm?.play(part, notes, time, choke = false)
 

@@ -111,6 +111,7 @@ object OfflineRenderer {
                 fm = song.fm,
                 strings = song.strings,
                 guitars = song.guitars,
+                edm = song.edm,
                 arpeggioSpeed = song.arpeggioSpeed,
                 reverb = song.reverb,
                 polish = song.soundSet.polished,

@@ -87,6 +87,7 @@ internal object SoundMonitor {
         is ToneSynth.Waveform.Fm -> "FM ${wave.sound.label}"
         is ToneSynth.Waveform.Strings -> "弦 ${wave.sound.label}"
         is ToneSynth.Waveform.Guitar -> "ロック ${wave.sound.label}"
+        is ToneSynth.Waveform.Edm -> "EDM ${wave.sound.label}"
         else -> {
             val lead = ToneSynth.LeadVoice.entries.firstOrNull {
                 instrument == Instrument.LEAD && it.wave == wave && it.partials == timbre.partials && it.modulation.dutyTable == timbre.modulation.dutyTable

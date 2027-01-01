@@ -154,7 +154,7 @@ class GenreTest {
         val dance = perBar(Genre.DANCE)
         val digital = perBar(Genre.DIGITAL)
         assertTrue("ベースが 16 分で動いていない（${digital.bass}）", digital.bass >= 10.0)
-        assertTrue("ダンスと変わらない（ダンス ${dance.bass} / 打ち込み ${digital.bass}）",
+        assertTrue("EDM と変わらない（EDM ${dance.bass} / 打ち込み ${digital.bass}）",
             digital.bass > dance.bass * 2)
         assertTrue("ハットが細かくない（${digital.hat}）", digital.hat >= 11.0)
     }

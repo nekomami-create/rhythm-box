@@ -59,6 +59,9 @@ enum class DrumKit(val label: String) {
     /** 生ドラム風（[LiveKit]）。 */
     LIVE("生ドラム"),
 
+    /** EDM（[EdmKit]）。 */
+    EDM("EDM"),
+
     /** ノイズと三角波だけで組んだチップ音源のドラム。 */
     CHIP("チップ"),
 }
@@ -102,6 +105,9 @@ enum class SoundSet(val label: String) {
     /** ハードロック。歪みが深く、低いほうが太い。 */
     HEAVY("ハードロックギター"),
 
+    /** EDM。コードもベースも、重ねたノコギリ波。キックのたびに引っ込む。 */
+    EDM("EDM"),
+
     /** 加算合成（今までの音）。 */
     NORMAL("標準"),
 
@@ -111,6 +117,9 @@ enum class SoundSet(val label: String) {
 
     /** 歪んだギターで弾く音か。コードは、3 度を抜いた 3 本の弦になる（[GuitarSound.strings]）。 */
     val guitar: Boolean get() = this == GUITAR || this == HEAVY
+
+    /** 和音を、まとめて 1 つの音として鳴らすか。 */
+    val gathers: Boolean get() = guitar || this == EDM
 }
 
 /** 音程を持つ楽器。ミキサー上ではドラム 8 音色の後ろに並ぶ。 */
@@ -804,6 +813,14 @@ data class Pattern(
         )
     }
 
+    /** [bar] 小節目の旋律を [notes] に置き換える。強弱は普通に戻す。 */
+    fun withLeadsAt(bar: Int, notes: List<Int>): Pattern {
+        val index = bar.mod(leadBarCount)
+        fun others(masks: List<Int>) = List(leadBarCount) { if (it == index) 0 else leadMaskAt(masks, it) }
+        return copy(leadAccents = others(leadAccents), leadGhosts = others(leadGhosts))
+            .withLeads(leadBars.toMutableList().also { it[index] = notes })
+    }
+
     /**
      * 旋律だけを [count] 小節ぶんにする。足りないぶんは今ある小節を順に写す。
      * 強弱も音と一緒に写す（[withLeads] は音しか知らないので、写した小節の強弱が落ちる）。
@@ -1009,6 +1026,8 @@ data class Song(
     val strings: Map<StringSound, StringKnobs> = emptyMap(),
     /** ロックの楽器のつまみの位置。[fm] と同じ。 */
     val guitars: Map<GuitarSound, GuitarKnobs> = emptyMap(),
+    /** EDM の楽器のつまみの位置。 */
+    val edm: Map<EdmSound, EdmKnobs> = emptyMap(),
     /** 高速アルペジオで音を進める速さ。 */
     val arpeggioSpeed: ArpeggioSpeed = ArpeggioSpeed.NORMAL,
     /**
@@ -1053,6 +1072,7 @@ data class Song(
             SoundSet.FM -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Fm } ?: ToneSynth.LeadVoice.FM_EPIANO
             SoundSet.STRINGS -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Fm || it.wave is ToneSynth.Waveform.Strings } ?: ToneSynth.LeadVoice.FM_EPIANO
             SoundSet.GUITAR, SoundSet.HEAVY -> ToneSynth.LeadVoice.ROCK_GUITAR
+            SoundSet.EDM -> ToneSynth.LeadVoice.EDM_LEAD
             SoundSet.NORMAL -> ToneSynth.LeadVoice.SQUARE
             SoundSet.CHIP -> ToneSynth.LeadVoice.PULSE_25
         },

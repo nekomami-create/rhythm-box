@@ -105,6 +105,7 @@ object AppreciationScreen {
             fm = SongStore.song.fm,
             strings = SongStore.song.strings,
             guitars = SongStore.song.guitars,
+            edm = SongStore.song.edm,
         )
         return Excerpt.of(base, heard.plan, heard.last - blocks + 1, blocks)
     }

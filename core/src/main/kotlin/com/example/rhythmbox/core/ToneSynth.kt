@@ -117,6 +117,17 @@ object ToneSynth {
             override val patch get() = FmSound.entries.size + StringSound.entries.size + sound.ordinal
             override fun stretched(factor: Double) = copy(stretch = factor)
         }
+
+        /** EDM の重ねたノコギリ波（[EdmVoice]）。[pluck] は、弱く弾いたときの、はじく音のつまみ。 */
+        data class Edm(
+            val sound: EdmSound,
+            val knobs: EdmKnobs = sound.knobs,
+            val pluck: EdmKnobs = EdmSound.PLUCK.knobs,
+            override val stretch: Double = 1.0,
+        ) : Live {
+            override val patch get() = FmSound.entries.size + StringSound.entries.size + GuitarSound.entries.size + sound.ordinal
+            override fun stretched(factor: Double) = copy(stretch = factor)
+        }
     }
 
     /**
@@ -323,6 +334,18 @@ object ToneSynth {
             listOf(Partial(1, 1.0f), Partial(2, 0.7f), Partial(3, 0.6f), Partial(4, 0.45f), Partial(5, 0.35f)),
             wave = Waveform.Guitar(GuitarSound.LEAD),
         ),
+
+        // EDM の音。倍音の並びは、鳴らせないときの代わり。
+        EDM_LEAD(
+            "EDM リード",
+            listOf(Partial(1, 1.0f), Partial(2, 0.50f), Partial(3, 0.33f), Partial(4, 0.25f), Partial(5, 0.20f)),
+            wave = Waveform.Edm(EdmSound.LEAD),
+        ),
+        EDM_PLUCK(
+            "EDM プラック",
+            listOf(Partial(1, 1.0f), Partial(2, 0.40f), Partial(3, 0.20f), Partial(4, 0.10f)),
+            wave = Waveform.Edm(EdmSound.PLUCK),
+        ),
         SQUARE(
             "スクエア",
             listOf(Partial(1, 1.0f), Partial(3, 0.33f), Partial(5, 0.20f), Partial(7, 0.13f)),
@@ -491,12 +514,15 @@ object ToneSynth {
         strings: Map<StringSound, StringKnobs> = emptyMap(),
         /** ロックの楽器のつまみの位置（[Song.guitars]）。 */
         guitars: Map<GuitarSound, GuitarKnobs> = emptyMap(),
+        /** EDM の楽器のつまみの位置（[Song.edm]）。 */
+        edm: Map<EdmSound, EdmKnobs> = emptyMap(),
     ): Timbre = when (instrument) {
         Instrument.CHORD -> when (set) {
             SoundSet.FM -> CHORD.fm(FmSound.EPIANO, fm)
             SoundSet.STRINGS -> CHORD.strings(StringSound.GUITAR, strings)
             SoundSet.GUITAR -> CHORD.guitar(GuitarSound.POWER, guitars)
             SoundSet.HEAVY -> CHORD.guitar(GuitarSound.HEAVY, guitars)
+            SoundSet.EDM -> CHORD.edm(EdmSound.CHORD, edm)
             SoundSet.NORMAL -> CHORD
             SoundSet.CHIP -> CHIP_CHORD
         }
@@ -504,6 +530,7 @@ object ToneSynth {
             SoundSet.FM -> BASS.fm(FmSound.BASS, fm)
             SoundSet.STRINGS -> BASS.strings(StringSound.BASS, strings)
             SoundSet.GUITAR, SoundSet.HEAVY -> BASS.copy(wave = Waveform.Guitar(GuitarSound.BASS, fm.of(FmSound.BASS), guitars.of(GuitarSound.BASS)))
+            SoundSet.EDM -> BASS.edm(EdmSound.BASS, edm)
             SoundSet.NORMAL -> BASS
             SoundSet.CHIP -> CHIP_BASS
         }
@@ -514,6 +541,8 @@ object ToneSynth {
         } else if (lead.wave is Waveform.Guitar) {
             // 次の音が無くても、しばらく伸ばす。歪んだギターは、弾いたあとも音が減らない。
             LEAD.copy(partials = lead.partials, maxGateSteps = 12).guitar(lead.wave.sound, guitars)
+        } else if (lead.wave is Waveform.Edm) {
+            LEAD.copy(partials = lead.partials).edm(lead.wave.sound, edm)
         } else {
             LEAD.copy(
                 partials = lead.partials,
@@ -557,6 +586,33 @@ object ToneSynth {
         gain = sound.gain.toFloat(),
         wave = Waveform.Guitar(sound, knobs = settings.of(sound)),
     )
+
+    private fun Timbre.edm(sound: EdmSound, settings: Map<EdmSound, EdmKnobs>): Timbre = copy(
+        attack = 0.002,
+        decay = 1.0,
+        sustain = 0.95f,
+        release = 0.05,
+        gain = sound.gain.toFloat(),
+        wave = Waveform.Edm(sound, settings.of(sound), settings.of(EdmSound.PLUCK)),
+    )
+
+    /**
+     * 打ち込みの [level] で弾くときの、音色と強さ。EDM の音では、強弱が弾き方を表す（[EdmBand.strength]）。
+     * メロディは、弱く弾くと、はじく音になる。[busy] は [EdmBand.busy]。
+     */
+    fun Timbre.struck(level: Pattern.Level, bar: Int, step: Int, busy: Boolean): Pair<Timbre, Float> {
+        val edm = wave as? Waveform.Edm ?: return this to level.gain
+        return when (edm.sound) {
+            EdmSound.BASS -> this to level.gain
+            EdmSound.CHORD -> this to EdmBand.strength(level, bar, step, busy)
+            else -> (if (level == Pattern.Level.GHOST) plucked(edm) else this) to EdmBand.strength(level, bar, step, busy = true)
+        }
+    }
+
+    /** 和音の上で回る分散和音の音色。EDM の音でなければ null。 */
+    val Timbre.arpeggiated: Timbre? get() = (wave as? Waveform.Edm)?.takeIf { it.sound == EdmSound.CHORD }?.let { plucked(it) }
+
+    private fun Timbre.plucked(edm: Waveform.Edm): Timbre = copy(wave = Waveform.Edm(EdmSound.PLUCK, edm.pluck, edm.pluck, edm.stretch))
 
     /** MIDI ノート番号 -> 周波数 (Hz)。A4 = 69 = 440Hz。 */
     fun frequency(midi: Int): Double = 440.0 * 2.0.pow((midi - 69) / 12.0)

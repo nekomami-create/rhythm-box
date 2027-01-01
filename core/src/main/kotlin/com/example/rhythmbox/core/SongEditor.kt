@@ -219,12 +219,12 @@ object SongEditor {
             drumKit = DrumKit.CHIP,
             leadVoice = recipe.leadVoice,
         )
-        // ギターのジャンルは、ドラムも合わせて替える。ほかのジャンルにしたら、ふつうの音に戻す。
-        recipe.guitar != null -> song.copy(soundSet = recipe.soundSet, drumKit = recipe.drumKit, leadVoice = recipe.leadFor(recipe.soundSet))
-        song.soundSet.guitar -> song.copy(
+        // 専用の音があるジャンルは、ドラムも合わせて替える。ほかのジャンルにしたら、ふつうの音に戻す。
+        recipe.band != null -> song.copy(soundSet = recipe.soundSet, drumKit = recipe.drumKit, leadVoice = recipe.leadFor(recipe.soundSet))
+        song.soundSet.guitar || song.soundSet == SoundSet.EDM -> song.copy(
             soundSet = Song.DEFAULT_SOUND,
-            drumKit = if (song.drumKit == DrumKit.LIVE) DrumKit.NORMAL else song.drumKit,
-            leadVoice = if (song.leadVoice == ToneSynth.LeadVoice.ROCK_GUITAR) recipe.fmLead else song.leadVoice,
+            drumKit = if (song.drumKit.stage != null) DrumKit.NORMAL else song.drumKit,
+            leadVoice = if (song.leadVoice.wave.let { it is ToneSynth.Waveform.Guitar || it is ToneSynth.Waveform.Edm }) recipe.fmLead else song.leadVoice,
         )
         song.soundSet.withFmLead && song.leadVoice.wave is ToneSynth.Waveform.Fm -> song.copy(leadVoice = recipe.fmLead)
         else -> song
@@ -274,7 +274,7 @@ object SongEditor {
             val current = next.pattern(patternIndex)
             val groove = PatternGenerator.generate(recipe.pickRhythm(random), random, current.name)
             val filled = withGrooveEverywhere(current, groove)
-            val played = if (next.soundSet.guitar) recipe.arranged(filled, SongBuilder.Section.A_MELODY, random) else filled
+            val played = if (recipe.fits(next.soundSet)) recipe.arranged(filled, sectionOf(recipe), random) else filled
             next = next.withPattern(patternIndex, played)
         }
         if (options.melody) {
@@ -288,10 +288,15 @@ object SongEditor {
                 chordChanges = List(plan.barCount) { plan.changesIn(it) },
             )
             // 前の旋律に付けた強弱が新しい音に残らないよう、消してから書く。
-            next = next.withPattern(patternIndex, next.pattern(patternIndex).withLeads(emptyList()).withLeads(leads))
+            val written = next.pattern(patternIndex).withLeads(emptyList()).withLeads(leads)
+            next = next.withPattern(patternIndex, if (recipe.fits(next.soundSet)) recipe.sung(written, sectionOf(recipe)) else written)
         }
         return next
     }
+
+    /** パターン 1 つだけを作るときの弾き方。EDM は、いちばんそれらしい、盛り上がりのところにする。 */
+    private fun sectionOf(recipe: GenreRecipe): SongBuilder.Section =
+        if (recipe.band == SoundSet.EDM) SongBuilder.Section.CHORUS else SongBuilder.Section.A_MELODY
 
     /**
      * [progression] の、小節の途中で変わる和音を置いた曲。

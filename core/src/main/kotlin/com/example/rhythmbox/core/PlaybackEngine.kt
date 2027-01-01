@@ -27,9 +27,9 @@ fun panLeft(pan: Float): Float {
 
 /**
  * 仕上げを掛ける音か。チップ音源は、実機らしい素の音のまま出す
- * （もともと輪郭が立っていて、足すと耳に刺さる）。歪んだギターも、アンプの中で仕上げてある。
+ * （もともと輪郭が立っていて、足すと耳に刺さる）。歪んだギターと EDM も、音のほうで仕上げてある。
  */
-val SoundSet.polished: Boolean get() = this != SoundSet.CHIP && !guitar
+val SoundSet.polished: Boolean get() = this != SoundSet.CHIP && this != SoundSet.EDM && !guitar
 
 /** メロディを FM 音源で鳴らすのが基本の音か。 */
 val SoundSet.withFmLead: Boolean get() = this == SoundSet.FM || this == SoundSet.STRINGS
@@ -69,6 +69,8 @@ data class EngineConfig(
     val strings: Map<StringSound, StringKnobs> = emptyMap(),
     /** ロックの楽器のつまみの位置。 */
     val guitars: Map<GuitarSound, GuitarKnobs> = emptyMap(),
+    /** EDM の楽器のつまみの位置。 */
+    val edm: Map<EdmSound, EdmKnobs> = emptyMap(),
     /** 高速アルペジオで音を進める速さ。 */
     val arpeggioSpeed: ArpeggioSpeed = ArpeggioSpeed.NORMAL,
     /** 残響の量。0 で掛けない。 */
@@ -150,13 +152,16 @@ class PlaybackEngine(
     // --- 音声スレッドだけが触る状態 ---
     private val slotVoice = IntArray(maxPolyphony) { -1 }
 
-    /** 生ドラムで鳴らしている音か（[LiveKit]。番号の意味も波形の並びも違う）。 */
-    private val slotLive = BooleanArray(maxPolyphony)
-    private val liveSamples by lazy { LiveKit.samples(sampleRate) }
+    /** その音を出しているキット。ふつうのキットなら null（[StageKit] とは、番号の意味も波形の並びも違う）。 */
+    private val slotStage = arrayOfNulls<StageKit>(maxPolyphony)
 
     /** ロックの楽器の音を 1 つずつ集めて、エフェクターを掛ける。 */
     private val pedals = List(GuitarSound.entries.size) { GuitarPedals(sampleRate) }
     private var apart = FloatArray(0)
+
+    /** EDM の楽器も、1 つずつ集めて、うねりとエフェクターを掛ける。 */
+    private val channels = List(EdmSound.entries.size) { EdmChannel(sampleRate) }
+    private val pump = EdmPump(sampleRate)
     private val slotPos = DoubleArray(maxPolyphony)
 
     /** 発音ごとの読み出し速さ。1.0 から少しずらすと音の高さが変わる。 */
@@ -207,7 +212,7 @@ class PlaybackEngine(
     /** ドラムを単発で鳴らす（パッドを叩いたときのプレビュー用）。 */
     fun trigger(voice: Int) {
         // パッドはループしないので、叩いた回数で揺らす。連打しても同じ音が並ばない。
-        if (voice in 0 until DRUM_COUNT) triggerDrum(voice, jitter = hitCount[voice]++, live = config.drumKit == DrumKit.LIVE)
+        if (voice in 0 until DRUM_COUNT) triggerDrum(voice, jitter = hitCount[voice]++, stage = config.drumKit.stage)
     }
 
     /**
@@ -290,8 +295,9 @@ class PlaybackEngine(
         for (slot in 0 until maxPolyphony) {
             val voice = slotVoice[slot]
             if (voice < 0) continue
-            if (slotLive[slot]) {
-                renderLive(out, offset, count, cfg, slot)
+            val stage = slotStage[slot]
+            if (stage != null) {
+                renderStage(out, offset, count, cfg, slot, stage)
                 continue
             }
             val sample = kit[voice]
@@ -334,10 +340,10 @@ class PlaybackEngine(
         }
     }
 
-    /** 生ドラムの 1 発。波形に左右の位置と部屋の響きが入っているので、定位は傾けるだけ。 */
-    private fun renderLive(out: FloatArray, offset: Int, count: Int, cfg: EngineConfig, slot: Int) {
-        val sample = liveSamples[slotVoice[slot]]
-        val row = LiveKit.rowOf(slotVoice[slot])
+    /** [StageKit] の 1 発。波形に左右の位置と部屋の響きが入っているので、定位は傾けるだけ。 */
+    private fun renderStage(out: FloatArray, offset: Int, count: Int, cfg: EngineConfig, slot: Int, stage: StageKit) {
+        val sample = stage.samples(sampleRate)[slotVoice[slot]]
+        val row = stage.rowOf(slotVoice[slot])
         val gain = cfg.masterVolume * trackGain(cfg, row) * slotGain[slot]
         val pan = trackPan(cfg, row)
         val gainLeft = gain * panLeft(pan)
@@ -387,24 +393,35 @@ class PlaybackEngine(
         val master = cfg.masterVolume
         for (voice in toneVoices) {
             val instrument = voice.instrument ?: continue
-            if (voice.guitarSound >= 0 && pedals[voice.guitarSound].active) continue
+            if (voice.edmSound >= 0 || voice.guitarSound >= 0 && pedals[voice.guitarSound].active) continue
             val track = instrument.trackIndex
             val gain = master * trackGain(cfg, track)
             val pan = trackPan(cfg, track)
             voice.render(out, offset, count, gain * panLeft(pan), gain * panRight(pan))
         }
         for ((sound, pedal) in pedals.withIndex()) {
-            if (!pedal.active) continue
-            if (apart.size < count * CHANNELS) apart = FloatArray(count * CHANNELS)
-            apart.fill(0f, 0, count * CHANNELS)
-            for (voice in toneVoices) {
-                val track = voice.instrument?.trackIndex ?: continue
-                if (voice.guitarSound != sound) continue
-                val gain = master * trackGain(cfg, track)
-                val pan = trackPan(cfg, track)
-                voice.render(apart, 0, count, gain * panLeft(pan), gain * panRight(pan))
-            }
+            if (!pedal.active || !pedal.sounding && toneVoices.none { it.instrument != null && it.guitarSound == sound }) continue
+            gather(count, cfg) { it.guitarSound == sound }
             pedal.process(apart, 0, out, offset, count)
+        }
+        pump.advance(count)
+        for ((sound, channel) in channels.withIndex()) {
+            if (!channel.sounding && toneVoices.none { it.instrument != null && it.edmSound == sound }) continue
+            gather(count, cfg) { it.edmSound == sound }
+            channel.process(apart, out, offset, count, pump)
+        }
+    }
+
+    /** [chosen] の音だけを [apart] に集める。 */
+    private inline fun gather(count: Int, cfg: EngineConfig, chosen: (ToneVoice) -> Boolean) {
+        if (apart.size < count * CHANNELS) apart = FloatArray(count * CHANNELS)
+        apart.fill(0f, 0, count * CHANNELS)
+        for (voice in toneVoices) {
+            val track = voice.instrument?.trackIndex ?: continue
+            if (!chosen(voice)) continue
+            val gain = cfg.masterVolume * trackGain(cfg, track)
+            val pan = trackPan(cfg, track)
+            voice.render(apart, 0, count, gain * panLeft(pan), gain * panRight(pan))
         }
     }
 
@@ -466,28 +483,37 @@ class PlaybackEngine(
         for (voice in 0 until DRUM_COUNT) {
             if (pattern.isOn(voice, step)) {
                 val level = pattern.levelAt(voice, step)
-                if (cfg.drumKit == DrumKit.LIVE) {
-                    triggerDrum(LiveKit.soundAt(voice, level, bar, step), LiveKit.gainOf(level), jitterAt(bar, step, voice), live = true)
+                val stage = cfg.drumKit.stage
+                if (stage != null) {
+                    triggerDrum(stage.soundAt(voice, level, bar, step), stage.gainOf(voice, level), jitterAt(bar, step, voice), stage)
                 } else {
                     triggerDrum(voice, level.gain, jitterAt(bar, step, voice))
                 }
             }
         }
+        val beat = secondsPerStep(cfg.bpm) * 4
+        for (channel in channels) channel.follow(beat)
+        if (pattern.isOn(Voice.KICK.ordinal, step)) pump.kick(beat)
+        val busy = EdmBand.busy(pattern)
         if (pattern.isOn(ROW_CHORD, step)) {
-            val timbre = timbreOf(cfg, Instrument.CHORD)
+            val (timbre, strength) = struck(cfg, Instrument.CHORD, pattern.levelAt(ROW_CHORD, step), bar, step, busy)
             val voicing = voicingFor(cfg, plan, bar, step, chord)
             // 高速アルペジオは 1 声部で鳴らし、構成音までの距離を渡して回してもらう。
             // 歪んだギターの和音も、弦をまとめて 1 つの音にする。
-            val strums = cfg.soundSet.guitar && cfg.chordStyle == ChordStyle.BLOCK
+            val strums = cfg.soundSet.gathers && cfg.chordStyle == ChordStyle.BLOCK
             val arpeggio = if ((cfg.chordStyle.chipArpeggio || strums) && voicing.isNotEmpty()) offsetsOf(voicing) else null
             triggerChord(
                 if (strums) voicing.take(1) else cfg.chordStyle.notesAt(voicing, chordHitIndex(plan, bar, step)),
                 gateFrames(pattern.nextHit(ROW_CHORD, step) - step, timbre, cfg.bpm),
                 timbre,
-                pattern.levelAt(ROW_CHORD, step).gain,
+                strength,
                 arpeggio,
                 cfg.arpeggioSpeed.ticks,
             )
+        }
+        if (cfg.soundSet == SoundSet.EDM) EdmBand.arpeggio(pattern, step, voicingFor(cfg, plan, bar, step, chord))?.let { midi ->
+            val timbre = with(ToneSynth) { timbreOf(cfg, Instrument.CHORD).arpeggiated!! }
+            startTone(Instrument.CHORD, midi, gateFrames(1, timbre, cfg.bpm), timbre, 1f)
         }
         if (pattern.isOn(ROW_BASS, step)) {
             val timbre = timbreOf(cfg, Instrument.BASS)
@@ -510,13 +536,13 @@ class PlaybackEngine(
         }
         val leadMidi = pattern.leadAt(leadBar, step)
         if (Pattern.isNote(leadMidi)) {
-            val timbre = timbreOf(cfg, Instrument.LEAD)
+            val (timbre, strength) = struck(cfg, Instrument.LEAD, pattern.leadLevelAt(leadBar, step), bar, step, busy)
             triggerNote(
                 Instrument.LEAD,
                 leadMidi,
                 leadGate(cfg, bar, step, timbre),
                 timbre,
-                pattern.leadLevelAt(leadBar, step).gain,
+                strength,
             )
         }
 
@@ -524,6 +550,9 @@ class PlaybackEngine(
         absoluteStep++
         nextStepFrame += framesPerStep(cfg.bpm) * swingFactor(cfg.swing, step)
     }
+
+    private fun struck(cfg: EngineConfig, instrument: Instrument, level: Pattern.Level, bar: Int, step: Int, busy: Boolean) =
+        with(ToneSynth) { timbreOf(cfg, instrument).struck(level, bar, step, busy) }
 
     private fun offsetsOf(voicing: List<Int>) = IntArray(voicing.size) { voicing[it] - voicing[0] }
 
@@ -564,7 +593,7 @@ class PlaybackEngine(
     /** 「音の伸び」つまみを反映した、そのトラックの音色。 */
     private fun timbreOf(cfg: EngineConfig, instrument: Instrument): ToneSynth.Timbre =
         with(ToneSynth) {
-            val base = timbre(instrument, cfg.leadVoice, cfg.soundSet, cfg.fm, cfg.strings, cfg.guitars).withHold(
+            val base = timbre(instrument, cfg.leadVoice, cfg.soundSet, cfg.fm, cfg.strings, cfg.guitars, cfg.edm).withHold(
                 cfg.holds.getOrElse(instrument.trackIndex) { ToneSynth.DEFAULT_HOLD },
             )
             // 揺れはリードだけ。コードとベースまで揺れると土台が不安定に聞こえる。
@@ -577,9 +606,9 @@ class PlaybackEngine(
         return (limited * framesPerStep(bpm) * GATE_RATIO).toLong()
     }
 
-    private fun triggerDrum(voice: Int, velocity: Float = 1f, jitter: Int = 0, live: Boolean = false) {
-        // 生ドラムは部屋の響きが残るので、前の音を止めない。
-        val group = if (live) -1 else chokeGroups[voice]
+    private fun triggerDrum(voice: Int, velocity: Float = 1f, jitter: Int = 0, stage: StageKit? = null) {
+        // 部屋の響きまで入っている音は、前の音を止めない。
+        val group = if (stage != null) -1 else chokeGroups[voice]
         var slot = -1
         var oldest = -1
         var oldestPos = -1.0
@@ -589,7 +618,7 @@ class PlaybackEngine(
                 if (slot < 0) slot = s
                 continue
             }
-            if (!live && !slotLive[s] && chokeGroups[v] == group) {
+            if (stage == null && slotStage[s] == null && chokeGroups[v] == group) {
                 slotVoice[s] = -1 // 同じグループの音は止める
                 if (slot < 0) slot = s
             } else if (slotPos[s] > oldestPos) {
@@ -606,9 +635,9 @@ class PlaybackEngine(
         // すでに手で付けられるので、そこに乱数を重ねると打ち消し合う。
         // 高さのほうは、ほかに表現する手立てが無い。
         slotVoice[target] = voice
-        slotLive[target] = live
+        slotStage[target] = stage
         slotPos[target] = 0.0
-        slotRate[target] = PITCH_JITTER[jitter.mod(PITCH_JITTER.size)]
+        slotRate[target] = if (stage?.human == false) 1.0 else PITCH_JITTER[jitter.mod(PITCH_JITTER.size)]
         slotGain[target] = velocity
     }
 
@@ -664,6 +693,7 @@ class PlaybackEngine(
             if (quietest == null || voice.level < quietest.level) quietest = voice
         }
         (timbre.wave as? ToneSynth.Waveform.Guitar)?.let { pedals[it.sound.ordinal].set(it.knobs) }
+        (timbre.wave as? ToneSynth.Waveform.Edm)?.let { channels[it.sound.ordinal].set(it.knobs) }
         (target ?: quietest)
             ?.start(
                 instrument, midi, gate, sampleRate, timbre, velocity, arpeggio, arpeggioTicks,
@@ -684,6 +714,8 @@ class PlaybackEngine(
         reverb.clear()
         polish.clear()
         for (pedal in pedals) pedal.clear()
+        for (channel in channels) channel.clear()
+        pump.clear()
         for (voice in toneVoices) voice.silence()
         absoluteStep = 0L
         nextStepFrame = framePosition.toDouble()
@@ -707,6 +739,8 @@ class PlaybackEngine(
         reverb.clear()
         polish.clear()
         for (pedal in pedals) pedal.clear()
+        for (channel in channels) channel.clear()
+        pump.clear()
         for (voice in toneVoices) voice.silence()
         absoluteStep = 0L
         framePosition = 0L
@@ -768,6 +802,14 @@ class PlaybackEngine(
 
         private val guitarShapes = List(GuitarSound.entries.size) { GuitarShape(GuitarSound.entries[it]) }
 
+        /** EDM の音も同じ。 */
+        private val edm = EdmVoice()
+        private val edmShape = EdmShape()
+
+        /** 鳴っている EDM の楽器（[EdmSound] の番号）。ほかの音なら -1。 */
+        var edmSound = -1
+            private set
+
         /** 鳴っているロックの楽器（[GuitarSound] の番号）。ほかの音なら -1。 */
         var guitarSound = -1
             private set
@@ -805,6 +847,20 @@ class PlaybackEngine(
             val frequency = ToneSynth.frequency(midi)
             this.instrument = instrument
             guitarSound = -1
+            edmSound = -1
+            val edmWave = timbre.wave as? ToneSynth.Waveform.Edm
+            if (edmWave != null) {
+                waveKind = WAVE_EDM
+                stage = Stage.SUSTAIN
+                edmSound = edmWave.sound.ordinal
+                edmShape.set(edmWave.knobs)
+                edm.start(
+                    edmWave.sound, midi, velocity, gateFrames.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt(), sampleRate,
+                    clock, edmWave.stretch, timbre.modulation, arpeggio, edmShape,
+                )
+                level = edm.level
+                return
+            }
             val guitarWave = timbre.wave as? ToneSynth.Waveform.Guitar
             if (guitarWave != null) {
                 waveKind = WAVE_GUITAR
@@ -873,6 +929,7 @@ class PlaybackEngine(
                 is ToneSynth.Waveform.Fm -> WAVE_FM
                 is ToneSynth.Waveform.Strings -> WAVE_STRINGS
                 is ToneSynth.Waveform.Guitar -> WAVE_GUITAR
+                is ToneSynth.Waveform.Edm -> WAVE_EDM
             }
             baseDuty = duty
 
@@ -924,6 +981,8 @@ class PlaybackEngine(
                 string.release()
             } else if (waveKind == WAVE_GUITAR && stage != Stage.IDLE) {
                 guitar.release()
+            } else if (waveKind == WAVE_EDM && stage != Stage.IDLE) {
+                edm.release()
             } else if (stage != Stage.IDLE) {
                 stage = Stage.RELEASE
                 gate = 0
@@ -949,6 +1008,12 @@ class PlaybackEngine(
                 string.render(out, offset, count, stringShape, gainLeft, gainRight)
                 level = string.level
                 if (!string.sounding) silence()
+                return
+            }
+            if (waveKind == WAVE_EDM) {
+                edm.render(out, offset, count, gainLeft, gainRight)
+                level = edm.level
+                if (!edm.sounding) silence()
                 return
             }
             if (waveKind == WAVE_GUITAR) {
@@ -1063,6 +1128,7 @@ class PlaybackEngine(
             const val WAVE_FM = 5
             const val WAVE_STRINGS = 6
             const val WAVE_GUITAR = 7
+            const val WAVE_EDM = 8
 
             /** 高速アルペジオで回せる音の数。7 の和音でも足りる。 */
             const val MAX_ARPEGGIO = 8

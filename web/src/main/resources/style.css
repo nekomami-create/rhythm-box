@@ -2361,6 +2361,10 @@ input[type="text"] {
   text-align: center;
 }
 
+.synth-bank i.small {
+  font-size: 11px;
+}
+
 /* 3 文字の名前は、1 文字ずつ縦に並べる。 */
 .synth-bank i.tall {
   width: 1em;
@@ -2440,7 +2444,7 @@ input[type="text"] {
 .synth-switch {
   flex: 1;
   display: grid;
-  grid-template-columns: 4fr 3fr 3fr 5fr;
+  grid-template-columns: repeat(5, auto);
   padding: 4px;
   border-radius: 12px;
   background: var(--deep);

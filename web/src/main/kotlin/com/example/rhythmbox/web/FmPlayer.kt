@@ -1,5 +1,7 @@
 package com.example.rhythmbox.web
 
+import com.example.rhythmbox.core.EdmKnob
+import com.example.rhythmbox.core.EdmSound
 import com.example.rhythmbox.core.FmKnob
 import com.example.rhythmbox.core.FmSound
 import com.example.rhythmbox.core.GuitarKnob
@@ -14,7 +16,7 @@ import com.example.rhythmbox.core.withFmLead
 import kotlin.js.Promise
 import kotlinx.browser.window
 
-/** その場で計算して鳴らしてもらう 1 音（FM 音源・弦・ギター）。[patch] は音色の通し番号、[stretch] は音の伸び、[vibrato] は揺れの深さ。 */
+/** その場で計算して鳴らしてもらう 1 音（FM 音源・弦・ギター・EDM）。[patch] は音色の通し番号、[stretch] は音の伸び、[vibrato] は揺れの深さ。 */
 internal class FmNote(
     val patch: Int,
     val midi: Int,
@@ -34,7 +36,7 @@ internal fun ToneSynth.Timbre.fmNote(midi: Int, gateSeconds: Double, velocity: F
 }
 
 /** FM 音源と弦を読み込めなかったときは、標準の音で代わりに鳴らす。 */
-internal fun SoundSet.orStandard(): SoundSet = if (FmPlayer.failed && (withFmLead || guitar)) SoundSet.NORMAL else this
+internal fun SoundSet.orStandard(): SoundSet = if (FmPlayer.failed && (withFmLead || gathers)) SoundSet.NORMAL else this
 
 internal fun ToneSynth.LeadVoice.orStandard(): ToneSynth.LeadVoice =
     if (FmPlayer.failed && wave is ToneSynth.Waveform.Live) ToneSynth.LeadVoice.SQUARE else this
@@ -83,6 +85,25 @@ internal class FmPlayer private constructor(private val ctx: dynamic, private va
         SoundingNow.add(note.patch, time, time + if (held) HELD_SECONDS else note.gateSeconds)
     }
 
+    private var beat = 0.0
+
+    /** 1 拍の秒数。EDM のこだまを、曲の速さに合わせる。 */
+    fun tempo(seconds: Double) {
+        if (seconds == beat) return
+        beat = seconds
+        val message: dynamic = js("({ type: 'tempo' })")
+        message.beat = seconds
+        node.port.postMessage(message)
+    }
+
+    /** [time] にキックが鳴る。EDM の音は、そのたびに引っ込む。 */
+    fun kick(time: Double, beat: Double) {
+        val message: dynamic = js("({ type: 'kick' })")
+        message.time = time
+        message.beat = beat
+        node.port.postMessage(message)
+    }
+
     /** [time] に鳴っている音を、[fade] 秒の速さで消す。そのあとに鳴り始める音は消えない。 */
     fun cut(time: Double, fade: Double) {
         val message: dynamic = js("({ type: 'cut' })")
@@ -105,7 +126,8 @@ internal class FmPlayer private constructor(private val ctx: dynamic, private va
         val fm = FmSound.entries.map { sound -> song.fm.of(sound).let { knobs -> FmKnob.entries.map { knobs[it] } } }
         val strings = StringSound.entries.map { sound -> song.strings.of(sound).let { knobs -> StringKnob.entries.map { knobs[it] } } }
         val guitars = GuitarSound.entries.map { sound -> song.guitars.of(sound).let { knobs -> GuitarKnob.entries.map { knobs[it] } } }
-        message.values = (fm + strings + guitars).map { it.toTypedArray() }.toTypedArray()
+        val edm = EdmSound.entries.map { sound -> song.edm.of(sound).let { knobs -> EdmKnob.entries.map { knobs[it] } } }
+        message.values = (fm + strings + guitars + edm).map { it.toTypedArray() }.toTypedArray()
         node.port.postMessage(message)
     }
 

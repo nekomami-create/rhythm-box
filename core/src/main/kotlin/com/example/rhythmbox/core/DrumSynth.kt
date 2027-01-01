@@ -39,8 +39,8 @@ object DrumSynth {
         when (kit) {
             DrumKit.NORMAL -> renderNormal(voice, sampleRate)
             DrumKit.CHIP -> renderChip(voice, sampleRate)
-            // 生ドラムは左右のある音（[LiveKit]）。ここでは、まとめて 1 本にする。
-            DrumKit.LIVE -> LiveKit.render(voice.ordinal, sampleRate)
+            // 左右のある音のキット（[StageKit]）。ここでは、まとめて 1 本にする。
+            DrumKit.LIVE, DrumKit.EDM -> kit.stage!!.making(voice.ordinal, sampleRate).last()!!
                 .let { both -> FloatArray(both.size / CHANNELS) { (both[it * CHANNELS] + both[it * CHANNELS + 1]) / 2 } }
         }
 
