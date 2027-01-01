@@ -148,6 +148,8 @@ object Appreciation {
         val progression: ProgressionTemplate,
         /** ゲームの場面。ほかのジャンルでは null。 */
         val scene: GameScene? = null,
+        /** このブロックの終わりの [ENDING_BARS] 小節で、曲が終わるか。次のブロックからジャンルが替わる。 */
+        val ending: Boolean = false,
     ) {
         /** 画面に出す、曲調の名前。「ゲーム（街）」のように、場面まで入れる。 */
         val label: String get() = if (scene == null) genre.label else "${genre.label}（${scene.label}）"
@@ -232,6 +234,7 @@ object Appreciation {
                 section = PHRASE_SECTIONS[(era.blocksPlayed - 1).mod(PHRASE_BLOCKS)],
                 progression = latest,
                 scene = era.scene,
+                ending = wander && era.closed,
             )
 
         init {
@@ -337,6 +340,14 @@ object Appreciation {
                 chordChanges = movements,
             )
             pattern = pattern.withLeads(leads)
+            // ジャンルが替わる前は、[ending] と同じ終わり方にする。
+            if (endsEra && wander) {
+                val rest = BLOCK - ENDING_BARS
+                finale(pattern, soundingKey, chords.last()).toList().forEachIndexed { i, bar ->
+                    pattern = pattern.withGrid(rest + i, bar.gridAt(0))
+                        .withLeads(pattern.leadBars.toMutableList().also { it[rest + i] = bar.leadBars.first() })
+                }
+            }
             previousLead = leads.lastOrNull()
 
             val index = mutablePatterns.size
@@ -358,8 +369,15 @@ object Appreciation {
             val chords = MutableList(ENDING_BARS) { Chord() }
             landOnTonic(chords, key)
             val (fifth, tonic) = chords
-            val bars = mutablePatterns[block]
+            val (going, held) = finale(mutablePatterns[block], key, tonic)
+            return PlaybackPlan(
+                listOf(going, held, Pattern("休み")),
+                List(BLOCK) { Bar(patternIndex = it.coerceAtMost(ENDING_BARS), chord = if (it == 0) fifth else tonic, patternBar = 0) },
+            )
+        }
 
+        /** [bars] のリズムと旋律の続きになる、曲を終わらせる 2 小節（V7 と I の打ち込み）。 */
+        private fun finale(bars: Pattern, key: MusicKey, tonic: Chord): Pair<Pattern, Pattern> {
             val scale = key.diatonicChords().map { it.root }
             // 直前の旋律に近い高さの主音へ、上から 1 段ずつ下りる。
             val near = (0 until BLOCK).flatMap { bar -> List(STEPS_PER_BAR) { bars.leadAt(bar, it) } }.filter(Pattern::isNote)
@@ -373,10 +391,7 @@ object Appreciation {
             val going = PatternGenerator.fill(bars.at(0), random).withLeads(listOf(down)).copy(name = "終止", chords = emptyList())
             var held = Pattern("終止").withLeads(listOf(last))
             for (row in listOf(Voice.KICK.ordinal, Voice.OPEN_HAT.ordinal, ROW_CHORD, ROW_BASS)) held = held.toggle(row, 0)
-            return PlaybackPlan(
-                listOf(going, held, Pattern("休み")),
-                List(BLOCK) { Bar(patternIndex = it.coerceAtMost(ENDING_BARS), chord = if (it == 0) fifth else tonic, patternBar = 0) },
-            )
+            return going to held
         }
 
         /** そのブロックのパターンに付ける、見分けが付けばいいだけの名前。 */

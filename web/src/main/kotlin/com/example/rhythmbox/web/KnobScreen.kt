@@ -75,11 +75,14 @@ internal object KnobScreen {
     private val song: Song get() = SongStore.song
     private val values: List<Float> get() = bank.read(song, chosen)
 
+    /** 音色を見せて変える曲。鑑賞モードを流しているあいだは、聴こえている曲にする。つまみの位置は [song] のもの。 */
+    private val heard: Song get() = AppreciationScreen.soundNow ?: song
+
     /**
-     * 選んでいる音色の音源で、開いている曲が鳴っているか。標準の音の曲では、どの音色も選ばれていないことにし、
-     * ▶ も標準の音で鳴らす。
+     * 選んでいる音色の音源で、曲が鳴っているか。標準の音の曲では、どの音色も
+     * 選ばれていないことにし、▶ も標準の音で鳴らす。
      */
-    private val used: Boolean get() = bank.set == mainSound(song)
+    private val used: Boolean get() = bank.set == mainSound(heard)
 
     /** 選んでいる音色を鳴らせるか。つまみも、このときだけ動く。 */
     private val live: Boolean get() = used && !FmPlayer.failed
@@ -87,8 +90,9 @@ internal object KnobScreen {
     private val note: String
         get() = when {
             FmPlayer.failed -> "音を作る部品を読み込めなかったので、標準の音で鳴らしています。ページを再読み込みすると、直ることがあります。"
+            used && AppreciationScreen.soundNow != null -> "鑑賞モードで流れている曲の音を変えられます。音色とつまみの位置は、開いている曲にも保存されます。"
             used -> "つまみの位置は、開いている曲に保存されます。鑑賞モードの音も、同じつまみの位置で鳴ります。"
-            else -> "開いている曲は、${if (mainSound(song) == null) "ゲーム機の音" else "標準の音"}で鳴ります。「エレピ」や「ギター」などを押すと、曲の音も FM音源や弦に替わります。"
+            else -> "${if (AppreciationScreen.soundNow != null) "流れている曲" else "開いている曲"}は、${if (mainSound(heard) == null) "ゲーム機の音" else "標準の音"}で鳴ります。「エレピ」や「ギター」などを押すと、曲の音も FM音源や弦に替わります。"
         }
 
     private var octave = 0
@@ -136,7 +140,7 @@ internal object KnobScreen {
         )
         part<HTMLButtonElement>("melody").onclick = {
             val voice = melodyVoice(patch)
-            if (voice != null) changeSound { it.copy(leadVoice = voice) }
+            if (voice != null) changeSound(heard.copy(leadVoice = voice))
         }
         part<HTMLButtonElement>("down").onclick = { shift(-1) }
         part<HTMLButtonElement>("up").onclick = { shift(1) }
@@ -161,7 +165,7 @@ internal object KnobScreen {
 
     /** 曲の音が、別の画面や「戻す」で変わっていたら、選んでいる音色もそろえる。 */
     private fun follow() {
-        if (!used) pick(mainSound(song))
+        if (!used) pick(mainSound(heard))
     }
 
     private fun pick(set: SoundSet?) {
@@ -176,20 +180,30 @@ internal object KnobScreen {
     /** 開いている曲の音を [next] にそろえる。 */
     private fun use(next: SoundSet) {
         pick(next)
-        val now = mainSound(song)
+        val before = heard
+        val now = mainSound(before)
         if (now == next) {
             redraw()
             if (playing) play()
             return
         }
-        former[now ?: SoundSet.NORMAL] = Triple(song.id, song.soundSet, song.leadVoice)
+        former[now ?: SoundSet.NORMAL] = Triple(song.id, before.soundSet, before.leadVoice)
         val back = former[next]?.takeIf { it.first == song.id }
-        changeSound { if (back == null) it.withSounds(next) else it.copy(soundSet = back.second, leadVoice = back.third) }
+        changeSound(
+            when {
+                // FM 音源と弦のあいだでは、選んであったメロディの音色を残す。
+                next != SoundSet.NORMAL && before.leadVoice.wave is ToneSynth.Waveform.Live -> before.copy(soundSet = next)
+                back != null -> before.copy(soundSet = back.second, leadVoice = back.third)
+                else -> before.withSounds(next)
+            },
+        )
         if (playing) play()
     }
 
-    private fun changeSound(change: (Song) -> Song) {
-        SongStore.update(change)
+    /** 曲の音源とメロディの音色を [next] と同じにする。鑑賞モードを流していれば、流れている音も。 */
+    private fun changeSound(next: Song) {
+        AppreciationScreen.changeVoices(next)
+        SongStore.update { it.copy(soundSet = next.soundSet, leadVoice = next.leadVoice) }
         SoundDialog.changed()
         redraw()
     }
@@ -206,18 +220,19 @@ internal object KnobScreen {
     }
 
     private fun plays(instrument: Instrument, patch: Patch): Boolean {
-        val wave = ToneSynth.timbre(instrument, song.leadVoice, song.soundSet).wave
+        val wave = ToneSynth.timbre(instrument, heard.leadVoice, heard.soundSet).wave
         return (wave as? ToneSynth.Waveform.Live)?.patch == patch.wave.patch
     }
 
     /** 画面を、開いている曲に合わせる。 */
     fun redraw() {
         follow()
+        shownSound = heard.soundSet to heard.leadVoice
         for ((each, button) in soundButtons) {
             button.setAttribute("aria-pressed", (each === patch && used).toString())
             button.querySelector("span")!!.textContent = partsOf(each)
         }
-        val now = mainSound(song)
+        val now = mainSound(heard)
         for ((name, each) in listOf("standard" to SoundSet.NORMAL, "fm" to SoundSet.FM, "strings" to SoundSet.STRINGS)) {
             part<HTMLElement>(name).setAttribute("aria-pressed", (each == now).toString())
         }
@@ -226,7 +241,7 @@ internal object KnobScreen {
         part<HTMLButtonElement>("reset").disabled = !live || values == patch.start
         resetAll?.refresh()
         val voice = melodyVoice(patch)
-        part<HTMLButtonElement>("melody").disabled = !live || voice == null || song.leadVoice == voice
+        part<HTMLButtonElement>("melody").disabled = !live || voice == null || heard.leadVoice == voice
         part<HTMLButtonElement>("down").disabled = octave == -OCTAVES
         part<HTMLButtonElement>("up").disabled = octave == OCTAVES
         part<HTMLElement>("play").showPlaying(playing)
@@ -561,8 +576,12 @@ internal object KnobScreen {
         pen.stroke()
     }
 
+    /** 画面に出してある音源とメロディの音色。鑑賞モードでは、ジャンルと一緒に替わることがある。 */
+    private var shownSound: Pair<SoundSet, ToneSynth.LeadVoice>? = null
+
     /** 鳴っている音色の、ボタンの枠を光らせる。つまみで変えられる音が、ひと目で分かるように。 */
     private fun drawGlow() {
+        if (shownSound != heard.soundSet to heard.leadVoice) redraw()
         val time = MixerGraph.scope?.context?.currentTime as? Double ?: return
         for ((patch, button) in soundButtons) {
             val glow = ((SoundingNow.glow(patch.wave.patch, time) * 20).roundToInt() / 20.0).toString()

@@ -343,10 +343,22 @@ class AppreciationTest {
                     assertTrue("同じジャンルは続かない", now.genre != status.genre)
                     assertEquals("句の区切りで替わる", 0, played % 4)
                     assertTrue("$seed: ${status.genre} が $seconds 秒", seconds in 60.0..126.0)
-                    assertEquals("主和音に着地してから替わる", status.key.tonic, stream.plan().chordAt(bars - 1).root)
+                    val plan = stream.plan()
+                    assertEquals("主和音に着地してから替わる", status.key.tonic, plan.chordAt(bars - 1).root)
+                    assertTrue("替わる前のブロックだけが、終わりを名乗る", status.ending && !now.ending)
+                    val last = plan.patternAt(bars - 1)
+                    for (row in 0 until STEP_ROW_COUNT) for (step in 1 until STEPS_PER_BAR) {
+                        assertTrue("締めは頭の 1 度だけ", !last.isOn(row, step))
+                    }
+                    assertTrue("コードとベースは鳴らす", last.isOn(ROW_CHORD, 0) && last.isOn(ROW_BASS, 0))
+                    val melody = (bars - 2 until bars).flatMap { bar -> List(STEPS_PER_BAR) { plan.patternAt(bar).leadAt(plan.patternBarAt(bar), it) } }.filter(Pattern::isNote)
+                    assertEquals("旋律は 4 拍で下りて主音に着く", 5, melody.size)
+                    assertTrue(melody.zipWithNext().all { (high, low) -> high > low })
+                    assertEquals(plan.chordAt(bars - 1).root.mod(12), melody.last().mod(12))
                     seconds = 0.0
                 } else {
                     assertEquals(status.genre, now.genre)
+                    assertTrue(!status.ending)
                 }
                 status = now
             }

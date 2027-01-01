@@ -63,6 +63,20 @@ object AppreciationScreen {
         engine?.remake()
     }
 
+    /** 流れている音の音色を、曲の形にしたもの。流れていなければ null。 */
+    val soundNow: Song? get() = engine?.takeIf { sounding }?.let { sound.on(mix, it.status.recipe) }
+
+    /** 流れている音を [next] の音源とメロディの音色にする。替えないほうは、ジャンルまかせのまま残す。 */
+    fun changeVoices(next: Song) {
+        val now = soundNow ?: return
+        changeSound(
+            sound.copy(
+                soundSet = if (next.soundSet == now.soundSet) sound.soundSet else next.soundSet,
+                leadVoice = if (next.leadVoice == now.leadVoice) sound.leadVoice else next.leadVoice,
+            ),
+        )
+    }
+
     /** FM 音源と弦のつまみは、開いている曲と同じ位置にする。 */
     fun applyKnobs() {
         graph?.fm?.knobs(SongStore.song)
@@ -220,9 +234,10 @@ object AppreciationScreen {
             // ほかの画面を見ているあいだは描かない（音は続く）。
             if (currentScreen == "appreciate") {
                 picture.frame(live, timestamp)
-                live.heardStep()?.let { showInfo(live, it.toInt()) }
+                val step = live.heardStep()?.toInt()
+                if (step != null) showInfo(live, step)
                 val status = byId<HTMLElement>("appr-status")
-                val text = if (live.changing) CHANGING else PLAYING
+                val text = if (live.changing || step != null && live.endingAt(step)) CHANGING else PLAYING
                 if (status.textContent != text) status.textContent = text
             }
             rafHandle = window.requestAnimationFrame(::frame)
@@ -230,7 +245,7 @@ object AppreciationScreen {
         rafHandle = window.requestAnimationFrame(::frame)
     }
 
-    private const val PLAYING = "再生中です。「■」を押すまで、新しい曲が続きます。"
+    private const val PLAYING = "再生中です。「■」で止まります。"
     private const val CHANGING = "今の曲を締めくくっています…"
 
     private var shown: List<String>? = null
@@ -288,7 +303,23 @@ object AppreciationScreen {
             }
             bars.appendChild(bar)
         }
+        fit(bars)
     }
+
+    /** 4 小節が 2 行に収まるまで、コードの文字を縮める。 */
+    private fun fit(bars: HTMLElement) {
+        var size = 1.0
+        bars.style.setProperty("--fit", "1")
+        while (size > SMALLEST && bars.scrollWidth > bars.clientWidth) {
+            size -= 0.05
+            bars.style.setProperty("--fit", size.toString())
+        }
+    }
+
+    private const val SMALLEST = 0.7
+
+    /** [LONG_NAME] 文字以上のコード名は、小さめに出す。 */
+    private const val LONG_NAME = 5
 
     /** 和音・場所・ジャンルと調とテンポ（本家と同じ中身）。変わったときだけ書き換える。 */
     private fun showInfo(texts: List<String>?) {
@@ -297,5 +328,6 @@ object AppreciationScreen {
         listOf("appr-chord", "appr-section", "appr-scene").forEachIndexed { index, id ->
             byId<HTMLElement>(id).textContent = texts?.get(index) ?: ""
         }
+        byId<HTMLElement>("appr-chord").classList.toggle("long", (texts?.first()?.length ?: 0) >= LONG_NAME)
     }
 }

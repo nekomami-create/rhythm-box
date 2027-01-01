@@ -307,6 +307,9 @@ class LiveAppreciation internal constructor(
         /** 少しずつ進める用意の残り。1 つが長くならないよう、[CHUNK_SIZE] 音ずつに分ける。 */
         val work = ArrayDeque<() -> Unit>()
 
+        /** [index] 番目のブロックの終わりで、曲が終わるか（おまかせで、ジャンルが替わる前）。 */
+        fun ends(index: Int): Boolean = blocks[index]?.seen?.status?.ending == true
+
         private val outs = HashMap<Int, dynamic>()
 
         fun out(track: Int): dynamic {
@@ -338,11 +341,19 @@ class LiveAppreciation internal constructor(
     /** 選んだ曲調が、まだ聞こえていない。 */
     val changing: Boolean get() = pending != null || tunes.last().origin > (heardStep() ?: 0.0)
 
+    /** [step] で、おまかせの曲が終わりの 2 小節に入っている。 */
+    fun endingAt(step: Int): Boolean {
+        val seen = seenAt(step) ?: return false
+        return seen.status.ending && seen.chords.size == BLOCK_STEPS && step - seen.startStep >= BLOCK_STEPS - ENDING_STEPS
+    }
+
     /** いちばん新しい曲調が始まるステップ。 */
     val turnStep: Int get() = tunes.last().origin
 
     /** いまの（替わる途中なら、次の）テンポ。 */
-    val bpm: Int get() = tunes.last().let { it.blocks[blockAt(it)] ?: it.blocks.values.first() }.seen.status.bpm
+    val bpm: Int get() = status.bpm
+
+    val status: Appreciation.Status get() = tunes.last().let { it.blocks[blockAt(it)] ?: it.blocks.values.first() }.seen.status
 
     /** 最近作った音。古いものから捨てる。 */
     private val recentSounds = LinkedHashMap<RealtimeNotes.NoteSpec, dynamic>()
@@ -599,8 +610,15 @@ class LiveAppreciation internal constructor(
         } else {
             // 音を作り、絵がなじむ間をとって、1 拍は先にする。
             val line = (absoluteStep + TURN_STEPS + STEPS_PER_BAR - 1) / STEPS_PER_BAR * STEPS_PER_BAR
-            // 始まったばかりの曲は、終わらせるほど鳴っていない。
-            if (line - now.origin < ENDING_STEPS) line else line + close(now, line)
+            val at = line - now.origin
+            val rest = BLOCK_STEPS - at % BLOCK_STEPS
+            when {
+                // 始まったばかりの曲は、終わらせるほど鳴っていない。
+                at < ENDING_STEPS || rest == BLOCK_STEPS && now.ends(at / BLOCK_STEPS - 1) -> line
+                // おまかせで、ちょうど終わるところだった。
+                rest <= ENDING_STEPS && now.ends(at / BLOCK_STEPS) -> line + rest
+                else -> line + close(now, line)
+            }
         }
         next.turn = turns
         for (block in next.blocks.values) block.seen = seenBlock(block.plan, block.index, block.seen.status, next.origin)
@@ -612,7 +630,7 @@ class LiveAppreciation internal constructor(
     private fun close(now: Tune, line: Int): Int {
         val at = (line - now.origin) / BLOCK_STEPS
         val sounding = now.blocks[at] ?: return 0
-        val status = sounding.seen.status.copy(progression = Appreciation.ENDING, section = SongBuilder.Section.OUTRO)
+        val status = sounding.seen.status.copy(progression = Appreciation.ENDING, section = SongBuilder.Section.OUTRO, ending = false)
         val plan = now.stream.ending(at)
         val ending = Tune(now.stream, closing = true)
         ending.origin = line

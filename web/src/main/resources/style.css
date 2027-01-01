@@ -966,7 +966,7 @@ button.secondary:disabled {
   position: absolute;
   top: 14px;
   left: 18px;
-  right: 196px;
+  right: 218px;
   pointer-events: none;
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
 }
@@ -975,6 +975,13 @@ button.secondary:disabled {
   font-size: 44px;
   font-weight: 700;
   line-height: 1.1;
+  white-space: nowrap;
+}
+
+/* D#sus4 のような長い名前。右の枠に重ならない大きさにする。 */
+.appr-chord.long {
+  font-size: 30px;
+  line-height: 1.6;
 }
 
 .appr-section {
@@ -996,7 +1003,7 @@ button.secondary:disabled {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  width: 172px;
+  width: 196px;
   pointer-events: none;
 }
 
@@ -1031,21 +1038,23 @@ button.secondary:disabled {
 
 .appr-bars {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 3px 8px;
+  grid-template-columns: repeat(2, minmax(max-content, 1fr));
+  gap: 3px 6px;
   margin-top: 4px;
 }
 
+/* 1 小節は 1 行。収まらないときは、AppreciationScreen.kt が文字（--fit）を縮める。 */
 .appr-bars span {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0 4px;
+  gap: 0 2px;
+  min-width: 0;
 }
 
 .appr-bars i {
   padding: 0 3px;
   border-radius: 4px;
-  font-size: 12px;
+  font-size: calc(12px * var(--fit, 1));
+  white-space: nowrap;
   font-style: normal;
 }
 
@@ -1066,12 +1075,16 @@ button.secondary:disabled {
     font-size: 29px;
   }
 
+  .appr-chord.long {
+    font-size: 23px;
+  }
+
   .appr-progressions {
-    width: 150px;
+    width: min(184px, 57%);
   }
 
   .appr-info {
-    right: 172px;
+    right: calc(min(184px, 57%) + 20px);
   }
 }
 
