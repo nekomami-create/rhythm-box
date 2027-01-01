@@ -1,3 +1,5 @@
+import org.apache.tools.ant.filters.ReplaceTokens
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.kotlin.serialization)
@@ -42,12 +44,13 @@ kotlin {
 // FM 音源を動かす束（:web-fm）も、同じ場所に置いて配る。
 evaluationDependsOn(":web-fm")
 
-// ホームに出すバージョン。公開するときに、web.yml が日時を渡す。
-val appVersion = providers.environmentVariable("APP_VERSION").orElse("開発版").get()
 tasks.named<Copy>("jsProcessResources") {
-    inputs.property("appVersion", appVersion)
+    // ホームに出すバージョン。公開するときに、web.yml が日時を渡す。
+    // スクリプトの変数や関数を filter に渡すと、設定キャッシュに入れられず失敗する。
+    val version = providers.environmentVariable("APP_VERSION").orElse("開発版").get()
+    inputs.property("appVersion", version)
     filteringCharset = "UTF-8"
-    filesMatching("index.html") { filter { line -> line.replace("@version@", appVersion) } }
+    filesMatching("index.html") { filter<ReplaceTokens>("tokens" to mapOf("version" to version)) }
     from(project(":web-fm").tasks.named("jsBrowserDistribution")) {
         include("fm-voices.js", "fm-processor.js")
     }
