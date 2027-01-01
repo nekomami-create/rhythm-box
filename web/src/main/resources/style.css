@@ -2598,3 +2598,44 @@ input[type="text"] {
     font-size: 12px;
   }
 }
+
+/* 左右に払ってタブを移ったとき。 */
+main.flick-next,
+main.flick-back {
+  overflow-x: clip;
+}
+
+main.flick-next > .screen.active {
+  animation: flick-next 180ms ease-out;
+}
+
+main.flick-back > .screen.active {
+  animation: flick-back 180ms ease-out;
+}
+
+@keyframes flick-next {
+  from {
+    opacity: 0.3;
+    transform: translateX(40px);
+  }
+}
+
+@keyframes flick-back {
+  from {
+    opacity: 0.3;
+    transform: translateX(-40px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  main > .screen.active {
+    animation: none !important;
+  }
+}
+
+/* 払う動きで、ブラウザが前のページへ戻らないようにする。 */
+@media (pointer: coarse) {
+  html {
+    overscroll-behavior-x: none;
+  }
+}

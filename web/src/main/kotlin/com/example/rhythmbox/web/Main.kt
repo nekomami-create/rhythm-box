@@ -33,6 +33,7 @@ fun main() {
         Tools.init()
         LeaveGuard.init()
         ScreenLock.init()
+        TabFlick.init()
         Tips.init()
         Tutorial.init()
         HelpContent.render()
