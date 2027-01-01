@@ -1,8 +1,6 @@
 package com.example.rhythmbox.web
 
 import com.example.rhythmbox.core.Appreciation
-import com.example.rhythmbox.core.DrumKit
-import com.example.rhythmbox.core.DrumSynth
 import com.example.rhythmbox.core.Excerpt
 import com.example.rhythmbox.core.GameScene
 import com.example.rhythmbox.core.Genre
@@ -28,8 +26,6 @@ import org.w3c.dom.HTMLElement
  */
 object AppreciationScreen {
     private val sampleRate = PlaybackEngine.DEFAULT_SAMPLE_RATE
-    private val drumSamples by lazy { DrumSynth.renderAll(sampleRate) }
-    private val chipDrumSamples by lazy { DrumSynth.renderAll(sampleRate, DrumKit.CHIP) }
 
     private var engine: LiveAppreciation? = null
     private var rafHandle: Int? = null
@@ -159,7 +155,7 @@ object AppreciationScreen {
         window.setTimeout({
             try {
                 val asked = genre to scene
-                val live = LiveAppreciation(genre, scene, drumSamples, chipDrumSamples, ::outlet, { sound to mix }, sampleRate)
+                val live = LiveAppreciation(genre, scene, ::outlet, { sound to mix }, sampleRate)
                 engine = live
                 live.start start@{
                     if (engine !== live) {

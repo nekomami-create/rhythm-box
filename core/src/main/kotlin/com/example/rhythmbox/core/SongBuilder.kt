@@ -204,6 +204,8 @@ object SongBuilder {
                 .withBarCount(BLOCK)
                 .withRhythmAt(BLOCK - 1, PatternGenerator.fill(generated, random))
             changes.forEachIndexed { bar, moves -> pattern = pattern.withChangesAt(bar, moves) }
+            // ギターの弾き方は、ギターの音で鳴らす曲にだけ付ける。
+            if (base.soundSet.guitar) pattern = recipe.arranged(pattern, SECTION_TEMPLATE.first { it.patternIndex == patternIndex }.section, random)
             if (withMelody) {
                 // ブロックのコード 1 つにつき 1 小節ぶんの旋律を作る。
                 val leads = MelodyGenerator.generateBars(

@@ -156,9 +156,9 @@ class StringSynthTest {
         fun wave(instrument: Instrument) = ToneSynth.timbre(instrument, song.leadVoice, song.soundSet, song.fm, song.strings).wave
         assertEquals(StringSound.GUITAR, (wave(Instrument.CHORD) as ToneSynth.Waveform.Strings).sound)
         assertEquals(StringSound.BASS, (wave(Instrument.BASS) as ToneSynth.Waveform.Strings).sound)
-        assertEquals(ToneSynth.LeadVoice.FM_BRASS, SongEditor.withGenreSound(song, Genre.ROCK.recipe()).leadVoice)
+        assertEquals(ToneSynth.LeadVoice.FM_BRASS, SongEditor.withGenreSound(song, Genre.DANCE.recipe()).leadVoice)
         val koto = song.copy(leadVoice = ToneSynth.LeadVoice.STRING_KOTO)
-        assertEquals(koto, SongEditor.withGenreSound(koto, Genre.ROCK.recipe()))
+        assertEquals(koto, SongEditor.withGenreSound(koto, Genre.DANCE.recipe()))
         assertEquals(SoundSet.CHIP, SongEditor.withGenreSound(song, GameScene.BOSS.recipe()).soundSet)
         assertEquals(SoundSet.FM, Song.newSong("a", "b").soundSet)
     }

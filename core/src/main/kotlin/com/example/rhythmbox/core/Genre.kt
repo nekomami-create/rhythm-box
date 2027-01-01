@@ -546,16 +546,25 @@ data class GenreRecipe(
     val bassStyle: BassStyle = BassStyle.ROOT,
     /** FM 音源で鳴らすときのリードの音色。 */
     val fmLead: ToneSynth.LeadVoice = ToneSynth.LeadVoice.FM_EPIANO,
+    /** 歪んだギターで弾くジャンルなら、そのギター。リズムもギターの弾き方にする（[RockBand]）。 */
+    val guitar: SoundSet? = null,
 ) {
     /** [set] で鳴らすときの、このジャンルに合うリードの音色。 */
     fun leadFor(set: SoundSet): ToneSynth.LeadVoice = when (set) {
         SoundSet.FM, SoundSet.STRINGS -> fmLead
+        SoundSet.GUITAR, SoundSet.HEAVY -> ToneSynth.LeadVoice.ROCK_GUITAR
         SoundSet.NORMAL -> ToneSynth.LeadVoice.SQUARE
         SoundSet.CHIP -> leadVoice
     }
 
     /** 音を選んでいないときに、このジャンルを鳴らす音。 */
-    val soundSet: SoundSet get() = if (chip) SoundSet.CHIP else Song.DEFAULT_SOUND
+    val soundSet: SoundSet get() = if (chip) SoundSet.CHIP else guitar ?: Song.DEFAULT_SOUND
+
+    val drumKit: DrumKit get() = if (chip) DrumKit.CHIP else if (guitar != null) DrumKit.LIVE else DrumKit.NORMAL
+
+    /** ギターのジャンルなら、[pattern] を [section] の弾き方にする。ほかのジャンルでは、そのまま。 */
+    fun arranged(pattern: Pattern, section: SongBuilder.Section, random: Random): Pattern =
+        if (guitar == null) pattern else RockBand.arrange(pattern, section, hard = guitar == SoundSet.HEAVY, random = random)
 
     fun pickBpm(random: Random = Random.Default): Int =
         bpmRange.first + random.nextInt(bpmRange.last - bpmRange.first + 1)
@@ -699,7 +708,8 @@ enum class Genre(
             ProgressionTemplate.ANCIENTS_BREAK,
         ),
         MelodyDensity.NORMAL,
-        bassStyle = BassStyle.FIFTH,
+        // ギターの下で、ルートを 8 分で弾き続ける。
+        bassStyle = BassStyle.ROOT,
     ),
     HARD_ROCK(
         "ハードロック",
@@ -904,6 +914,11 @@ enum class Genre(
         fmLead = when (this) {
             ROCK, HARD_ROCK, DANCE, DIGITAL, VOCALOID -> ToneSynth.LeadVoice.FM_BRASS
             else -> ToneSynth.LeadVoice.FM_EPIANO
+        },
+        guitar = when (this) {
+            ROCK -> SoundSet.GUITAR
+            HARD_ROCK -> SoundSet.HEAVY
+            else -> null
         },
     )
 

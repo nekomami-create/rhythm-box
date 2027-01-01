@@ -43,6 +43,18 @@ object MidiExporter {
         Instrument.LEAD to (2 to 80), // シンセリード
     )
 
+    /** 歪んだギターの曲の、GM の音色番号。 */
+    private const val DISTORTION_GUITAR = 30
+    private const val PICKED_BASS = 34
+    private const val CRASH = 49
+
+    private fun programOf(song: Song, instrument: Instrument): Int = when {
+        instrument == Instrument.LEAD && song.leadVoice == ToneSynth.LeadVoice.ROCK_GUITAR -> DISTORTION_GUITAR
+        instrument == Instrument.CHORD && song.soundSet.guitar -> DISTORTION_GUITAR
+        instrument == Instrument.BASS && song.soundSet.guitar -> PICKED_BASS
+        else -> PROGRAMS.getValue(instrument).second
+    }
+
     /** 強さを MIDI のベロシティに移す。 */
     private fun velocityOf(level: Pattern.Level): Int = when (level) {
         Pattern.Level.GHOST -> 54
@@ -79,7 +91,8 @@ object MidiExporter {
                         start = start,
                         // 打楽器は長さを持たないので、短く置いて切る。
                         length = TICKS_PER_STEP / 2,
-                        midi = DRUM_NOTES.getValue(voice),
+                        midi = if (song.drumKit == DrumKit.LIVE && LiveKit.isCrash(voice.ordinal, pattern.levelAt(voice.ordinal, step))) CRASH
+                        else DRUM_NOTES.getValue(voice),
                         velocity = velocityOf(pattern.levelAt(voice.ordinal, step)),
                     )
                 }
@@ -92,7 +105,9 @@ object MidiExporter {
                     // 繋がりを解いた結果はプランが持っているので、そこから取る。
                     val voicing =
                         if (song.chordVoicing.smooth) plan.voicingAt(bar, step) else chord.voicing()
-                    val notes = if (song.chordVoicing.lowRoot && !song.chordStyle.chipArpeggio) {
+                    val notes = if (song.soundSet.guitar) {
+                        GuitarSound.strings(chord)
+                    } else if (song.chordVoicing.lowRoot && !song.chordStyle.chipArpeggio) {
                         listOf(Voicing.lowRoot(chord)) + voicing
                     } else {
                         voicing
@@ -137,8 +152,8 @@ object MidiExporter {
         tracks += tempoTrack(song)
         for ((instrument, notes) in parts) {
             if (notes.isEmpty()) continue
-            val (channel, program) = PROGRAMS.getValue(instrument)
-            tracks += noteTrack(instrument.label, channel, program, notes)
+            val channel = PROGRAMS.getValue(instrument).first
+            tracks += noteTrack(instrument.label, channel, programOf(song, instrument), notes)
         }
         if (drums.isNotEmpty()) tracks += noteTrack("ドラム", DRUM_CHANNEL, null, drums)
         return file(tracks)

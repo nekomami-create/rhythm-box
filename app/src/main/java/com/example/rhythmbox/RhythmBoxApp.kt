@@ -7,6 +7,7 @@ import com.example.rhythmbox.audio.AudioExporter
 import com.example.rhythmbox.audio.AudioOutput
 import com.example.rhythmbox.core.DrumKit
 import com.example.rhythmbox.core.DrumSynth
+import com.example.rhythmbox.core.LiveKit
 import com.example.rhythmbox.core.PlaybackEngine
 import com.example.rhythmbox.files.FileExporter
 import com.example.rhythmbox.playback.KeepAlive
@@ -81,6 +82,9 @@ class RhythmBoxApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         // 音源の合成に少し時間がかかるので、起動直後に裏で作っておく。
-        Thread({ container.engine }, "rhythmbox-warmup").start()
+        Thread({
+            container.engine
+            LiveKit.samples(container.sampleRate)
+        }, "rhythmbox-warmup").start()
     }
 }

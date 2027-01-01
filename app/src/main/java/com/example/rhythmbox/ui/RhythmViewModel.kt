@@ -528,7 +528,6 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
         val plan = stream.plan()
         currentPlan = plan
         val recipe = stream.status.recipe
-        val chip = recipe.chip
         engine.config = EngineConfig(
             plan = plan,
             bpm = stream.status.bpm,
@@ -536,10 +535,10 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
             // 鑑賞モードのように延々流すとしつこいため）。
             chordStyle = ChordStyle.BLOCK,
             leadVoice = recipe.leadFor(recipe.soundSet),
-            drumKit = if (chip) DrumKit.CHIP else DrumKit.NORMAL,
+            drumKit = recipe.drumKit,
             soundSet = recipe.soundSet,
             bassStyle = recipe.bassStyle,
-            polish = !chip,
+            polish = recipe.soundSet.polished,
             loop = false, // 終わらせない。尽きる前に伸ばし続けるので、いつまでも切り替わらない
         )
     }

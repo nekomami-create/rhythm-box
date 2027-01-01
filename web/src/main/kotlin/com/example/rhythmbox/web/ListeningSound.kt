@@ -19,7 +19,7 @@ data class ListeningSound(
     val drumKit: DrumKit? = null,
     val bassStyle: BassStyle? = null,
 ) {
-    fun chipDrums(recipe: GenreRecipe): Boolean = drumKit?.let { it == DrumKit.CHIP } ?: recipe.chip
+    fun kit(recipe: GenreRecipe): DrumKit = drumKit ?: recipe.drumKit
 
     fun toneSet(recipe: GenreRecipe): SoundSet = (soundSet ?: recipe.soundSet).orStandard()
 
@@ -34,7 +34,7 @@ data class ListeningSound(
         return levels.copy(
             soundSet = set,
             leadVoice = lead(recipe, set),
-            drumKit = if (chipDrums(recipe)) DrumKit.CHIP else DrumKit.NORMAL,
+            drumKit = kit(recipe),
             bassStyle = bass(recipe),
         )
     }

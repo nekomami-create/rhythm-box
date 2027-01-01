@@ -72,8 +72,8 @@ object Words {
     }
 
     fun about(genre: Genre): String = when (genre) {
-        Genre.ROCK -> "速めで、まっすぐなリズム"
-        Genre.HARD_ROCK -> "速くて、暗めの力強い曲"
+        Genre.ROCK -> "歪んだギターと生ドラムの、まっすぐな曲"
+        Genre.HARD_ROCK -> "もっと重いギターの、速くて暗めの曲"
         Genre.JPOP -> "ヒット曲でおなじみのコード進行"
         Genre.BALLAD -> "ゆっくりで、音の少ない静かな曲"
         Genre.CITY_POP -> "細かいリズムと、おしゃれなコード"

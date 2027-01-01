@@ -92,8 +92,12 @@ internal object KnobScreen {
             FmPlayer.failed -> "音を作る部品を読み込めなかったので、標準の音で鳴らしています。ページを再読み込みすると、直ることがあります。"
             used && AppreciationScreen.soundNow != null -> "鑑賞モードで流れている曲の音を変えられます。音色とつまみの位置は、開いている曲にも保存されます。"
             used -> "つまみの位置は、開いている曲に保存されます。鑑賞モードの音も、同じつまみの位置で鳴ります。"
-            else -> "${if (AppreciationScreen.soundNow != null) "流れている曲" else "開いている曲"}は、${if (mainSound(heard) == null) "ゲーム機の音" else "標準の音"}で鳴ります。「エレピ」や「ギター」などを押すと、曲の音も FM音源や弦に替わります。"
+            else -> "${if (AppreciationScreen.soundNow != null) "流れている曲" else "開いている曲"}は、${plainName}で鳴ります。「エレピ」や「ギター」などを押すと、曲の音も FM音源や弦に替わります。"
         }
+
+    /** つまみの無い音源の呼び名。 */
+    private val plainName: String
+        get() = if (heard.soundSet.guitar) "ロックギターの音" else if (mainSound(heard) == null) "ゲーム機の音" else "標準の音"
 
     private var octave = 0
 
@@ -187,12 +191,12 @@ internal object KnobScreen {
             if (playing) play()
             return
         }
-        former[now ?: SoundSet.NORMAL] = Triple(song.id, before.soundSet, before.leadVoice)
+        if (!before.soundSet.guitar) former[now ?: SoundSet.NORMAL] = Triple(song.id, before.soundSet, before.leadVoice)
         val back = former[next]?.takeIf { it.first == song.id }
         changeSound(
             when {
                 // FM 音源と弦のあいだでは、選んであったメロディの音色を残す。
-                next != SoundSet.NORMAL && before.leadVoice.wave is ToneSynth.Waveform.Live -> before.copy(soundSet = next)
+                next != SoundSet.NORMAL && before.leadVoice.wave is ToneSynth.Waveform.Live && !before.soundSet.guitar -> before.copy(soundSet = next)
                 back != null -> before.copy(soundSet = back.second, leadVoice = back.third)
                 else -> before.withSounds(next)
             },

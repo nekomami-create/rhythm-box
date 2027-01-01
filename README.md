@@ -76,7 +76,7 @@ Rhythm-boX で作った曲は、動画や配信に自由に使えます。「音
 - Kotlin / Jetpack Compose (Material 3)
 - 音声出力: `AudioTrack`（32bit float・モノラル・ストリーミング）
 - 書き出し: `MediaCodec` (AAC LC 128kbps) + `MediaMuxer`（M4A）。外部ライブラリなし
-- 音源: 自前のシンセ（ドラムは作り置きの波形、コード / ベース / リードはその場で FM 合成・弦の物理モデル・加算合成）
+- 音源: 自前のシンセ（ドラムは作り置きの波形、コード / ベース / リードはその場で FM 合成・弦の物理モデル・歪んだギター・加算合成）
 - 保存: kotlinx.serialization による JSON ファイル（`filesDir/songs.json`）
 
 ### モジュール構成
@@ -90,6 +90,9 @@ core/   … 音源合成・シーケンサ・データモデル（純 Kotlin）
   ToneSynth.kt      コード / ベース / リードの音色（倍音構成と ADSR）
   FmSynth.kt        FM 音源（エレピ / ベル / ベース / ブラスと、6 つのつまみ）
   StringSynth.kt    弦の物理モデル（ギター / ベース / 琴 / ハープと、6 つのつまみ）
+  GuitarSynth.kt    歪んだギター（弦の物理モデルとアンプ）と、こだま
+  LiveKit.kt        生ドラム風のキット（シンバルと 3 つのタム、部屋の響き）
+  RockBand.kt       ロックの編曲（刻みと鳴らしきり、シンバル）
   ChordSuggester.kt 調の推定と「つぎに合うコード」、コード進行の自動生成
   PatternGenerator.kt リズムパターンの自動生成（スタイル別）
   MelodyGenerator.kt リードの自動生成（調とコードに沿った旋律）

@@ -219,6 +219,13 @@ object SongEditor {
             drumKit = DrumKit.CHIP,
             leadVoice = recipe.leadVoice,
         )
+        // ギターのジャンルは、ドラムも合わせて替える。ほかのジャンルにしたら、ふつうの音に戻す。
+        recipe.guitar != null -> song.copy(soundSet = recipe.soundSet, drumKit = recipe.drumKit, leadVoice = recipe.leadFor(recipe.soundSet))
+        song.soundSet.guitar -> song.copy(
+            soundSet = Song.DEFAULT_SOUND,
+            drumKit = if (song.drumKit == DrumKit.LIVE) DrumKit.NORMAL else song.drumKit,
+            leadVoice = if (song.leadVoice == ToneSynth.LeadVoice.ROCK_GUITAR) recipe.fmLead else song.leadVoice,
+        )
         song.soundSet.withFmLead && song.leadVoice.wave is ToneSynth.Waveform.Fm -> song.copy(leadVoice = recipe.fmLead)
         else -> song
     }
@@ -266,7 +273,9 @@ object SongEditor {
         if (options.rhythm) {
             val current = next.pattern(patternIndex)
             val groove = PatternGenerator.generate(recipe.pickRhythm(random), random, current.name)
-            next = next.withPattern(patternIndex, withGrooveEverywhere(current, groove))
+            val filled = withGrooveEverywhere(current, groove)
+            val played = if (next.soundSet.guitar) recipe.arranged(filled, SongBuilder.Section.A_MELODY, random) else filled
+            next = next.withPattern(patternIndex, played)
         }
         if (options.melody) {
             // 小節ごとに、そこで実際に鳴る和音へ合わせる。

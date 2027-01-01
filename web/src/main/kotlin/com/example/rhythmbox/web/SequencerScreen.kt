@@ -5,11 +5,13 @@ import com.example.rhythmbox.core.Bassline
 import com.example.rhythmbox.core.CHORD_SLOTS
 import com.example.rhythmbox.core.Chord
 import com.example.rhythmbox.core.ChordProgressions
+import com.example.rhythmbox.core.ChordStyle
 import com.example.rhythmbox.core.ChordSuggester
 import com.example.rhythmbox.core.DrumKit
 import com.example.rhythmbox.core.DrumSynth
 import com.example.rhythmbox.core.GenreOptions
 import com.example.rhythmbox.core.GenreRecipe
+import com.example.rhythmbox.core.GuitarSound
 import com.example.rhythmbox.core.Instrument
 import com.example.rhythmbox.core.MelodyGenerator
 import com.example.rhythmbox.core.MusicKey
@@ -17,13 +19,13 @@ import com.example.rhythmbox.core.PadRecorder
 import com.example.rhythmbox.core.Pattern
 import com.example.rhythmbox.core.PlaybackEngine
 import com.example.rhythmbox.core.PlaybackPlan
-import com.example.rhythmbox.core.RhythmStyle
 import com.example.rhythmbox.core.ROW_BASS
 import com.example.rhythmbox.core.ROW_CHORD
+import com.example.rhythmbox.core.RhythmStyle
+import com.example.rhythmbox.core.STEPS_PER_BAR
 import com.example.rhythmbox.core.Song
 import com.example.rhythmbox.core.SongBuilder
 import com.example.rhythmbox.core.SongEditor
-import com.example.rhythmbox.core.STEPS_PER_BAR
 import com.example.rhythmbox.core.ToneSynth
 import com.example.rhythmbox.core.Transposer
 import com.example.rhythmbox.core.Voice
@@ -31,6 +33,7 @@ import com.example.rhythmbox.core.Voicing
 import com.example.rhythmbox.core.chordSlotOf
 import com.example.rhythmbox.core.chordStepOf
 import com.example.rhythmbox.core.secondsPerStep
+import kotlin.random.Random
 import kotlinx.browser.document
 import kotlinx.browser.window
 import org.w3c.dom.HTMLButtonElement
@@ -38,7 +41,6 @@ import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLSelectElement
 import org.w3c.dom.events.Event
 import org.w3c.dom.pointerevents.PointerEvent
-import kotlin.random.Random
 
 /** 同じ場所に出す譜面の種類。[screen] はタブの名前。 */
 enum class SeqView(val screen: String, val heading: String) {
@@ -288,9 +290,6 @@ object SequencerScreen {
     private var scheduleId: dynamic = null
     private var graph: MixerGraph? = null
     private var tones: TonePlayer? = null
-
-    /** 変換済みのドラム。もう一方のキットは、選ばれてから少しずつ用意する。 */
-    private val drumKits = mutableMapOf<DrumKit, List<dynamic>>()
 
     /** パターンごとに、小節の順で並べた用意済みの音。 */
     private val prepared = MutableList(Song.PATTERN_COUNT) { emptyList<BarNotes>() }
@@ -681,11 +680,9 @@ object SequencerScreen {
                 ROW_BASS -> soundPreview(Instrument.BASS, chord.bassMidi(), now + PAD_DELAY_SECONDS)
                 else -> {
                     val kit = SongStore.song.drumKit
-                    val buffer = (drumKits[kit] ?: drumKits.values.firstOrNull())?.get(row)
-                        ?: drumBuffer(kit, Voice.entries[row])
                     // 打ち込みと違ってループしないので、叩いた回数で揺らす。
                     val rate = PlaybackEngine.drumRateAt(0, padHits[row]++, 0)
-                    playDrum(buffer, Voice.entries[row], rate, 1f, now, graph!!.input(row))
+                    playDrum(kit, Voice.entries[row], Pattern.Level.NORMAL, rate, now, graph!!.input(row))
                 }
             }
         }
@@ -1084,12 +1081,15 @@ object SequencerScreen {
     private fun soundChord(chord: Chord, time: Double) {
         val timbre = timbreOf(Instrument.CHORD)
         val gate = (sampleRate * PREVIEW_SECONDS).toLong()
-        val notes = previewVoicing(chord).map { tones!!.note(Instrument.CHORD, it, timbre, gate, 1f) }
+        val voicing = previewVoicing(chord)
+        val notes = if (guitarNow) listOf(tones!!.arpeggio(voicing, 1, timbre, gate, 1f))
+        else voicing.map { tones!!.note(Instrument.CHORD, it, timbre, gate, 1f) }
         playNotes(Instrument.CHORD, notes, time, graph!!.input(ROW_CHORD))
     }
 
     /** 前の和音が無いので転回形は選び直さず、低いルートだけ設定に合わせる（本家と同じ）。 */
     private fun previewVoicing(chord: Chord): List<Int> {
+        if (guitarNow) return GuitarSound.strings(chord)
         val mix = SongStore.song
         val low = mix.chordVoicing.lowRoot && !mix.chordStyle.chipArpeggio
         return (if (low) listOf(Voicing.lowRoot(chord)) else emptyList()) + chord.voicing()
@@ -1255,10 +1255,15 @@ object SequencerScreen {
 
     /**
      * ドラムを 1 発鳴らす。同じ音色の前の音は止める（ハイハットはクローズドとオープンで止め合う。
-     * 本家と同じ）。[rate] は、同じ音が並ばないように高さをわずかに揺らすぶん。
+     * 本家と同じ。生ドラムは部屋の響きが残るので、止めない）。[rate] は、同じ音が並ばないように
+     * 高さをわずかに揺らすぶん。
      */
-    private fun playDrum(buffer: dynamic, voice: Voice, rate: Double, level: Float, time: Double, destination: dynamic) {
-        SoundMonitor.drum(SongStore.song.drumKit, voice.label, time)
+    private fun playDrum(
+        kit: DrumKit, voice: Voice, strength: Pattern.Level, rate: Double, time: Double, destination: dynamic, bar: Int = 0, step: Int = 0,
+    ) {
+        SoundMonitor.drum(kit, DrumBuffers.nameOf(kit, voice, strength), time)
+        val (index, level) = DrumBuffers.hit(kit, voice.ordinal, strength, bar, step)
+        val buffer = DrumBuffers.of(ctx, kit, index)
         val source = ctx.createBufferSource()
         source.buffer = buffer
         source.playbackRate.value = rate
@@ -1267,6 +1272,7 @@ object SequencerScreen {
         source.connect(gainNode)
         gainNode.connect(destination)
         source.start(time)
+        if (kit == DrumKit.LIVE) return
         val group = if (voice == Voice.OPEN_HAT) Voice.CLOSED_HAT else voice
         chokes.getOrPut(group.ordinal) { ChokeGroup() }
             .add(time, time + (buffer.duration as Double) / rate) { source.stop(it) }
@@ -1285,25 +1291,11 @@ object SequencerScreen {
      * 小分けにして、揃うまでは今までのキットで鳴らし続ける。
      */
     private fun prepareKit(kit: DrumKit, then: () -> Unit = {}) {
-        if (kit in drumKits) {
-            then()
-            return
-        }
-        val buffers = mutableListOf<dynamic>()
         fun next() {
-            buffers.add(drumBuffer(kit, Voice.entries[buffers.size]))
-            if (buffers.size < Voice.entries.size) {
-                BackgroundPlay.soon(0, ::next)
-            } else {
-                drumKits[kit] = buffers
-                then()
-            }
+            if (DrumBuffers.advance(ctx, kit)) BackgroundPlay.soon(0, ::next) else then()
         }
         next()
     }
-
-    private fun drumBuffer(kit: DrumKit, voice: Voice): dynamic =
-        toAudioBuffer(ctx, DrumSynth.render(voice, sampleRate, kit), sampleRate, channels = 1)
 
     /** 1 小節ぶんの打ち込みと、ステップごとに鳴らすコード・ベース・リードの音。 */
     private class BarNotes(
@@ -1458,7 +1450,9 @@ object SequencerScreen {
                 )
                 val velocity = pattern.levelAt(ROW_CHORD, step).gain
                 val voicing = voicingAt(plan, bar, step)
-                chordNotes[step] = if (mix.chordStyle.chipArpeggio) {
+                // 歪んだギターの和音は、弦をまとめて 1 つの音にする。
+                val strums = guitarNow && mix.chordStyle == ChordStyle.BLOCK
+                chordNotes[step] = if (mix.chordStyle.chipArpeggio || strums) {
                     listOf(player.arpeggio(voicing, mix.arpeggioSpeed.ticks, chordTimbre, gate, velocity))
                 } else {
                     mix.chordStyle.notesAt(voicing, pattern.hitIndex(ROW_CHORD, step))
@@ -1488,10 +1482,14 @@ object SequencerScreen {
         return BarNotes(pattern, chordNotes, bassNotes, leadNotes)
     }
 
+    /** コードを、歪んだギターで弾く曲か。 */
+    private val guitarNow: Boolean get() = SongStore.song.soundSet.orStandard().guitar
+
     /** 「積み方」を反映した和音の音。高速アルペジオには低いルートを足さない（本家と同じ）。 */
     private fun voicingAt(plan: PlaybackPlan, bar: Int, step: Int): List<Int> {
         val mix = SongStore.song
         val chord = plan.chordAt(bar, step)
+        if (guitarNow) return GuitarSound.strings(chord)
         val notes = if (mix.chordVoicing.smooth) plan.voicingAt(bar, step) else chord.voicing()
         if (!mix.chordVoicing.lowRoot || mix.chordStyle.chipArpeggio) return notes
         return listOf(Voicing.lowRoot(chord)) + notes
@@ -1608,7 +1606,7 @@ object SequencerScreen {
             val t = Tone.getTransport()
             transport = t
             var kit = SongStore.song.drumKit
-            if (kit !in drumKits) drumKits[kit] = Voice.entries.map { drumBuffer(kit, it) }
+            for (index in 0 until DrumBuffers.size(kit)) DrumBuffers.of(ctx, kit, index)
             prepareAllNotes()
             if (playingThrough) prepareWaves(thenRefresh = false)
             val mixer = graph!!
@@ -1637,13 +1635,12 @@ object SequencerScreen {
                 recentSteps.add(Onset(time, playBar, playStep))
                 nextBeat = beat + secondsPerStep(bpm)
                 fun fresh(row: Int) = alreadyHeard.isEmpty() || !alreadyHeard.remove(Triple(row, playBar, playStep))
-                if (SongStore.song.drumKit in drumKits) kit = SongStore.song.drumKit
-                val drums = drumKits.getValue(kit)
+                if (DrumBuffers.ready(SongStore.song.drumKit)) kit = SongStore.song.drumKit
                 for (voice in Voice.entries) {
                     if (now.grid.isOn(voice.ordinal, playStep) && fresh(voice.ordinal)) {
                         val rate = PlaybackEngine.drumRateAt(playBar, playStep, voice.ordinal)
-                        val level = now.grid.levelAt(voice.ordinal, playStep).gain
-                        playDrum(drums[voice.ordinal], voice, rate, level, time, mixer.input(voice.ordinal))
+                        val level = now.grid.levelAt(voice.ordinal, playStep)
+                        playDrum(kit, voice, level, rate, time, mixer.input(voice.ordinal), playBar, playStep)
                     }
                 }
                 now.chord[playStep]?.let { if (fresh(ROW_CHORD)) playNotes(Instrument.CHORD, it, time, chordOut) }

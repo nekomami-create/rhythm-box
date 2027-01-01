@@ -56,6 +56,9 @@ enum class DrumKit(val label: String) {
     /** アナログリズムマシン風（今までの音）。 */
     NORMAL("標準"),
 
+    /** 生ドラム風（[LiveKit]）。 */
+    LIVE("生ドラム"),
+
     /** ノイズと三角波だけで組んだチップ音源のドラム。 */
     CHIP("チップ"),
 }
@@ -93,11 +96,21 @@ enum class SoundSet(val label: String) {
     /** 弦の物理モデル。コードはギター、ベースはベース。 */
     STRINGS("弦"),
 
+    /** ロック。コードは歪んだギター、ベースは軽く歪ませたベース。 */
+    GUITAR("ロックギター"),
+
+    /** ハードロック。歪みが深く、低いほうが太い。 */
+    HEAVY("ハードロックギター"),
+
     /** 加算合成（今までの音）。 */
     NORMAL("標準"),
 
     /** チップ音源。コードはパルス波、ベースは三角波。 */
     CHIP("チップ"),
+    ;
+
+    /** 歪んだギターで弾く音か。コードは、3 度を抜いた 3 本の弦になる（[GuitarSound.strings]）。 */
+    val guitar: Boolean get() = this == GUITAR || this == HEAVY
 }
 
 /** 音程を持つ楽器。ミキサー上ではドラム 8 音色の後ろに並ぶ。 */
@@ -1037,6 +1050,7 @@ data class Song(
         leadVoice = when (set) {
             SoundSet.FM -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Fm } ?: ToneSynth.LeadVoice.FM_EPIANO
             SoundSet.STRINGS -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Live } ?: ToneSynth.LeadVoice.FM_EPIANO
+            SoundSet.GUITAR, SoundSet.HEAVY -> ToneSynth.LeadVoice.ROCK_GUITAR
             SoundSet.NORMAL -> ToneSynth.LeadVoice.SQUARE
             SoundSet.CHIP -> ToneSynth.LeadVoice.PULSE_25
         },

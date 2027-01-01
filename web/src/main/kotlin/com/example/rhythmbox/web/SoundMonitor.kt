@@ -86,6 +86,7 @@ internal object SoundMonitor {
     private fun sourceOf(instrument: Instrument, timbre: ToneSynth.Timbre): String = when (val wave = timbre.wave) {
         is ToneSynth.Waveform.Fm -> "FM ${wave.sound.label}"
         is ToneSynth.Waveform.Strings -> "弦 ${wave.sound.label}"
+        is ToneSynth.Waveform.Guitar -> "ロック ${wave.sound.label}"
         else -> {
             val lead = ToneSynth.LeadVoice.entries.firstOrNull {
                 instrument == Instrument.LEAD && it.wave == wave && it.partials == timbre.partials && it.modulation.dutyTable == timbre.modulation.dutyTable

@@ -7,6 +7,7 @@ import com.example.rhythmbox.core.Chord
 import com.example.rhythmbox.core.DRUM_COUNT
 import com.example.rhythmbox.core.DrumKit
 import com.example.rhythmbox.core.DrumSynth
+import com.example.rhythmbox.core.GuitarSound
 import com.example.rhythmbox.core.GameScene
 import com.example.rhythmbox.core.Genre
 import com.example.rhythmbox.core.Instrument
@@ -59,15 +60,19 @@ fun checkBeatsOften() {
 /** 鳴らし終わりにぶつ切りの音割れが乗らないよう、最後にかける短いフェード。 */
 private const val FADE_SECONDS = 0.03
 
-/** [buffer] を [time] から [out] へ鳴らす。終わり際に [FADE_SECONDS] のフェードをかけて、ぶつ切りを防ぐ。 */
-private fun playBuffer(ctx: dynamic, out: dynamic, buffer: dynamic, time: Double, sampleRate: Int) {
+/** 鳴らすだけになった音。[track] は出すトラック、[rate] は読み出す速さ。 */
+internal class Shot(val track: Int, val buffer: dynamic, val level: Float = 1f, val rate: Double = 1.0)
+
+/** [shot] を [time] から [out] へ鳴らす。終わり際に [FADE_SECONDS] のフェードをかけて、ぶつ切りを防ぐ。 */
+private fun playShot(ctx: dynamic, out: dynamic, shot: Shot, time: Double, sampleRate: Int) {
     val source = ctx.createBufferSource()
-    source.buffer = buffer
+    source.buffer = shot.buffer
+    source.playbackRate.value = shot.rate
     val gain = ctx.createGain()
-    val duration = (buffer.length as Int).toDouble() / sampleRate
+    val duration = (shot.buffer.length as Int).toDouble() / sampleRate / shot.rate
     val fadeStart = time + (duration - FADE_SECONDS).coerceAtLeast(0.0)
-    gain.gain.setValueAtTime(1.0, time)
-    gain.gain.setValueAtTime(1.0, fadeStart)
+    gain.gain.setValueAtTime(shot.level, time)
+    gain.gain.setValueAtTime(shot.level, fadeStart)
     gain.gain.linearRampToValueAtTime(0.0, time + duration)
     source.connect(gain)
     gain.connect(out)
@@ -91,8 +96,15 @@ internal object RealtimeNotes {
         val midi: Int,
         val gateFrames: Long,
         val timbre: ToneSynth.Timbre,
+        val velocity: Float = 1f,
+        /** [midi] と一緒に、1 つの音として鳴らす弦（[midi] からの半音）。 */
+        val strings: List<Int>? = null,
     )
 
+    /** ドラムの 1 打。 */
+    class DrumHit(val absoluteStep: Int, val voice: Int, val level: Pattern.Level, val bar: Int)
+
+    /** [rock] なら、コードの強弱も拾う（弦を押さえるか鳴らすかが、強弱で決まる）。[guitar] は、歪んだギターで弾くか。 */
     fun extractBlock(
         plan: PlaybackPlan,
         blockStartBar: Int,
@@ -100,6 +112,8 @@ internal object RealtimeNotes {
         timbreOf: (Instrument) -> ToneSynth.Timbre,
         bassStyle: BassStyle,
         sampleRate: Int,
+        rock: Boolean,
+        guitar: Boolean,
     ): List<NoteSpec> {
         val specs = mutableListOf<NoteSpec>()
         val chordTimbre = timbreOf(Instrument.CHORD)
@@ -118,8 +132,12 @@ internal object RealtimeNotes {
                     val chord = plan.chordAt(bar, step)
                     val nextHit = pattern.nextHit(ROW_CHORD, step)
                     val gate = PlaybackEngine.holdFrames(nextHit - step, chordTimbre.maxGateSteps, bpm, sampleRate)
-                    for (midi in chord.voicing()) {
-                        specs += NoteSpec(absoluteStep, Instrument.CHORD, midi, gate, chordTimbre)
+                    val velocity = if (rock) pattern.levelAt(ROW_CHORD, step).gain else 1f
+                    if (guitar) {
+                        val strings = GuitarSound.strings(chord)
+                        specs += NoteSpec(absoluteStep, Instrument.CHORD, strings[0], gate, chordTimbre, velocity, strings.map { it - strings[0] })
+                    } else for (midi in chord.voicing()) {
+                        specs += NoteSpec(absoluteStep, Instrument.CHORD, midi, gate, chordTimbre, velocity)
                     }
                 }
 
@@ -148,15 +166,15 @@ internal object RealtimeNotes {
     }
 
     /** [bar] から [Appreciation.BLOCK] 小節ぶんの、ドラムの打点だけを拾う。 */
-    fun extractDrumHits(plan: PlaybackPlan, blockStartBar: Int): List<Pair<Int, Int>> {
-        val hits = mutableListOf<Pair<Int, Int>>() // absoluteStep to voice
+    fun extractDrumHits(plan: PlaybackPlan, blockStartBar: Int): List<DrumHit> {
+        val hits = mutableListOf<DrumHit>()
         for (localBar in 0 until Appreciation.BLOCK) {
             val bar = blockStartBar + localBar
             val pattern = plan.patternAt(bar)
             for (step in 0 until STEPS_PER_BAR) {
                 val absoluteStep = bar * STEPS_PER_BAR + step
                 for (voice in 0 until DRUM_COUNT) {
-                    if (pattern.isOn(voice, step)) hits += absoluteStep to voice
+                    if (pattern.isOn(voice, step)) hits += DrumHit(absoluteStep, voice, pattern.levelAt(voice, step), bar)
                 }
             }
         }
@@ -223,10 +241,12 @@ class SeenBlock(
     val bass: List<SeenNote>,
     /** ステップごとの、鳴る太鼓（[Voice] の番号のビット）。 */
     val drums: IntArray,
+    /** そのうち、強く叩くもの。 */
+    val accents: IntArray,
 ) {
     /** 頭から [steps] ステップぶんだけにしたもの。 */
     fun upTo(steps: Int) =
-        SeenBlock(startStep, status, chords.take(steps), chordHits, lead, bass, drums.copyOf(steps))
+        SeenBlock(startStep, status, chords.take(steps), chordHits, lead, bass, drums.copyOf(steps), accents.copyOf(steps))
 }
 
 /**
@@ -262,8 +282,6 @@ class Heard(val plan: PlaybackPlan, val last: Int, val blocks: Int, val status: 
 class LiveAppreciation internal constructor(
     genre: Genre?,
     scene: GameScene?,
-    private val drumSamples: List<FloatArray>,
-    private val chipDrumSamples: List<FloatArray>,
     /** 音の出口。音を出せるようになってから呼ぶ。 */
     private val mixerOn: (dynamic) -> MixerGraph,
     /** 自分で選んだ音色と、音の長さ・揺れ。変えたら [remake] を呼ぶ。 */
@@ -272,8 +290,8 @@ class LiveAppreciation internal constructor(
 ) {
     /** 用意した（している）1 ブロック。 */
     private class Block(val index: Int, val plan: PlaybackPlan, var seen: SeenBlock) {
-        /** ブロックの中のステップごとに、鳴らす音（トラックと中身）。鳴らしたら捨てる。 */
-        var sounds = HashMap<Int, MutableList<Pair<Int, dynamic>>>()
+        /** ブロックの中のステップごとに、鳴らす音。鳴らしたら捨てる。 */
+        var sounds = HashMap<Int, MutableList<Shot>>()
 
         /** そのうち、FM 音源に鳴らしてもらう音（楽器の番号と中身）。 */
         var fmNotes = HashMap<Int, MutableList<Pair<Int, FmNote>>>()
@@ -365,8 +383,6 @@ class LiveAppreciation internal constructor(
     // ネイティブ AudioBuffer への変換は声部ごとに 1 回だけ行い、使い回す
     // （打点のたびに毎回変換し直すと、ブロックの境目で無駄な計算が
     // 積み重なってメインスレッドが詰まる。実機で実測して確認済み）。
-    private var normalDrumBuffers: List<dynamic>? = null
-    private var chipDrumBuffers: List<dynamic>? = null
 
     private var ctx: dynamic = null
     private var mixer: MixerGraph? = null
@@ -423,21 +439,6 @@ class LiveAppreciation internal constructor(
         return Heard(block.plan, last, tune.depths.getValue(last), block.seen.status)
     }
 
-    private fun drumBuffersFor(chip: Boolean): List<dynamic> {
-        if (chip) {
-            val cached = chipDrumBuffers
-            if (cached != null) return cached
-            val converted = chipDrumSamples.map { toAudioBuffer(ctx, it, sampleRate, channels = 1) }
-            chipDrumBuffers = converted
-            return converted
-        }
-        val cached = normalDrumBuffers
-        if (cached != null) return cached
-        val converted = drumSamples.map { toAudioBuffer(ctx, it, sampleRate, channels = 1) }
-        normalDrumBuffers = converted
-        return converted
-    }
-
     // --- 用意 ---------------------------------------------------------------
 
     /** [tune] の次のブロックの用意を、残りに積む（まだ実行はしない）。 */
@@ -466,9 +467,9 @@ class LiveAppreciation internal constructor(
         // まだ一度もそろっていないブロックは、古い音のままでも先に鳴らせるようにする。
         fun stale() = take != block.take && tune.prepared > block.index
         fun ahead(spec: RealtimeNotes.NoteSpec) = tune === pending || tune.origin + spec.absoluteStep >= absoluteStep
-        val sounds = HashMap<Int, MutableList<Pair<Int, dynamic>>>()
-        fun add(step: Int, track: Int, buffer: dynamic) {
-            sounds.getOrPut(step - first) { mutableListOf() }.add(Pair(track, buffer))
+        val sounds = HashMap<Int, MutableList<Shot>>()
+        fun add(step: Int, shot: Shot) {
+            sounds.getOrPut(step - first) { mutableListOf() }.add(shot)
         }
         // 作り直すときは、もう過ぎた音は要らない。
         val (computed, played) = specsOf(block.plan, block.index, status).filter(::ahead)
@@ -476,22 +477,33 @@ class LiveAppreciation internal constructor(
         // FM 音源と弦の音は、鳴らすときに計算してもらう。用意するものは無い。
         val fmNotes = HashMap<Int, MutableList<Pair<Int, FmNote>>>()
         for (spec in played) {
-            val note = spec.timbre.fmNote(spec.midi, spec.gateFrames.toDouble() / sampleRate, 1f) ?: continue
+            val seconds = spec.gateFrames.toDouble() / sampleRate
+            val note = spec.timbre.fmNote(spec.midi, seconds, spec.velocity, spec.strings?.toIntArray()) ?: continue
             fmNotes.getOrPut(spec.absoluteStep - first) { mutableListOf() }.add(spec.instrument.ordinal to note)
         }
         for (chunk in computed.chunked(CHUNK_SIZE)) {
             tune.work.addLast {
                 if (!stale()) for (spec in chunk) {
-                    if (ahead(spec)) add(spec.absoluteStep, spec.instrument.trackIndex, bufferOf(spec))
+                    if (ahead(spec)) add(spec.absoluteStep, Shot(spec.instrument.trackIndex, bufferOf(spec), spec.velocity))
                 }
             }
         }
-        val chipDrums = soundNow().first.chipDrums(status.recipe)
+        val kit = soundNow().first.kit(status.recipe)
+        // ドラムの波形は、そろうまで少しずつ作る。
+        fun makeDrums() {
+            if (!stale() && DrumBuffers.advance(ctx, kit)) tune.work.addFirst(::makeDrums)
+        }
+        tune.work.addLast(::makeDrums)
         tune.work.addLast finish@{
             if (stale()) return@finish
-            val drums = drumBuffersFor(chipDrums)
-            for ((step, voice) in RealtimeNotes.extractDrumHits(block.plan, block.index * Appreciation.BLOCK)) {
-                add(step, voice, drums[voice])
+            val hits = RealtimeNotes.extractDrumHits(block.plan, block.index * Appreciation.BLOCK)
+            for (hit in hits) {
+                // 強弱と高さの揺れを付けるのは、生ドラムだけ。ほかのキットは、これまでどおりの平らな音で流す。
+                val live = kit == DrumKit.LIVE
+                val step = hit.absoluteStep % STEPS_PER_BAR
+                val (index, level) = if (live) DrumBuffers.hit(kit, hit.voice, hit.level, hit.bar, step) else hit.voice to 1f
+                val rate = if (live) PlaybackEngine.drumRateAt(hit.bar, step, hit.voice) else 1.0
+                add(hit.absoluteStep, Shot(hit.voice, DrumBuffers.of(ctx, kit, index), level, rate))
             }
             block.sounds = sounds
             block.fmNotes = fmNotes
@@ -508,6 +520,8 @@ class LiveAppreciation internal constructor(
             { sound.timbre(it, status.recipe, levels) },
             sound.bass(status.recipe),
             sampleRate,
+            rock = status.recipe.guitar != null,
+            guitar = sound.toneSet(status.recipe).guitar,
         )
     }
 
@@ -521,8 +535,11 @@ class LiveAppreciation internal constructor(
             SeenNote(origin + it.absoluteStep, length, it.midi, noteRole(it.midi, chords[it.absoluteStep - start], status.key))
         }
         val drums = IntArray(BLOCK_STEPS)
-        for ((step, voice) in RealtimeNotes.extractDrumHits(plan, index * Appreciation.BLOCK)) {
-            drums[step - start] = drums[step - start] or (1 shl voice)
+        val accents = IntArray(BLOCK_STEPS)
+        for (hit in RealtimeNotes.extractDrumHits(plan, index * Appreciation.BLOCK)) {
+            val at = hit.absoluteStep - start
+            drums[at] = drums[at] or (1 shl hit.voice)
+            if (hit.level == Pattern.Level.ACCENT) accents[at] = accents[at] or (1 shl hit.voice)
         }
         return SeenBlock(
             startStep = origin + start,
@@ -532,12 +549,13 @@ class LiveAppreciation internal constructor(
             lead = notes(Instrument.LEAD),
             bass = notes(Instrument.BASS),
             drums = drums,
+            accents = accents,
         )
     }
 
     /** 同じ音は繰り返し出てくるので、最近作ったものは使い回す。 */
     private fun bufferOf(spec: RealtimeNotes.NoteSpec): dynamic {
-        val sound = spec.copy(absoluteStep = 0)
+        val sound = spec.copy(absoluteStep = 0, velocity = 1f)
         val known = recentSounds.remove(sound)
         val buffer: dynamic = known ?: toAudioBuffer(
             ctx,
@@ -712,7 +730,7 @@ class LiveAppreciation internal constructor(
             mixer!!.polish(soundNow().first.toneSet(block.seen.status.recipe).polished, time)
         }
         val sounds = block.sounds.remove(at % BLOCK_STEPS)
-        if (sounds != null) for ((track, buffer) in sounds) playBuffer(ctx, tune.out(track), buffer, time, sampleRate)
+        if (sounds != null) for (shot in sounds) playShot(ctx, tune.out(shot.track), shot, time, sampleRate)
         val fmNotes = block.fmNotes.remove(at % BLOCK_STEPS)
         if (fmNotes != null) for ((part, notes) in fmNotes.groupBy({ it.first }, { it.second })) mixer!!.fm?.play(part, notes, time, choke = false)
 
@@ -730,8 +748,11 @@ class LiveAppreciation internal constructor(
         fun tell(instrument: Instrument, what: String, steps: Double) =
             SoundMonitor.tone(instrument, sound.timbre(instrument, recipe, levels), what, time, steps * stepSeconds)
         val at = absoluteStep - seen.startStep
-        val kit = if (sound.chipDrums(recipe)) DrumKit.CHIP else DrumKit.NORMAL
-        for (voice in Voice.entries) if (seen.drums[at] shr voice.ordinal and 1 == 1) SoundMonitor.drum(kit, voice.label, time)
+        val kit = sound.kit(recipe)
+        for (voice in Voice.entries) if (seen.drums[at] shr voice.ordinal and 1 == 1) {
+            val level = if (seen.accents[at] shr voice.ordinal and 1 == 1) Pattern.Level.ACCENT else Pattern.Level.NORMAL
+            SoundMonitor.drum(kit, DrumBuffers.nameOf(kit, voice, level), time)
+        }
         if (absoluteStep in seen.chordHits) tell(Instrument.CHORD, seen.chords[at].name, CHORD_SHOWN_STEPS)
         for (note in seen.bass) if (note.step == absoluteStep) tell(Instrument.BASS, midiName(note.midi), note.length)
         for (note in seen.lead) if (note.step == absoluteStep) tell(Instrument.LEAD, midiName(note.midi), note.length)

@@ -8,10 +8,11 @@ import com.example.rhythmbox.core.StringKnob
 import com.example.rhythmbox.core.StringSound
 import com.example.rhythmbox.core.ToneSynth
 import com.example.rhythmbox.core.of
+import com.example.rhythmbox.core.withFmLead
 import kotlin.js.Promise
 import kotlinx.browser.window
 
-/** その場で計算して鳴らしてもらう 1 音（FM 音源か弦）。[patch] は音色の通し番号、[stretch] は音の伸び、[vibrato] は揺れの深さ。 */
+/** その場で計算して鳴らしてもらう 1 音（FM 音源・弦・ギター）。[patch] は音色の通し番号、[stretch] は音の伸び、[vibrato] は揺れの深さ。 */
 internal class FmNote(
     val patch: Int,
     val midi: Int,
@@ -19,28 +20,25 @@ internal class FmNote(
     val velocity: Float,
     val stretch: Double = 1.0,
     val vibrato: Double = 0.0,
-    /** 高速アルペジオで回す高さ（[midi] からの半音）と、進む速さ。 */
+    /** 高速アルペジオで回す高さ（[midi] からの半音）と、進む速さ。ギターでは、一緒に弾く弦。 */
     val arpeggio: IntArray? = null,
     val ticks: Int = ToneSynth.ARPEGGIO_TICKS,
 )
 
-/** [wave] が FM 音源か弦なら、[midi] を鳴らす 1 音。 */
-internal fun ToneSynth.Timbre.fmNote(midi: Int, gateSeconds: Double, velocity: Float): FmNote? {
+/** その場で計算する音なら、[midi] を鳴らす 1 音。[strings] は、一緒に弾く弦。 */
+internal fun ToneSynth.Timbre.fmNote(midi: Int, gateSeconds: Double, velocity: Float, strings: IntArray? = null): FmNote? {
     val live = wave as? ToneSynth.Waveform.Live ?: return null
-    return FmNote(live.patch, midi, gateSeconds, velocity, live.stretch, modulation.vibratoDepth)
+    return FmNote(live.patch, midi, gateSeconds, velocity, live.stretch, modulation.vibratoDepth, strings)
 }
 
 /** FM 音源と弦を読み込めなかったときは、標準の音で代わりに鳴らす。 */
-internal fun SoundSet.orStandard(): SoundSet = if (FmPlayer.failed && (this == SoundSet.FM || this == SoundSet.STRINGS)) SoundSet.NORMAL else this
+internal fun SoundSet.orStandard(): SoundSet = if (FmPlayer.failed && (withFmLead || guitar)) SoundSet.NORMAL else this
 
 internal fun ToneSynth.LeadVoice.orStandard(): ToneSynth.LeadVoice =
     if (FmPlayer.failed && wave is ToneSynth.Waveform.Live) ToneSynth.LeadVoice.SQUARE else this
 
 /** どこかに FM 音源の音を使っている曲か。 */
 internal val Song.usesFm: Boolean get() = soundSet == SoundSet.FM || leadVoice.wave is ToneSynth.Waveform.Fm
-
-/** どこかに弦の音を使っている曲か。 */
-internal val Song.usesStrings: Boolean get() = soundSet == SoundSet.STRINGS || leadVoice.wave is ToneSynth.Waveform.Strings
 
 /**
  * FM 音源と弦の音を鳴らす。

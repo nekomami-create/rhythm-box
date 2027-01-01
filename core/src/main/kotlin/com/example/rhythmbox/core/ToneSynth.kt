@@ -74,14 +74,14 @@ object ToneSynth {
         }
 
         /**
-         * 1 音を丸ごと、その場で計算する音（FM 音源と弦）。音量の動きも音色が持っているので、
+         * 1 音を丸ごと、その場で計算する音（FM 音源・弦・ギター）。音量の動きも音色が持っているので、
          * [Timbre] の立ち上がりや減衰は目安でしかない。[stretch] は「音の伸び」の倍率。
          */
         sealed interface Live : Waveform {
             val stretch: Double
             override val levelTrim get() = 1.0f
 
-            /** 音色の通し番号（FM 音源、弦の順）。 */
+            /** 音色の通し番号（FM 音源、弦、ギターの順）。 */
             val patch: Int
 
             fun stretched(factor: Double): Live
@@ -104,6 +104,16 @@ object ToneSynth {
             override val stretch: Double = 1.0,
         ) : Live {
             override val patch get() = FmSound.entries.size + sound.ordinal
+            override fun stretched(factor: Double) = copy(stretch = factor)
+        }
+
+        /** 歪んだギターと、一緒に弾くベース（[GuitarVoice]）。[bass] は、ベースの元になる FM 音源のつまみ。 */
+        data class Guitar(
+            val sound: GuitarSound,
+            val bass: FmKnobs = FmSound.BASS.knobs,
+            override val stretch: Double = 1.0,
+        ) : Live {
+            override val patch get() = FmSound.entries.size + StringSound.entries.size + sound.ordinal
             override fun stretched(factor: Double) = copy(stretch = factor)
         }
     }
@@ -305,6 +315,13 @@ object ToneSynth {
             listOf(Partial(1, 1.0f), Partial(2, 0.3f), Partial(3, 0.1f)),
             wave = Waveform.Strings(StringSound.HARP),
         ),
+
+        // 歪んだギター。倍音の並びは、鳴らせないときの代わり。
+        ROCK_GUITAR(
+            "ロックギター",
+            listOf(Partial(1, 1.0f), Partial(2, 0.7f), Partial(3, 0.6f), Partial(4, 0.45f), Partial(5, 0.35f)),
+            wave = Waveform.Guitar(GuitarSound.LEAD),
+        ),
         SQUARE(
             "スクエア",
             listOf(Partial(1, 1.0f), Partial(3, 0.33f), Partial(5, 0.20f), Partial(7, 0.13f)),
@@ -475,12 +492,15 @@ object ToneSynth {
         Instrument.CHORD -> when (set) {
             SoundSet.FM -> CHORD.fm(FmSound.EPIANO, fm)
             SoundSet.STRINGS -> CHORD.strings(StringSound.GUITAR, strings)
+            SoundSet.GUITAR -> CHORD.guitar(GuitarSound.POWER)
+            SoundSet.HEAVY -> CHORD.guitar(GuitarSound.HEAVY)
             SoundSet.NORMAL -> CHORD
             SoundSet.CHIP -> CHIP_CHORD
         }
         Instrument.BASS -> when (set) {
             SoundSet.FM -> BASS.fm(FmSound.BASS, fm)
             SoundSet.STRINGS -> BASS.strings(StringSound.BASS, strings)
+            SoundSet.GUITAR, SoundSet.HEAVY -> BASS.copy(wave = Waveform.Guitar(GuitarSound.BASS, fm.of(FmSound.BASS)))
             SoundSet.NORMAL -> BASS
             SoundSet.CHIP -> CHIP_BASS
         }
@@ -488,6 +508,9 @@ object ToneSynth {
             LEAD.copy(partials = lead.partials).fm(lead.wave.sound, fm)
         } else if (lead.wave is Waveform.Strings) {
             LEAD.copy(partials = lead.partials).strings(lead.wave.sound, strings)
+        } else if (lead.wave is Waveform.Guitar) {
+            // 次の音が無くても、しばらく伸ばす。歪んだギターは、弾いたあとも音が減らない。
+            LEAD.copy(partials = lead.partials, maxGateSteps = 12).guitar(lead.wave.sound)
         } else {
             LEAD.copy(
                 partials = lead.partials,
@@ -521,6 +544,15 @@ object ToneSynth {
         release = sound.release,
         gain = sound.gain.toFloat(),
         wave = Waveform.Strings(sound, settings.of(sound)),
+    )
+
+    private fun Timbre.guitar(sound: GuitarSound): Timbre = copy(
+        attack = 0.001,
+        decay = 1.0,
+        sustain = 0.95f,
+        release = GuitarVoice.RELEASE,
+        gain = sound.gain.toFloat(),
+        wave = Waveform.Guitar(sound),
     )
 
     /** MIDI ノート番号 -> 周波数 (Hz)。A4 = 69 = 440Hz。 */
