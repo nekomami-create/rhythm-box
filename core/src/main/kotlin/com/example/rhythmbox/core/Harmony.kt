@@ -86,6 +86,35 @@ object Harmony {
     fun borrowed(chord: Chord, key: MusicKey): Boolean =
         (chord.root - key.tonic).mod(12) != 7 && chord.quality.intervals.any { (chord.root + it).mod(12) !in notesOf(key) }
 
+    /**
+     * ドミナント [chord] が 5 度下の [next] へ解けるときの裏コード。そうでなければ null。
+     *
+     * 増 4 度離れた 7th は 3 度と 7 度が入れ替わるだけで、同じ緊張を持っている。
+     * ハ長調の G7 → C なら D♭7 → C になり、ベースが半音で滑り降りる。
+     */
+    fun substitute(chord: Chord, next: Chord, key: MusicKey): Chord? {
+        if (chord.bass != null || next.bass != null || (chord.root + 5).mod(12) != next.root.mod(12)) return null
+        // I → IV も 5 度下がるが、主和音はドミナントではない。
+        val dominant = when (chord.quality) {
+            ChordQuality.SEVENTH, ChordQuality.NINTH -> true
+            ChordQuality.MAJOR -> (chord.root - key.tonic).mod(12) == 7 || borrowed(chord, key)
+            else -> false
+        }
+        return if (dominant) Chord((chord.root + 6).mod(12), ChordQuality.SEVENTH) else null
+    }
+
+    /**
+     * [chords] のドミナントの後半を、[chance] の割合で裏コードに替えるところ。
+     * 前半はもとの和音を残すので、進行の形は変わらない。[after] は最後の小節の次に来る和音。
+     */
+    fun substitutes(chords: List<Chord>, after: Chord?, key: MusicKey, chance: Double, random: Random): List<MelodyGenerator.ChordChange?> =
+        chords.mapIndexed { bar, chord ->
+            val next = chords.getOrNull(bar + 1) ?: after
+            val other = next?.let { substitute(chord, it, key) }
+            if (other == null || chance <= 0.0 || random.nextDouble() >= chance) null
+            else MelodyGenerator.ChordChange(other, STEPS_PER_BAR / 2)
+        }
+
     /** 続きを待っている和音か。まとまりの頭や終わりには置かない。 */
     private fun hanging(chord: Chord, key: MusicKey): Boolean = borrowed(chord, key) || chord.quality in setOf(
         ChordQuality.SUS4, ChordQuality.SEVENTH_SUS4, ChordQuality.DIMINISHED, ChordQuality.HALF_DIMINISHED,

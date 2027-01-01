@@ -36,7 +36,9 @@ object Bassline {
         val target = next.bass ?: next.root
         // 1 拍ごとに和音が変わるときは、打点が 1 つしか無い。そこは入り口ではなくルートを弾く。
         if (style == BassStyle.WALK && last && hitIndex > 0 && target.mod(12) != root.mod(12)) {
-            return pitch(target - 1)
+            // 裏コードは次の和音の半音上にいる。そのまま滑り降りるので、回り込まない。
+            val slides = chord.quality == ChordQuality.SEVENTH && (root - target).mod(12) == 1
+            return pitch(if (slides) root else target - 1)
         }
         // 頭は必ずルート。そこが和音を決めているので、5 度から始めると
         // 何のコードなのかが分からなくなる。

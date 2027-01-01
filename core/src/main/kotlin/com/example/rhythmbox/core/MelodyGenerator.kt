@@ -105,6 +105,8 @@ object MelodyGenerator {
         if (chord.root.mod(12) !in own) {
             val minor = MusicKey(key.tonic, Scale.NATURAL_MINOR).scalePitches()
             if (minor.containsAll(tones)) return minor
+            // 裏コード（D♭7 → C）の上でぶつからないのは、和音の音と、もとの V の根音だけ。
+            if (chord.quality == ChordQuality.SEVENTH) return tones + (chord.root + 6).mod(12)
             // ♯IVdim のように半音でつなぐ和音では、ルートの両隣がどちらもぶつかる。
             return scale - setOf((chord.root + 11).mod(12), (chord.root + 1).mod(12)) + tones
         }

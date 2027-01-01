@@ -339,7 +339,10 @@ object Appreciation {
             val movements = if (endsEra) own else {
                 // 頭の和音へ戻す動きは、次のブロックも同じところから始まるときだけ。
                 val wraps = dressed.chords.size <= BLOCK && (phraseBlock == 0 || phraseBlock == CODA_BLOCK)
-                pickMidBarMovements(chords, wraps, random).mapIndexed { bar, move -> own[bar].ifEmpty { listOfNotNull(move) } }
+                val others = Harmony.substitutes(chords, chords[0].takeIf { wraps && !long }, soundingKey, recipe.substituteChance, random)
+                pickMidBarMovements(chords, wraps, random).mapIndexed { bar, move ->
+                    own[bar].ifEmpty { listOfNotNull(others[bar] ?: move) }
+                }
             }
             movements.forEachIndexed { bar, moves -> pattern = pattern.withChangesAt(bar, moves) }
             pattern = recipe.arranged(pattern, PHRASE_SECTIONS[phraseBlock], random)

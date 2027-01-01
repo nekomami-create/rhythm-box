@@ -15,14 +15,18 @@ class NaturalProgressionTest {
      * 調の外の音が 2 つ以上ある和音は、別の調へ飛んで聞こえる。
      * ただし ♭VI は、♭VII を通って長調の I へ開けるための助走として、♭VII の手前だけ認める。
      */
-    private fun assertStays(where: String, key: MusicKey, chords: List<Chord>) {
+    private fun assertStays(where: String, key: MusicKey, chords: List<Chord>, count: Int = chords.size) {
         val scale = MusicKey(key.tonic, key.scale.chordSource).scalePitches()
         val home = (key.tonic + key.scale.relativeMajorOffset).mod(12)
-        chords.forEachIndexed { index, chord ->
+        chords.take(count).forEachIndexed { index, chord ->
             val next = chords.drop(index + 1).firstOrNull { it != chord }
             val runUp = chord == Chord((home + 8).mod(12), ChordQuality.MAJOR) && next == Chord((home + 10).mod(12), ChordQuality.MAJOR)
+            // 裏コードは調の外の音を持つ。もとのドミナントから入って、半音下へ解けるときだけ。
+            val before = chords.take(index).lastOrNull { it != chord }
+            val substitute = before != null && next != null && chord.quality == ChordQuality.SEVENTH &&
+                (before.root + 6).mod(12) == chord.root && (next.root + 1).mod(12) == chord.root
             val outside = tones(chord).filter { it !in scale }
-            assertTrue("$where: ${key.name} に ${chord.name}", outside.size <= 1 || runUp)
+            assertTrue("$where: ${key.name} に ${chord.name}", outside.size <= 1 || runUp || substitute)
             if (chord.quality == ChordQuality.MAJOR_SEVENTH) {
                 assertTrue("$where: ${chord.name} の M7 が調の外", (chord.root + 11).mod(12) in scale)
             }
@@ -46,8 +50,8 @@ class NaturalProgressionTest {
             val key = stream.status.key
             repeat(15) { stream.grow() }
             // 最後の 1 つは、続きをまだ作っていないので行き先を見られない。
-            val kept = stream.plan().changes.dropLast(1).filter { it.bar / Appreciation.BLOCK % 4 != 2 }
-            assertStays("$genre $seed", key, kept.map { it.chord })
+            val kept = stream.plan().changes.filter { it.bar / Appreciation.BLOCK % 4 != 2 }
+            assertStays("$genre $seed", key, kept.map { it.chord }, kept.size - 1)
         }
     }
 

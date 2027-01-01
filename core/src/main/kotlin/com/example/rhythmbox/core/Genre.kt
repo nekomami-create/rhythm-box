@@ -542,6 +542,8 @@ data class GenreRecipe(
      * 芯なので 0 のまま、シティポップは 7th が付いていないほうが物足りない。
      */
     val seventhChance: Double = 0.0,
+    /** ドミナントの後半を裏コードにする割合（[Harmony.substitutes]）。 */
+    val substituteChance: Double = 0.0,
     /** ベースの動き方。 */
     val bassStyle: BassStyle = BassStyle.ROOT,
     /** FM 音源で鳴らすときのリードの音色。 */
@@ -909,6 +911,13 @@ enum class Genre(
         melodyDensity = melodyDensity,
         chip = chip,
         seventhChance = seventhChance,
+        // 半音で滑る大人びた響きなので、コードに色を付けるジャンルにだけ。
+        substituteChance = when (this) {
+            CITY_POP -> 0.4
+            BALLAD, VOCALOID, DANCE -> 0.2
+            JPOP -> 0.15
+            else -> 0.0
+        },
         bassStyle = bassStyle,
         // 押しの強いジャンルは、伸びるブラス。ほかはエレピ。ベルは、高さの違う音が混じって旋律がぼやける。
         fmLead = when (this) {

@@ -174,7 +174,7 @@ class AppreciationTest {
         // 差し替え先はそのブロック最初の和音に戻る形にしてある。
         // 進行そのものが小節の途中で変わる型があるジャンルでは、見分けが付かない。
         val stream = Appreciation.Stream(Genre.CITY_POP, MusicKey(0, Scale.MAJOR), random = Random(5))
-        repeat(60) { stream.grow() }
+        repeat(200) { stream.grow() }
         val plan = stream.plan()
         var sawWrap = false
         var blockStart = 0
@@ -182,14 +182,17 @@ class AppreciationTest {
             val lastBar = blockStart + Appreciation.BLOCK - 1
             val head = plan.chordAt(blockStart, 0)
             val changeStep = plan.nextChangeStepAt(lastBar, 0)
-            if (changeStep != STEPS_PER_BAR) {
+            // 裏コードは、戻る手前に挟まるもの。
+            val substitute = changeStep != STEPS_PER_BAR &&
+                plan.chordAt(lastBar, changeStep) == Chord((plan.chordAt(lastBar, 0).root + 6).mod(12), ChordQuality.SEVENTH)
+            if (changeStep != STEPS_PER_BAR && !substitute) {
                 sawWrap = true
                 assertTrue("後半でだけ動く (step=$changeStep)", changeStep >= STEPS_PER_BAR / 2)
                 assertEquals("最後の小節の後半はブロック最初の和音に戻る", head, plan.chordAt(lastBar, changeStep))
             }
             blockStart += Appreciation.BLOCK
         }
-        assertTrue("60 ブロックのうちに一度も最後の小節が半分で動かなかった", sawWrap)
+        assertTrue("200 ブロックのうちに一度も最後の小節が半分で動かなかった", sawWrap)
     }
 
     @Test

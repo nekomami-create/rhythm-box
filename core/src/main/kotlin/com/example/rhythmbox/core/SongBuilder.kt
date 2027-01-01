@@ -179,6 +179,15 @@ object SongBuilder {
                 barCursor += slot.blocks * BLOCK
             }
         }
+        // 裏コード。最後の小節に置けるのは、どこで鳴っても次が同じ和音で始まるときだけ。
+        if (!first.long) for ((patternIndex, own) in chordsByPattern) {
+            val after = layout.indices.filter { layout[it] == patternIndex }
+                .map { block -> layout.getOrNull(block + 1)?.let { chordsByPattern.getValue(it).first() } }
+                .distinct().singleOrNull()
+            val others = Harmony.substitutes(own, after, keyByPattern.getValue(patternIndex), recipe.substituteChance, random)
+            changesByPattern[patternIndex] =
+                changesByPattern.getValue(patternIndex).mapIndexed { bar, moves -> moves.ifEmpty { listOfNotNull(others[bar]) } }
+        }
         val chords = layout.flatMap { patternIndex -> chordsByPattern.getValue(patternIndex) }
         val style = recipe.pickRhythm(random)
 
