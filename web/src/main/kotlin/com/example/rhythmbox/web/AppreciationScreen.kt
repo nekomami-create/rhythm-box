@@ -165,7 +165,7 @@ object AppreciationScreen {
                         return@start
                     }
                     sounding = true
-                    status.textContent = PLAYING
+                    status.textContent = ""
                     byId<HTMLElement>("screen-appreciate").classList.add("playing")
                     button.showPlaying(true)
                     button.disabled = false
@@ -190,7 +190,7 @@ object AppreciationScreen {
         SoundMonitor.hush()
         engine = null
         sounding = false
-        byId<HTMLElement>("appr-status").textContent = "停止しました。"
+        byId<HTMLElement>("appr-status").textContent = ""
         byId<HTMLElement>("screen-appreciate").classList.remove("playing")
         byId<HTMLElement>("appr-keep").classList.add("hidden")
         stopPicture()
@@ -235,7 +235,8 @@ object AppreciationScreen {
                 val step = live.heardStep()?.toInt()
                 if (step != null) showInfo(live, step)
                 val status = byId<HTMLElement>("appr-status")
-                val text = if (live.changing || step != null && live.endingAt(step)) CHANGING else PLAYING
+                // 鳴っているかどうかはボタンで分かるので、書くのは待たせているときだけ。
+                val text = if (live.changing || step != null && live.endingAt(step)) CHANGING else ""
                 if (status.textContent != text) status.textContent = text
             }
             rafHandle = window.requestAnimationFrame(::frame)
@@ -243,7 +244,6 @@ object AppreciationScreen {
         rafHandle = window.requestAnimationFrame(::frame)
     }
 
-    private const val PLAYING = "再生中です。「■」で止まります。"
     private const val CHANGING = "今の曲を締めくくっています…"
 
     private var shown: List<String>? = null
