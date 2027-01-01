@@ -345,7 +345,7 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         if (shown < 0.02) return
         val x = width * SKY_X
         // 夕方は沈みかける。
-        val y = height * (0.23 + 0.33 * weather.dusk + 0.4 * weather.night)
+        val y = height * (SKY_Y + 0.27 * weather.dusk + 0.4 * weather.night)
         val warm = 46 - 24 * weather.dusk
         val radius = min(width, height) * 0.07 * (1 + 0.10 * moon)
         glowRound(30, x, y, radius * (4.2 + 1.6 * moon), (0.45 + 0.30 * moon) * shown)
@@ -363,18 +363,21 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         val shown = ((weather.night - 0.35) / 0.65).coerceAtLeast(0.0) * (1 - 0.88 * weather.overcast)
         if (shown < 0.02) return
         val x = width * SKY_X
-        val y = height * (0.24 + 0.30 * (1 - weather.night))
-        val radius = min(width, height) * 0.075 * (1 + 0.10 * moon)
+        val y = height * (SKY_Y + 0.30 * (1 - weather.night))
+        val radius = min(width, height) * 0.095 * (1 + 0.06 * moon)
         glowRound(spriteHue(hue + 20), x, y, radius * (3.6 + 1.4 * moon), (0.40 + 0.30 * moon) * shown)
         ctx.globalAlpha = shown
-        val face = ctx.createRadialGradient(x - radius * 0.35, y - radius * 0.35, radius * 0.1, x, y, radius)
-        face.addColorStop(0.0, hsl(hue + 20, 60, 95))
-        face.addColorStop(0.7, hsl(hue + 20, 45, 84))
-        face.addColorStop(1.0, hsl(hue + 20, 40, 68))
-        ctx.fillStyle = face
+        val face = MoonFace.canvas
+        if (face != null) {
+            ctx.asDynamic().imageSmoothingQuality = "high"
+            ctx.drawImage(face, x - radius, y - radius, radius * 2, radius * 2)
+        } else {
+            ctx.fillStyle = hsl(45.0, 10, 78)
+            circle(x, y, radius)
+        }
+        // 空の色が、うっすら映る。
+        ctx.fillStyle = hsl(hue + 20, 70, 72, 0.12)
         circle(x, y, radius)
-        ctx.fillStyle = hsl(hue + 20, 35, 66, 0.35)
-        for ((dx, dy, size) in CRATERS) circle(x + dx * radius, y + dy * radius, size * radius)
         ctx.globalAlpha = 1.0
     }
 
@@ -708,8 +711,9 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
 
         const val HORIZON = 0.80
 
-        /** 月と太陽の、横の位置。右上には進行の名前が出る。 */
-        const val SKY_X = 0.47
+        /** 月と太陽の位置。左上にはコードの名前、右上には進行の名前が出る。 */
+        const val SKY_X = 0.27
+        const val SKY_Y = 0.32
         const val DAY_HUE = 210.0
 
         /** ジャンルが替わる何ステップ前から、たぬきが光にほどけるか。 */
@@ -752,9 +756,6 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         const val HUE_SWING = 78.0
         /** 木の間隔の目安（ステップ）。 */
         const val TREE_STEPS = 4.5
-
-        /** 月の模様（中心からのずれと大きさ。月の半径を 1 とする）。 */
-        val CRATERS = listOf(Triple(0.30, -0.15, 0.20), Triple(-0.22, 0.28, 0.26), Triple(0.18, 0.50, 0.13), Triple(-0.45, -0.25, 0.12))
 
         val STILL_CHORD = setOf(0, 4, 7)
     }

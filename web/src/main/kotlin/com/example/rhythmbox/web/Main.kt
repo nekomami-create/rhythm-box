@@ -40,6 +40,7 @@ fun main() {
         Tips.init()
         Tutorial.init()
         HelpContent.render()
+        MoonFace.prepare { if (currentScreen == "appreciate") AppreciationScreen.show() }
         // 鳴らしながら開く画面。
         for (dialog in listOf("sound-dialog", "mixer-dialog", "rhythm-dialog", "keep-dialog")) layOutOnce(byId(dialog))
         Unit
