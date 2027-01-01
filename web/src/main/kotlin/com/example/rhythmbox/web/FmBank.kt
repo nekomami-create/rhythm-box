@@ -6,15 +6,17 @@ import com.example.rhythmbox.core.FmSound
 import com.example.rhythmbox.core.Instrument
 import com.example.rhythmbox.core.STEPS_PER_BAR
 import com.example.rhythmbox.core.Song
+import com.example.rhythmbox.core.SoundSet
 import com.example.rhythmbox.core.ToneSynth
 import com.example.rhythmbox.core.of
 import kotlin.math.PI
 import kotlin.math.pow
 import kotlin.math.sin
 
-/** 「FM音源」画面。つまみの位置は [Song.fm] に入る。 */
-internal object FmScreen : KnobScreen(
-    "fm",
+/** FM 音源の音色。つまみの位置は [Song.fm] に入る。 */
+internal object FmBank : Bank(
+    "FM",
+    SoundSet.FM,
     listOf(
         patchOf(
             FmSound.EPIANO, Instrument.CHORD, 60,
@@ -69,16 +71,13 @@ internal object FmScreen : KnobScreen(
         return song.copy(fm = song.fm + (FmSound.entries[patch] to knobs))
     }
 
-    /** FM 音源を使っていない曲では、聴き比べられるように標準の音で鳴らす。 */
-    override val live: Boolean get() = song.usesFm && !FmPlayer.failed
+    override fun usedIn(song: Song): Boolean = song.usesFm
 
-    override val note: String
-        get() = if (song.usesFm) "つまみの位置は、開いている曲に保存されます。鑑賞モードのFM音源も、同じ音になります。"
-        else "開いている曲は、FM音源を使っていません。「FM音源」を押すと、曲の音が変わり、つまみも動かせます。"
+    override val unused get() = "開いている曲は、FM音源を使っていません。「FM音源」を押すと、コードがエレピ、ベースがFMのベースに変わります。"
 
     /** つまみの位置から描いた 2 周ぶんの形。 */
-    override fun stillWave(count: Int): FloatArray {
-        val knobs = song.fm.of(FmSound.entries[chosen])
+    override fun stillWave(song: Song, patch: Int, count: Int): FloatArray {
+        val knobs = song.fm.of(FmSound.entries[patch])
         val bright = (knobs.bright * 2.0).pow(1.6) * 1.2
         val metal = knobs.metal.toDouble().pow(1.3) * 2
         return FloatArray(count) {

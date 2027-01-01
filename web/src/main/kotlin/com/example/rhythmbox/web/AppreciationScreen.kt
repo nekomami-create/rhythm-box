@@ -116,7 +116,7 @@ object AppreciationScreen {
         val status = byId<HTMLElement>("appr-status")
         // 時計（Transport）は 1 つなので、曲と同時には鳴らせない（本家と同じ）。
         SequencerScreen.stop()
-        KnobScreen.stopAll()
+        KnobScreen.stop()
         button.disabled = true
         status.textContent = "準備しています…"
         window.setTimeout({

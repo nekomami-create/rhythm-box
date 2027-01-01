@@ -3,6 +3,7 @@ package com.example.rhythmbox.web
 import com.example.rhythmbox.core.Instrument
 import com.example.rhythmbox.core.STEPS_PER_BAR
 import com.example.rhythmbox.core.Song
+import com.example.rhythmbox.core.SoundSet
 import com.example.rhythmbox.core.StringKnob
 import com.example.rhythmbox.core.StringKnobs
 import com.example.rhythmbox.core.StringSound
@@ -10,9 +11,10 @@ import com.example.rhythmbox.core.ToneSynth
 import com.example.rhythmbox.core.of
 import kotlin.math.pow
 
-/** 「弦」画面。つまみの位置は [Song.strings] に入る。 */
-internal object StringScreen : KnobScreen(
-    "strings",
+/** 弦の音色。つまみの位置は [Song.strings] に入る。 */
+internal object StringBank : Bank(
+    "弦",
+    SoundSet.STRINGS,
     listOf(
         patchOf(StringSound.GUITAR, Instrument.CHORD, 52, guitarPhrase()),
         patchOf(
@@ -61,16 +63,13 @@ internal object StringScreen : KnobScreen(
         return song.copy(strings = song.strings + (StringSound.entries[patch] to knobs))
     }
 
-    /** 弦を使っていない曲でも、先に音を試して作れる。 */
-    override val live: Boolean get() = !FmPlayer.failed
+    override fun usedIn(song: Song): Boolean = song.usesStrings
 
-    override val note: String
-        get() = if (song.usesStrings) "つまみの位置は、開いている曲に保存されます。鑑賞モードの弦の音も、同じ音になります。"
-        else "開いている曲は、弦の音を使っていません。「弦」を押すと、コードがギター、ベースが弦のベースに変わります。"
+    override val unused get() = "開いている曲は、弦の音を使っていません。「弦」を押すと、コードがギター、ベースが弦のベースに変わります。"
 
     /** 弾く瞬間の弦の形。硬い物で弾くほど、角がとがる。 */
-    override fun stillWave(count: Int): FloatArray {
-        val knobs = song.strings.of(StringSound.entries[chosen])
+    override fun stillWave(song: Song, patch: Int, count: Int): FloatArray {
+        val knobs = song.strings.of(StringSound.entries[patch])
         val place = 0.02 * 25.0.pow(knobs.place.toDouble())
         val round = 0.10 * (1 - knobs.pick)
         fun height(x: Double) = (if (x < place) x / place else (1 - x) / (1 - place)).coerceAtLeast(0.0)

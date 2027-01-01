@@ -530,9 +530,9 @@ object SequencerScreen {
         if (t != null) t.bpm.value = bpm
         graph?.applySong(SongStore.song)
         swapNotes()
-        KnobScreen.stopAll()
-        KnobScreen.applyAll()
-        KnobScreen.redrawAll()
+        KnobScreen.stop()
+        KnobScreen.applyKnobs()
+        KnobScreen.redraw()
         SongScreen.redraw()
         HomeScreen.redraw()
     }
@@ -1579,7 +1579,7 @@ object SequencerScreen {
         if (playing) stopPlayback()
         // 時計（Transport）は 1 つなので、鑑賞モードと同時には鳴らせない（本家と同じ）。
         AppreciationScreen.stop()
-        KnobScreen.stopAll()
+        KnobScreen.stop()
         playing = true
         mode = next
         val run = ++runs

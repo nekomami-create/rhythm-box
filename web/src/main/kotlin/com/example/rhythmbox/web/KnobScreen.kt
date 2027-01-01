@@ -41,60 +41,95 @@ internal class Patch(
     val phrase: Phrase,
 )
 
+/** 同じつまみを持つ音色の集まり（FM 音源と弦）。[set] は、曲でこの音色を使う音源。 */
+internal abstract class Bank(
+    val label: String,
+    val set: SoundSet,
+    val patches: List<Patch>,
+    val knobs: List<Knob>,
+) {
+    /** [song] に入っている、[patch] 番めの音色のつまみの位置。 */
+    abstract fun read(song: Song, patch: Int): List<Float>
+
+    abstract fun write(song: Song, patch: Int, values: List<Float>): Song
+
+    abstract fun usedIn(song: Song): Boolean
+
+    /** 使っていない曲を開いているときの説明。 */
+    abstract val unused: String
+
+    /** 止まっているあいだに出す、つまみの位置に合わせた形（-1〜1）。 */
+    abstract fun stillWave(song: Song, patch: Int, count: Int): FloatArray
+}
+
 /**
- * つまみを回して音を作る画面（「FM音源」と「弦」）。
+ * 「音源」画面。つまみを回して、FM 音源と弦の音を作る。
  *
  * つまみの位置は開いている曲に入る。曲や鑑賞モードの音が鳴っていれば、
  * 鳴っている音も一緒に変わる。▶ で鳴る短い演奏は、音を試すためのもので、曲には入らない。
- *
- * [id] は画面の名前で、部品の id の頭にも付く。
  */
-internal abstract class KnobScreen(
-    val id: String,
-    private val patches: List<Patch>,
-    private val knobs: List<Knob>,
-) {
-    /** [song] に入っている、[patch] 番めの音色のつまみの位置。 */
-    protected abstract fun read(song: Song, patch: Int): List<Float>
+internal object KnobScreen {
+    const val ID = "synth"
+    private val banks = listOf(FmBank, StringBank)
 
-    protected abstract fun write(song: Song, patch: Int, values: List<Float>): Song
+    private var bank: Bank = FmBank
+    private var chosen = 0
+    private val patch: Patch get() = bank.patches[chosen]
+    private val knobs: List<Knob> get() = bank.knobs
+    private val song: Song get() = SongStore.song
+    private val values: List<Float> get() = bank.read(song, chosen)
 
-    /** ▶ と鍵盤で、この画面の音色を鳴らせるか。つまみも、このときだけ動く。 */
-    protected abstract val live: Boolean
+    /** 画面を前に開いたときの曲。別の曲なら、その曲の音源の音色を選び直す。 */
+    private var shownSong: String? = null
 
-    /** 画面のいちばん下の説明。 */
-    protected abstract val note: String
+    /** 「標準の音」を押した曲。 */
+    private var compared: String? = null
 
-    /** 止まっているあいだに出す形（-1〜1）。 */
-    protected abstract fun stillWave(count: Int): FloatArray
+    /** 「標準の音」を押したあと。音色を選び直すまで、▶ も標準の音で鳴らして聴き比べられるようにする。 */
+    private val comparing: Boolean get() = compared == song.id && mainSound(song) == SoundSet.NORMAL
 
-    protected var chosen = 0
-        private set
-    private val patch: Patch get() = patches[chosen]
-    protected val values: List<Float> get() = read(song, chosen)
-    protected val song: Song get() = SongStore.song
+    /** 選んでいる音色を鳴らせるか。つまみも、このときだけ動く。 */
+    private val live: Boolean get() = !comparing && !FmPlayer.failed
+
+    private val note: String
+        get() = when {
+            FmPlayer.failed -> "音を作る部品を読み込めなかったので、標準の音で鳴らしています。ページを再読み込みすると、直ることがあります。"
+            comparing -> "曲の音を、標準の音に変えました。「▶」も標準の音で鳴ります。「エレピ」や「ギター」などを押すと、押した音色を試せます。"
+            bank.usedIn(song) -> "つまみの位置は、開いている曲に保存されます。鑑賞モードの音も、同じつまみの位置で鳴ります。"
+            else -> bank.unused
+        }
+
     private var octave = 0
 
-    private val soundButtons = mutableListOf<HTMLButtonElement>()
+    private val soundButtons = mutableMapOf<Patch, HTMLButtonElement>()
     private val dials = mutableListOf<HTMLElement>()
 
-    private fun <T : HTMLElement> part(name: String): T = byId<HTMLElement>("$id-$name").unsafeCast<T>()
+    private fun <T : HTMLElement> part(name: String): T = byId<HTMLElement>("$ID-$name").unsafeCast<T>()
 
     fun init() {
-        val row = part<HTMLElement>("sounds")
-        patches.forEachIndexed { index, each ->
-            val button = document.createElement("button") as HTMLButtonElement
-            button.type = "button"
-            button.innerHTML = "<b></b><span></span>"
-            button.querySelector("b")!!.textContent = each.label
-            button.onclick = { choose(index) }
-            row.appendChild(button)
-            soundButtons += button
+        for (each in banks) {
+            val row = document.createElement("div") as HTMLElement
+            row.className = "synth-bank"
+            row.setAttribute("role", "group")
+            row.setAttribute("aria-label", each.label)
+            val name = document.createElement("i") as HTMLElement
+            name.textContent = each.label
+            row.appendChild(name)
+            each.patches.forEachIndexed { index, patch ->
+                val button = document.createElement("button") as HTMLButtonElement
+                button.type = "button"
+                button.innerHTML = "<b></b><span></span>"
+                button.querySelector("b")!!.textContent = patch.label
+                button.onclick = { choose(each, index) }
+                row.appendChild(button)
+                soundButtons[patch] = button
+            }
+            part<HTMLElement>("sounds").appendChild(row)
         }
         for (index in knobs.indices) part<HTMLElement>("knobs").appendChild(dialOf(index))
         part<HTMLButtonElement>("play").onclick = { if (playing) stop() else play() }
         part<HTMLButtonElement>("standard").onclick = { use(SoundSet.NORMAL) }
-        part<HTMLButtonElement>("on").onclick = { use(SoundSet.FM) }
+        part<HTMLButtonElement>("fm").onclick = { use(SoundSet.FM) }
         part<HTMLButtonElement>("strings").onclick = { use(SoundSet.STRINGS) }
         part<HTMLButtonElement>("reset").onclick = { store(patch.start) }
         part<HTMLButtonElement>("melody").onclick = {
@@ -109,12 +144,18 @@ internal abstract class KnobScreen(
 
     /** この画面を開いた。 */
     fun show() {
+        if (shownSong != song.id) {
+            shownSong = song.id
+            banks.firstOrNull { it.set == mainSound(song) && it !== bank }?.let { choose(it, 0) }
+        }
         redraw()
         window.requestAnimationFrame(::drawWave)
     }
 
-    private fun choose(next: Int) {
+    private fun choose(from: Bank, next: Int) {
+        bank = from
         chosen = next
+        compared = null
         redraw()
         if (playing) play()
     }
@@ -123,8 +164,16 @@ internal abstract class KnobScreen(
 
     /** 開いている曲の音を [next] にそろえる。 */
     private fun use(next: SoundSet) {
+        // 押した音源のつまみを、すぐ回せるようにする。
+        val picked = banks.firstOrNull { it.set == next }
+        if (picked != null && picked !== bank) choose(picked, 0)
+        if (picked == null) compared = song.id
         val now = mainSound(song)
-        if (now == next) return
+        if (now == next) {
+            redraw()
+            if (playing) play()
+            return
+        }
         former[now ?: SoundSet.NORMAL] = Triple(song.id, song.soundSet, song.leadVoice)
         val back = former[next]?.takeIf { it.first == song.id }
         changeSound { if (back == null) it.withSounds(next) else it.copy(soundSet = back.second, leadVoice = back.third) }
@@ -134,7 +183,7 @@ internal abstract class KnobScreen(
     private fun changeSound(change: (Song) -> Song) {
         SongStore.update(change)
         SoundDialog.changed()
-        redrawAll()
+        redraw()
     }
 
     private fun melodyVoice(patch: Patch): ToneSynth.LeadVoice? =
@@ -148,12 +197,12 @@ internal abstract class KnobScreen(
 
     /** 画面を、開いている曲に合わせる。 */
     fun redraw() {
-        soundButtons.forEachIndexed { index, button ->
-            button.setAttribute("aria-pressed", (index == chosen).toString())
-            button.querySelector("span")!!.textContent = partsOf(patches[index])
+        for ((each, button) in soundButtons) {
+            button.setAttribute("aria-pressed", (each === patch && !comparing).toString())
+            button.querySelector("span")!!.textContent = partsOf(each)
         }
         val now = mainSound(song)
-        for ((name, each) in listOf("standard" to SoundSet.NORMAL, "on" to SoundSet.FM, "strings" to SoundSet.STRINGS)) {
+        for ((name, each) in listOf("standard" to SoundSet.NORMAL, "fm" to SoundSet.FM, "strings" to SoundSet.STRINGS)) {
             part<HTMLElement>(name).setAttribute("aria-pressed", (each == now).toString())
         }
         part<HTMLElement>("knobs").classList.toggle("off", !live)
@@ -164,15 +213,14 @@ internal abstract class KnobScreen(
         part<HTMLButtonElement>("down").disabled = octave == -OCTAVES
         part<HTMLButtonElement>("up").disabled = octave == OCTAVES
         part<HTMLElement>("play").showPlaying(playing)
-        part<HTMLElement>("note").textContent =
-            if (FmPlayer.failed) "音を作る部品を読み込めなかったので、標準の音で鳴らしています。ページを再読み込みすると、直ることがあります。" else note
+        part<HTMLElement>("note").textContent = note
     }
 
     // --- つまみ ---------------------------------------------------------------
 
     private fun store(next: List<Float>) {
-        SongStore.update { write(it, chosen, next) }
-        applyAll()
+        SongStore.update { bank.write(it, chosen, next) }
+        applyKnobs()
         redraw()
     }
 
@@ -181,15 +229,10 @@ internal abstract class KnobScreen(
     }
 
     private fun dialOf(index: Int): HTMLElement {
-        val knob = knobs[index]
         val box = document.createElement("div") as HTMLElement
-        box.className = "fm-knob"
-        box.innerHTML = """<div class="fm-dial" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="100"><svg viewBox="0 4 100 86" aria-hidden="true"><path class="fm-track" d="M21.7 78.3A40 40 0 1 1 78.3 78.3"/><path class="fm-arc" d="M21.7 78.3A40 40 0 1 1 78.3 78.3" pathLength="100"/><circle class="fm-edge" cx="50" cy="53" r="31"/><circle class="fm-body" cx="50" cy="50" r="31"/><circle class="fm-cap" cx="50" cy="50" r="25"/><rect class="fm-hand" x="47.4" y="20" width="5.2" height="17" rx="2.6"/></svg></div><b></b><span></span>"""
-        box.querySelector("b")!!.textContent = knob.label
-        box.querySelector("span")!!.textContent = knob.range
-        val dial = box.querySelector(".fm-dial") as HTMLElement
-        dial.id = "$id-knob-${knob.name}"
-        dial.setAttribute("aria-label", knob.label)
+        box.className = "synth-knob"
+        box.innerHTML = """<div class="synth-dial" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="100"><svg viewBox="0 4 100 86" aria-hidden="true"><path class="synth-track" d="M21.7 78.3A40 40 0 1 1 78.3 78.3"/><path class="synth-arc" d="M21.7 78.3A40 40 0 1 1 78.3 78.3" pathLength="100"/><circle class="synth-edge" cx="50" cy="53" r="31"/><circle class="synth-body" cx="50" cy="50" r="31"/><circle class="synth-cap" cx="50" cy="50" r="25"/><rect class="synth-hand" x="47.4" y="20" width="5.2" height="17" rx="2.6"/></svg></div><b></b><span></span>"""
+        val dial = box.querySelector(".synth-dial") as HTMLElement
         dials += dial
 
         var from: Triple<Double, Double, Float>? = null
@@ -232,9 +275,16 @@ internal abstract class KnobScreen(
     }
 
     private fun draw(index: Int, dial: HTMLElement) {
+        val knob = knobs[index]
         val value = values[index]
-        dial.querySelector(".fm-hand")!!.setAttribute("transform", "rotate(${-135 + value * 270} 50 50)")
-        dial.querySelector(".fm-arc")!!.setAttribute("stroke-dasharray", if (value < 0.004f) "0 200" else "${value * 100} 200")
+        if (dial.id != "$ID-knob-${knob.name}") {
+            dial.id = "$ID-knob-${knob.name}"
+            dial.setAttribute("aria-label", knob.label)
+            dial.parentElement!!.querySelector("b")!!.textContent = knob.label
+            dial.parentElement!!.querySelector("span")!!.textContent = knob.range
+        }
+        dial.querySelector(".synth-hand")!!.setAttribute("transform", "rotate(${-135 + value * 270} 50 50)")
+        dial.querySelector(".synth-arc")!!.setAttribute("stroke-dasharray", if (value < 0.004f) "0 200" else "${value * 100} 200")
         dial.setAttribute("aria-valuenow", (value * 100).roundToInt().toString())
         dial.setAttribute("aria-disabled", (!live).toString())
     }
@@ -256,7 +306,7 @@ internal abstract class KnobScreen(
             trialOut = mixer.trialInput(TRIAL_LEVEL)
             trial = FmPlayer.create(context, List(Instrument.entries.size) { trialOut })
             trial?.knobs(song)
-            if (FmPlayer.failed) redrawAll()
+            if (FmPlayer.failed) redraw()
         }
         block()
     }
@@ -264,7 +314,7 @@ internal abstract class KnobScreen(
     private fun play() {
         SequencerScreen.stop()
         AppreciationScreen.stop()
-        stopAll()
+        stop()
         playing = true
         val run = ++runs
         redraw()
@@ -338,7 +388,7 @@ internal abstract class KnobScreen(
         for (key in 0..16) {
             val view = document.createElement("div") as HTMLElement
             val white = whites.indexOf(key)
-            view.className = if (white >= 0) "fm-white" else "fm-black"
+            view.className = if (white >= 0) "synth-white" else "synth-black"
             view.setAttribute("data-key", key.toString())
             view.style.left = if (white >= 0) "${white * WIDTH}%" else "${(whites.indexOfFirst { it > key } - 0.31) * WIDTH}%"
             board.appendChild(view)
@@ -364,7 +414,7 @@ internal abstract class KnobScreen(
             val e = event as KeyboardEvent
             val key = COMPUTER_KEYS.indexOf(e.key.lowercase())
             val busy = e.repeat || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]") != null
-            if (currentScreen == id && e.key.length == 1 && key >= 0 && !busy) press("k$key", key)
+            if (currentScreen == ID && e.key.length == 1 && key >= 0 && !busy) press("k$key", key)
         })
         document.addEventListener("keyup", { event ->
             val key = COMPUTER_KEYS.indexOf((event as KeyboardEvent).key.lowercase())
@@ -416,7 +466,7 @@ internal abstract class KnobScreen(
     private var drawn = 0.0
 
     private fun drawWave(now: Double) {
-        if (currentScreen != id) return
+        if (currentScreen != ID) return
         window.requestAnimationFrame(::drawWave)
         if (now - drawn < DRAW_INTERVAL_MS) return
         drawn = now
@@ -439,7 +489,7 @@ internal abstract class KnobScreen(
             for (i in 0 until MixerGraph.SCOPE_SIZE) top = max(top, abs(samples[i]))
         }
         val live = top > QUIET
-        val still = if (live) null else stillWave(SHOWN)
+        val still = if (live) null else bank.stillWave(song, chosen, SHOWN)
         // 波が止まって見えるよう、0 を上向きに横切るところから描く。
         val from = if (live) (1 until MixerGraph.SCOPE_SIZE - SHOWN).firstOrNull { samples[it - 1] < 0 && samples[it] >= 0 } ?: 0 else 0
         val scale = height * 0.4 / max(top, if (live) 0.06f else 1f)
@@ -456,50 +506,42 @@ internal abstract class KnobScreen(
 
     private fun HTMLElement.on(type: String, action: (dynamic) -> Unit) = addEventListener(type, { action(it.asDynamic()) })
 
-    companion object {
-        val all: List<KnobScreen> by lazy { listOf(FmScreen, StringScreen) }
-
-        fun stopAll() = all.forEach { it.stop() }
-
-        fun redrawAll() = all.forEach { it.redraw() }
-
-        /** つまみの位置を、鳴っている音に行き渡らせる。 */
-        fun applyAll() {
-            for (screen in all) screen.trial?.knobs(SongStore.song)
-            SequencerScreen.applyKnobs()
-            AppreciationScreen.applyKnobs()
-        }
-
-        /** 音を切り替える前の、曲の音。聴き比べて戻したときに、選んであった音色へ戻す。 */
-        private val former = mutableMapOf<SoundSet, Triple<String, SoundSet, ToneSynth.LeadVoice>>()
-
-        /** [song] をおもに鳴らしている音源。チップ音源なら null。 */
-        private fun mainSound(song: Song): SoundSet? = when (song.soundSet) {
-            SoundSet.FM, SoundSet.STRINGS -> song.soundSet
-            else -> if (song.usesFm) SoundSet.FM else SoundSet.NORMAL.takeIf { it == song.soundSet }
-        }
-
-        private const val PHRASE_STEPS = STEPS_PER_BAR * 4
-        private const val OCTAVES = 2
-        private const val TRIAL_LEVEL = 0.75
-        private const val VELOCITY = 0.85f
-        private const val GATE = 0.94
-        private const val FADE_SECONDS = 0.06
-        private const val SHORT_SECONDS = 0.5
-        private const val TAP_SECONDS = 0.12
-        private const val TWICE_MS = 300.0
-        private const val SLACK_PX = 4.0
-
-        /** 左端から右端まで回すのに動かす長さ。 */
-        private const val FULL_TURN_PX = 190.0
-        private const val DRAW_INTERVAL_MS = 30.0
-        private const val SHOWN = 700
-        private const val QUIET = 0.001f
-
-        /** 白鍵 1 つの幅（%）。 */
-        private const val WIDTH = 100.0 / 10
-
-        /** パソコンのキーボードを、ピアノの並びに見立てたもの。 */
-        private const val COMPUTER_KEYS = "awsedftgyhujkolp;"
+    /** つまみの位置を、鳴っている音に行き渡らせる。 */
+    fun applyKnobs() {
+        trial?.knobs(song)
+        SequencerScreen.applyKnobs()
+        AppreciationScreen.applyKnobs()
     }
+
+    /** 音を切り替える前の、曲の音。聴き比べて戻したときに、選んであった音色へ戻す。 */
+    private val former = mutableMapOf<SoundSet, Triple<String, SoundSet, ToneSynth.LeadVoice>>()
+
+    /** [song] をおもに鳴らしている音源。チップ音源なら null。 */
+    private fun mainSound(song: Song): SoundSet? = when (song.soundSet) {
+        SoundSet.FM, SoundSet.STRINGS -> song.soundSet
+        else -> if (song.usesFm) SoundSet.FM else SoundSet.NORMAL.takeIf { it == song.soundSet }
+    }
+
+    private const val PHRASE_STEPS = STEPS_PER_BAR * 4
+    private const val OCTAVES = 2
+    private const val TRIAL_LEVEL = 0.75
+    private const val VELOCITY = 0.85f
+    private const val GATE = 0.94
+    private const val FADE_SECONDS = 0.06
+    private const val SHORT_SECONDS = 0.5
+    private const val TAP_SECONDS = 0.12
+    private const val TWICE_MS = 300.0
+    private const val SLACK_PX = 4.0
+
+    /** 左端から右端まで回すのに動かす長さ。 */
+    private const val FULL_TURN_PX = 190.0
+    private const val DRAW_INTERVAL_MS = 30.0
+    private const val SHOWN = 700
+    private const val QUIET = 0.001f
+
+    /** 白鍵 1 つの幅（%）。 */
+    private const val WIDTH = 100.0 / 10
+
+    /** パソコンのキーボードを、ピアノの並びに見立てたもの。 */
+    private const val COMPUTER_KEYS = "awsedftgyhujkolp;"
 }

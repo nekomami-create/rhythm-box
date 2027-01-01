@@ -2187,15 +2187,7 @@ input[type="text"] {
   }
 }
 
-/* 字の少ないタブも、指で押せる幅にする。 */
-@media (max-width: 480px) {
-  .nav-btn[data-screen="fm"],
-  .nav-btn[data-screen="strings"] {
-    min-width: 30px;
-  }
-}
-
-/* 9 つのタブを、狭い画面にも 1 行で収める。 */
+/* 8 つのタブを、狭い画面にも 1 行で収める。 */
 @media (max-width: 385px) {
   .nav-btn {
     font-size: 12px;
@@ -2279,7 +2271,7 @@ input[type="text"] {
 
 /* --- FM 音源と弦 ---------------------------------------------------------------
    つまみを回す機械らしく、筐体ごとオレンジにする。 */
-.fm-panel {
+.synth-panel {
   --deep: #e86f1f;
   --ink: #20130b;
   --paper: #fff6ee;
@@ -2293,11 +2285,11 @@ input[type="text"] {
   font-weight: 700;
 }
 
-.fm-panel > * {
+.synth-panel > * {
   min-width: 0;
 }
 
-.fm-panel button:not(.play) {
+.synth-panel button:not(.play) {
   min-height: 44px;
   padding: 0 12px;
   border: none;
@@ -2310,52 +2302,64 @@ input[type="text"] {
   touch-action: manipulation;
 }
 
-.fm-panel button:disabled {
+.synth-panel button:disabled {
   opacity: 0.45;
   cursor: default;
 }
 
-.fm-panel :focus-visible {
+.synth-panel :focus-visible {
   outline: 3px solid var(--ink);
   outline-offset: 3px;
 }
 
-.fm-sounds {
+.synth-sounds {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
 
-.fm-panel .fm-sounds button {
-  min-height: 52px;
+.synth-bank {
+  display: grid;
+  grid-template-columns: 26px repeat(4, minmax(0, 1fr));
+  align-items: center;
+  gap: 6px;
+}
+
+.synth-bank i {
+  font-size: 14px;
+  font-style: normal;
+  text-align: center;
+}
+
+.synth-panel .synth-sounds button {
+  height: 50px;
   padding: 0 2px;
 }
 
-.fm-sounds b,
-.fm-sounds span {
+.synth-sounds b,
+.synth-sounds span {
   display: block;
   line-height: 1.35;
   white-space: nowrap;
 }
 
-.fm-sounds b {
+.synth-sounds b {
   font-size: 15px;
 }
 
-.fm-sounds span {
+.synth-sounds span {
   font-size: 11px;
 }
 
-.fm-sounds span:empty {
+.synth-sounds span:empty {
   display: none;
 }
 
-.fm-panel .fm-sounds [aria-pressed="true"] {
+.synth-panel .synth-sounds [aria-pressed="true"] {
   background: var(--ink);
   color: var(--paper);
 }
 
-.fm-wave {
+.synth-wave {
   display: block;
   width: 100%;
   height: 110px;
@@ -2363,12 +2367,12 @@ input[type="text"] {
   background: #2a160b;
 }
 
-.fm-bar {
+.synth-bar {
   display: flex;
   gap: 8px;
 }
 
-.fm-panel .play {
+.synth-panel .play {
   min-width: 84px;
   border: none;
   border-radius: 12px;
@@ -2377,7 +2381,7 @@ input[type="text"] {
   cursor: pointer;
 }
 
-.fm-switch {
+.synth-switch {
   flex: 1;
   display: grid;
   grid-template-columns: 5fr 5fr 3fr;
@@ -2386,32 +2390,32 @@ input[type="text"] {
   background: var(--deep);
 }
 
-.fm-panel .fm-switch button {
+.synth-panel .synth-switch button {
   padding: 0;
   white-space: nowrap;
   background: none;
   font-size: 15px;
 }
 
-.fm-panel .fm-switch [aria-pressed="true"] {
+.synth-panel .synth-switch [aria-pressed="true"] {
   background: var(--paper);
 }
 
-.fm-knobs {
+.synth-knobs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px 8px;
 }
 
-.fm-knobs.off {
+.synth-knobs.off {
   opacity: 0.4;
 }
 
-.fm-knob {
+.synth-knob {
   text-align: center;
 }
 
-.fm-dial {
+.synth-dial {
   width: min(100%, 128px);
   margin: auto;
   aspect-ratio: 100 / 86;
@@ -2422,61 +2426,61 @@ input[type="text"] {
   -webkit-user-select: none;
 }
 
-.fm-dial:active {
+.synth-dial:active {
   cursor: grabbing;
 }
 
-.fm-knobs.off .fm-dial {
+.synth-knobs.off .synth-dial {
   cursor: default;
   touch-action: auto;
 }
 
-.fm-dial svg {
+.synth-dial svg {
   display: block;
   width: 100%;
   height: 100%;
 }
 
-.fm-track,
-.fm-arc {
+.synth-track,
+.synth-arc {
   fill: none;
   stroke-width: 7;
   stroke-linecap: round;
 }
 
-.fm-track {
+.synth-track {
   stroke: var(--deep);
 }
 
-.fm-arc,
-.fm-hand {
+.synth-arc,
+.synth-hand {
   stroke: var(--paper);
 }
 
-.fm-hand {
+.synth-hand {
   fill: var(--paper);
   stroke: none;
 }
 
-.fm-edge {
+.synth-edge {
   fill: #b9500f;
 }
 
-.fm-body {
+.synth-body {
   fill: var(--ink);
 }
 
-.fm-cap {
+.synth-cap {
   fill: #3a2416;
 }
 
-.fm-knob b {
+.synth-knob b {
   display: block;
   font-size: 16px;
   line-height: 1.3;
 }
 
-.fm-knob span {
+.synth-knob span {
   display: block;
   font-size: 12px;
   font-weight: 500;
@@ -2484,19 +2488,19 @@ input[type="text"] {
   white-space: nowrap;
 }
 
-.fm-tools {
+.synth-tools {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-.fm-tools span {
+.synth-tools span {
   display: flex;
   gap: 8px;
   margin-left: auto;
 }
 
-.fm-keys {
+.synth-keys {
   position: relative;
   height: 130px;
   touch-action: none;
@@ -2504,14 +2508,14 @@ input[type="text"] {
   -webkit-user-select: none;
 }
 
-.fm-white,
-.fm-black {
+.synth-white,
+.synth-black {
   position: absolute;
   top: 0;
   cursor: pointer;
 }
 
-.fm-white {
+.synth-white {
   width: calc(10% - 3px);
   height: 100%;
   border-radius: 0 0 8px 8px;
@@ -2519,7 +2523,7 @@ input[type="text"] {
   box-shadow: inset 0 -7px 0 #ecd6c2;
 }
 
-.fm-black {
+.synth-black {
   z-index: 1;
   width: 6.2%;
   height: 60%;
@@ -2528,16 +2532,16 @@ input[type="text"] {
   background: var(--ink);
 }
 
-.fm-white.down {
+.synth-white.down {
   background: #ffd9a8;
   box-shadow: none;
 }
 
-.fm-black.down {
+.synth-black.down {
   background: #7a3a10;
 }
 
-.fm-note {
+.synth-note {
   margin: 0;
   font-size: 13px;
   font-weight: 500;
@@ -2545,47 +2549,51 @@ input[type="text"] {
 }
 
 @media (max-width: 480px) {
-  .fm-panel {
+  .synth-panel {
     margin: 0 -8px;
     padding: 12px;
   }
 
   /* 鍵盤まで 1 画面に収める。 */
-  .fm-wave {
+  .synth-wave {
     height: 64px;
   }
 
-  .fm-dial {
-    width: min(100%, 88px);
+  .synth-dial {
+    width: min(100%, 80px);
   }
 
-  .fm-keys {
-    height: 116px;
+  .synth-panel .synth-sounds button {
+    height: 44px;
   }
 
-  /* タブが 9 つあるので、短くする。 */
-  .nav-long {
-    display: none;
+  .synth-sounds b {
+    font-size: 14px;
+    line-height: 1.25;
   }
 
-  .fm-panel .fm-tools button {
+  .synth-keys {
+    height: 104px;
+  }
+
+  .synth-panel .synth-tools button {
     padding: 0 10px;
     font-size: 13px;
   }
 }
 
 @media (max-width: 344px) {
-  .fm-knob span {
+  .synth-knob span {
     font-size: 11px;
     letter-spacing: -0.04em;
   }
 
-  .fm-tools,
-  .fm-tools span {
+  .synth-tools,
+  .synth-tools span {
     gap: 4px;
   }
 
-  .fm-panel .fm-tools button {
+  .synth-panel .synth-tools button {
     padding: 0 7px;
     font-size: 12px;
   }

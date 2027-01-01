@@ -119,7 +119,7 @@ object SoundDialog {
         }
         SongStore.update { next }
         changed()
-        KnobScreen.redrawAll()
+        KnobScreen.redraw()
     }
 
     /** ほかの画面で、曲の音色を変えた。 */
