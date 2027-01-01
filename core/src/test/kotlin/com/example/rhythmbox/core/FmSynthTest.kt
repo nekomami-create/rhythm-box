@@ -63,6 +63,35 @@ class FmSynthTest {
         }
     }
 
+    /** 鳴っている高さの成分の強さ（dB）を、0.02 秒ごとに測ったもの。 */
+    private fun core(samples: FloatArray, midi: Int): List<Double> {
+        val turn = 2 * Math.PI * ToneSynth.frequency(midi) / rate
+        val window = (rate * 0.1).toInt()
+        return (0..samples.size / CHANNELS - window step rate / 50).map { start ->
+            var a = 0.0
+            var b = 0.0
+            for (i in 0 until window) {
+                val weight = 0.5 - 0.5 * kotlin.math.cos(2 * Math.PI * i / window)
+                a += samples[(start + i) * CHANNELS] * weight * kotlin.math.cos(turn * (start + i))
+                b += samples[(start + i) * CHANNELS] * weight * kotlin.math.sin(turn * (start + i))
+            }
+            10 * kotlin.math.log10(a * a + b * b + 1e-12)
+        }
+    }
+
+    @Test
+    fun `伸ばしているあいだに、音の芯が抜けてうねらない`() {
+        for ((sound, notes) in listOf(
+            FmSound.EPIANO to listOf(48, 55, 64, 76), FmSound.BASS to listOf(33, 36, 40, 45), FmSound.BRASS to listOf(60, 67, 76),
+        )) for (midi in notes) {
+            val strength = core(tone(sound, midi = midi, gate = 2.2), midi)
+            // いったん弱まってから、どれだけ盛り返したか。
+            var lowest = strength.first()
+            val swell = strength.maxOf { now -> lowest = minOf(lowest, now); now - lowest }
+            assertTrue("$sound $midi が ${swell} dB うねる", swell < 6.0)
+        }
+    }
+
     @Test
     fun `金属感と荒さとゆれも、音を変える`() {
         for (sound in FmSound.entries) for (knob in listOf(FmKnob.METAL, FmKnob.ROUGH, FmKnob.WOBBLE)) {

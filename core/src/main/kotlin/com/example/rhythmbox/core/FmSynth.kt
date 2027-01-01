@@ -69,6 +69,10 @@ internal class FmOperator(val ratio: Double, val depth: Double, val decay: Doubl
  * 1 音は「本体」2 つでできていて、それぞれを別の音で揺らす。[body] は 1 つめの本体を
  * 揺らして音色の芯を作り、[strike] は 2 つめを揺らして叩いた瞬間のきらめきを作る。
  * [metal] は半端な比率で 1 つめを揺らし、鐘のような濁りを足す（「金属感」のつまみ）。
+ *
+ * 本体 2 つの高さをずらすと厚みは出るが、同じくらいの強さだと、打ち消し合って音の芯が
+ * 消えては戻る（うねり）。ずらすなら、片方を小さくする。[body] の深さが 2.4 あたりを通ると、
+ * 同じように芯が抜けるので、減っていく途中で通らない深さにする。
  */
 @Serializable
 enum class FmSound(
@@ -90,9 +94,9 @@ enum class FmSound(
     val knobs: FmKnobs,
 ) {
     EPIANO(
-        "エレピ", 1.0, 1.002, 0.42,
+        "エレピ", 1.0, 1.0, 0.42,
         FmOperator(1.0, 1.25, 1.1, 0.25), FmOperator(7.0, 0.75, 0.16, 0.02), FmOperator(3.46, 1.6, 0.4, 0.08),
-        rise = 0.0, decay = 1.9, sustain = 0.0, release = 0.22, gain = 0.23,
+        rise = 0.0, decay = 1.9, sustain = 0.0, release = 0.22, gain = 0.193,
         FmKnobs(0.5f, 0.12f, 0.05f, 0.5f, 0.22f, 0.05f),
     ),
     BELL(
@@ -103,14 +107,14 @@ enum class FmSound(
     ),
     BASS(
         "ベース", 1.0, 0.5, 0.36,
-        FmOperator(1.0, 2.6, 0.2, 0.22), FmOperator(2.0, 0.8, 0.09, 0.05), FmOperator(2.41, 1.5, 0.12, 0.06),
-        rise = 0.0, decay = 0.7, sustain = 0.35, release = 0.07, gain = 0.43,
+        FmOperator(1.0, 1.0, 0.35, 0.5), FmOperator(2.0, 0.8, 0.09, 0.05), FmOperator(2.41, 1.5, 0.12, 0.06),
+        rise = 0.0, decay = 0.7, sustain = 0.35, release = 0.07, gain = 0.51,
         FmKnobs(0.5f, 0.08f, 0.02f, 0.45f, 0f, 0.18f),
     ),
     BRASS(
-        "ブラス", 1.0, 1.004, 0.5,
-        FmOperator(1.0, 2.3, 0.5, 0.72), FmOperator(1.0, 1.7, 0.6, 0.7), FmOperator(2.6, 1.2, 0.3, 0.12),
-        rise = 0.055, decay = 0.8, sustain = 0.78, release = 0.11, gain = 0.36,
+        "ブラス", 1.0, 1.0015, 0.2,
+        FmOperator(1.0, 1.55, 0.5, 0.8), FmOperator(1.0, 1.7, 0.6, 0.7), FmOperator(2.6, 1.2, 0.3, 0.12),
+        rise = 0.055, decay = 0.8, sustain = 0.78, release = 0.11, gain = 0.29,
         FmKnobs(0.5f, 0.05f, 0.34f, 0.45f, 0.16f, 0.22f),
     ),
 }
