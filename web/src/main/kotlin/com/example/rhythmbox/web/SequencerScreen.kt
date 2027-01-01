@@ -1570,6 +1570,7 @@ object SequencerScreen {
         redrawLoopChoice()
         byId<HTMLElement>("song-loop").setAttribute("aria-pressed", loopSong.toString())
         byId<HTMLElement>("stop-all").classList.toggle("hidden", !playing)
+        ScreenLock.keep("song", playing)
         SongScreen.showPlaying()
         HomeScreen.redraw()
     }

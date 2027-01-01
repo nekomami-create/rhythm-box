@@ -213,6 +213,7 @@ internal object KnobScreen {
         part<HTMLButtonElement>("down").disabled = octave == -OCTAVES
         part<HTMLButtonElement>("up").disabled = octave == OCTAVES
         part<HTMLElement>("play").showPlaying(playing)
+        ScreenLock.keep(ID, playing)
         part<HTMLElement>("note").textContent = note
     }
 

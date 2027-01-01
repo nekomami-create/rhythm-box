@@ -133,6 +133,7 @@ object AppreciationScreen {
                     status.textContent = PLAYING
                     byId<HTMLElement>("screen-appreciate").classList.add("playing")
                     button.showPlaying(true)
+                    ScreenLock.keep("appreciate", true)
                     button.disabled = false
                     // 準備を待つあいだに、選び直していた。
                     if (genre to scene != asked) live.change(genre, scene)
@@ -157,6 +158,7 @@ object AppreciationScreen {
         stopPicture()
         val button = byId<HTMLButtonElement>("appr-generate")
         button.showPlaying(false)
+        ScreenLock.keep("appreciate", false)
         button.disabled = false
         Tools.redraw()
     }

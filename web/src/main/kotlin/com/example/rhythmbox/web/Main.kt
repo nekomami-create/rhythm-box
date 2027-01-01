@@ -32,6 +32,7 @@ fun main() {
         HomeScreen.init()
         Tools.init()
         LeaveGuard.init()
+        ScreenLock.init()
         Tips.init()
         Tutorial.init()
         HelpContent.render()

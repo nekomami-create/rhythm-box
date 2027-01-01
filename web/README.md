@@ -212,6 +212,7 @@ change イベントのハンドラの中で）用意しておき、ステップ�
 - 音声合成（ドラム・コード・リード・ベース）はすべて `:core` の procedural
   synthesis（`DrumSynth`/`ToneSynth`）をそのまま使っています。録音したサンプル
   ファイルは一切使っていません（Android アプリ側も同じ作りです）。
+- 鳴っているあいだは、画面が自動で暗くならないようにする（`ScreenLock.kt`、Screen Wake Lock）。止まっているあいだは端末の設定に任せる。
 - 書き出しは曲・チェーン・パターンから範囲を選ぶ（`ExportDialog.kt`、範囲は core の `ExportScope`）。
   音声は少しずつ描いて（`OfflineRenderer.Steps`）その場で圧縮するので、長くても画面が固まらず、
   全体の波形を持たない。MIDI は core の `MidiExporter` をそのまま使う。
