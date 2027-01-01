@@ -36,6 +36,14 @@ object MixerDialog {
 
     private val fields = SettingFields { song }
 
+    /** ミキサーで変えられる設定だけを抜き出したもの。音の長さ（[TrackSetting.hold]）は「音色」のもの。 */
+    private data class Mix(val tracks: List<TrackSetting>, val reverb: Float, val room: RoomSize)
+
+    private fun mixOf(song: Song) =
+        Mix(List(TRACK_COUNT) { song.track(it).copy(hold = TrackSetting().hold) }, song.reverb, song.roomSize)
+
+    private lateinit var reset: ResetButton<Mix>
+
     private val panChoices = listOf(-1f to "左", -0.5f to "左寄", 0f to "中央", 0.5f to "右寄", 1f to "右")
 
     fun init(onLevels: () -> Unit) {
@@ -62,6 +70,14 @@ object MixerDialog {
 
         byId<HTMLButtonElement>("mix-unmute").onclick = { levels(allTracks { it.copy(muted = false) }) }
         byId<HTMLButtonElement>("mix-centre").onclick = { levels(allTracks { it.copy(pan = 0f) }) }
+        reset = ResetButton(
+            byId("mix-reset"), "すべて標準にリセット", mixOf(Song(id = "", name = "")), { mixOf(song) },
+            write = { mix ->
+                val tracks = mix.tracks.mapIndexed { track, it -> it.copy(hold = song.track(track).hold) }
+                levels(song.copy(tracks = tracks, reverb = mix.reverb, roomSize = mix.room))
+            },
+            owner = { song.id },
+        )
         refresh()
     }
 
@@ -81,6 +97,7 @@ object MixerDialog {
     /** 表示を、開いている曲の設定に合わせる。 */
     fun refresh() {
         fields.sync()
+        reset.refresh()
         for ((track, row) in rows) {
             val setting = song.track(track)
             row.mute.setAttribute("aria-pressed", setting.muted.toString())

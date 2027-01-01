@@ -8,6 +8,7 @@ import com.example.rhythmbox.core.SoundSet
 import com.example.rhythmbox.core.ToneSynth
 import com.example.rhythmbox.core.secondsPerStep
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -104,6 +105,9 @@ internal object KnobScreen {
     private val soundButtons = mutableMapOf<Patch, HTMLButtonElement>()
     private val dials = mutableListOf<HTMLElement>()
 
+    /** FM 音源と弦の、全部の音色のつまみを戻す。 */
+    private var resetAll: ResetButton<List<List<Float>>>? = null
+
     private fun <T : HTMLElement> part(name: String): T = byId<HTMLElement>("$ID-$name").unsafeCast<T>()
 
     fun init() {
@@ -132,6 +136,13 @@ internal object KnobScreen {
         part<HTMLButtonElement>("fm").onclick = { use(SoundSet.FM) }
         part<HTMLButtonElement>("strings").onclick = { use(SoundSet.STRINGS) }
         part<HTMLButtonElement>("reset").onclick = { store(patch.start) }
+        resetAll = ResetButton(
+            part("reset-all"), "全部の音色のつまみを標準にリセット",
+            standard = banks.flatMap { bank -> bank.patches.map { it.start } },
+            current = { banks.flatMap { bank -> bank.patches.indices.map { bank.read(song, it) } } },
+            write = ::storeAll,
+            owner = { song.id },
+        )
         part<HTMLButtonElement>("melody").onclick = {
             val voice = melodyVoice(patch)
             if (voice != null) changeSound { it.copy(leadVoice = voice) }
@@ -208,6 +219,7 @@ internal object KnobScreen {
         part<HTMLElement>("knobs").classList.toggle("off", !live)
         dials.forEachIndexed(::draw)
         part<HTMLButtonElement>("reset").disabled = !live || values == patch.start
+        resetAll?.refresh()
         val voice = melodyVoice(patch)
         part<HTMLButtonElement>("melody").disabled = !live || voice == null || song.leadVoice == voice
         part<HTMLButtonElement>("down").disabled = octave == -OCTAVES
@@ -225,6 +237,19 @@ internal object KnobScreen {
         redraw()
     }
 
+    /** 全部の音色のつまみを [all] にする。はじめの位置のままの音色は、曲に書かない。 */
+    private fun storeAll(all: List<List<Float>>) {
+        val places = banks.flatMap { bank -> bank.patches.indices.map { bank to it } }
+        SongStore.update { old ->
+            places.zip(all).fold(old.copy(fm = emptyMap(), strings = emptyMap())) { song, (place, values) ->
+                val (bank, index) = place
+                if (values == bank.patches[index].start) song else bank.write(song, index, values)
+            }
+        }
+        applyKnobs()
+        redraw()
+    }
+
     private fun turn(knob: Int, value: Float) {
         if (live) store(values.mapIndexed { index, old -> if (index == knob) value.coerceIn(0f, 1f) else old })
     }
@@ -236,29 +261,38 @@ internal object KnobScreen {
         val dial = box.querySelector(".synth-dial") as HTMLElement
         dials += dial
 
-        var from: Triple<Double, Double, Float>? = null
+        var ring: KnobRing? = null
+        var down = 0.0 to 0.0
         var tapped = -TWICE_MS
-        dial.on("pointerdown") { e ->
+        dial.on("pointerdown") down@{ e ->
+            if (!live) return@down
             e.preventDefault()
             dial.asDynamic().focus(js("({ preventScroll: true })"))
             dial.asDynamic().setPointerCapture(e.pointerId)
+            ring?.release()
+            ring = null
             val now = e.timeStamp as Double
             if (now - tapped < TWICE_MS) {
                 turn(index, patch.start[index])
                 tapped = -TWICE_MS
             } else {
-                from = Triple(e.clientX as Double, e.clientY as Double, values[index])
+                down = (e.clientX as Double) to (e.clientY as Double)
+                ring = ringOn(index, dial).also { it.touch(down.first, down.second) }
                 tapped = now
             }
         }
         dial.on("pointermove") move@{ e ->
-            val (x, y, value) = from ?: return@move
-            val moved = (e.clientX as Double) - x + (y - (e.clientY as Double))
+            val x = e.clientX as Double
+            val y = e.clientY as Double
             // 続けて 2 回押したのか、回しているのかを見分ける。
-            if (abs(moved) > SLACK_PX) tapped = -TWICE_MS
-            turn(index, value + (moved / FULL_TURN_PX).toFloat())
+            if (tapped >= 0 && hypot(x - down.first, y - down.second) <= SLACK_PX) return@move
+            if (ring != null) tapped = -TWICE_MS
+            ring?.move(x, y)
         }
-        for (end in listOf("pointerup", "pointercancel")) dial.on(end) { from = null }
+        for (end in listOf("pointerup", "pointercancel", "lostpointercapture")) dial.on(end) {
+            ring?.release()
+            ring = null
+        }
         dial.on("keydown") key@{ e ->
             val value = when (e.key as String) {
                 "ArrowUp", "ArrowRight" -> values[index] + 0.05f
@@ -273,6 +307,17 @@ internal object KnobScreen {
             e.preventDefault()
         }
         return box
+    }
+
+    /** [dial] のまわりに、なぞる円を出す。大きさは、画面の端のつまみに合わせてそろえる。 */
+    private fun ringOn(index: Int, dial: HTMLElement): KnobRing {
+        fun middle(of: HTMLElement) = of.getBoundingClientRect().let { it.left + it.width / 2 }
+        val edge = dials.minOf { middle(it).let { x -> min(x, window.innerWidth - x) } }
+        val box = dial.getBoundingClientRect()
+        return KnobRing(
+            middle(dial), box.top + box.height * DIAL_MIDDLE, KnobRing.radiusFor(edge),
+            knobs[index].label, patch.start[index], { values[index] }, { turn(index, it) },
+        )
     }
 
     private fun draw(index: Int, dial: HTMLElement) {
@@ -538,8 +583,8 @@ internal object KnobScreen {
     private const val TWICE_MS = 300.0
     private const val SLACK_PX = 4.0
 
-    /** 左端から右端まで回すのに動かす長さ。 */
-    private const val FULL_TURN_PX = 190.0
+    /** つまみの絵の、上の端から回る中心までの割合。 */
+    private const val DIAL_MIDDLE = 46.0 / 86
     private const val DRAW_INTERVAL_MS = 30.0
     private const val SHOWN = 700
     private const val QUIET = 0.001f

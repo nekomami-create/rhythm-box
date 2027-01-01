@@ -2713,3 +2713,100 @@ main.flick-back > .screen.active {
   gap: 8px;
   min-height: 44px;
 }
+
+/* 設定をまとめて標準に戻すボタン（ResetButton.kt）。 */
+.chord-body .full-reset,
+.synth-panel .full-reset {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.chord-body .full-reset {
+  border: 1px solid var(--accent-dim);
+  border-radius: 10px;
+  background: none;
+  color: var(--text);
+  margin-top: 10px;
+}
+
+/* つまみに触れているあいだの円（KnobRing.kt）。 */
+.knob-ring {
+  position: fixed;
+  z-index: 6;
+  color: #fff6ee;
+  pointer-events: none;
+  animation: ring-in 0.13s ease-out;
+}
+
+.knob-ring.gone {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+@keyframes ring-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+.knob-ring svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.ring-back {
+  fill: #20130bf2;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.ring-track,
+.ring-arc {
+  fill: none;
+  stroke: #5b3a22;
+  stroke-width: 12;
+  stroke-linecap: round;
+}
+
+.ring-arc {
+  stroke: var(--accent);
+}
+
+.ring-start {
+  stroke: #fff6ee99;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.ring-dot {
+  fill: #fff6ee;
+  stroke: #20130b;
+  stroke-width: 2;
+}
+
+.caught .ring-dot {
+  fill: var(--now);
+}
+
+.knob-ring p {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.knob-ring span {
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+}
