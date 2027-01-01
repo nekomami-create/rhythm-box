@@ -10,8 +10,7 @@ import kotlinx.browser.window
  * 対応していないブラウザや、省電力モードで断られたときは、何もしない。
  */
 object ScreenLock {
-    /** いま鳴らしている画面。 */
-    private val players = mutableSetOf<String>()
+    private var playing = false
     private var lock: dynamic = null
     private var asking = false
 
@@ -20,13 +19,14 @@ object ScreenLock {
         document.addEventListener("visibilitychange", { update() })
     }
 
-    /** [player] が鳴り始めた・止まった。 */
-    fun keep(player: String, playing: Boolean) {
-        if (if (playing) players.add(player) else players.remove(player)) update()
+    /** 鳴り始めた・止まった（[NowPlaying]）。 */
+    fun keep(on: Boolean) {
+        playing = on
+        update()
     }
 
     private fun update() {
-        if (players.isEmpty()) {
+        if (!playing) {
             val held = lock
             lock = null
             if (held != null) held.release()

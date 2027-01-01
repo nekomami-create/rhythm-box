@@ -71,10 +71,6 @@ internal object FmBank : Bank(
         return song.copy(fm = song.fm + (FmSound.entries[patch] to knobs))
     }
 
-    override fun usedIn(song: Song): Boolean = song.usesFm
-
-    override val unused get() = "開いている曲は、FM音源を使っていません。「FM音源」を押すと、コードがエレピ、ベースがFMのベースに変わります。"
-
     /** つまみの位置から描いた 2 周ぶんの形。 */
     override fun stillWave(song: Song, patch: Int, count: Int): FloatArray {
         val knobs = song.fm.of(FmSound.entries[patch])

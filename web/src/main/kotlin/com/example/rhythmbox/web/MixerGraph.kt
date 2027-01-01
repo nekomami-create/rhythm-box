@@ -182,7 +182,7 @@ internal class MixerGraph(private val ctx: dynamic) {
             reverb.process(samples, done, count, 1f, room)
             done += count
             if (done < samples.size / 2) {
-                window.setTimeout(::work, 0)
+                BackgroundPlay.soon(0, ::work)
                 return
             }
             // 乾いた音は別の道で足すので、応答からは抜く。

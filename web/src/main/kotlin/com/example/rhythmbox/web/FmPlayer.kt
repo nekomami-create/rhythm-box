@@ -80,6 +80,7 @@ internal class FmPlayer private constructor(private val ctx: dynamic, private va
         message.arpeggio = note.arpeggio
         message.ticks = note.ticks
         node.port.postMessage(message)
+        SoundingNow.add(note.patch, time, time + if (held) HELD_SECONDS else note.gateSeconds)
     }
 
     /** [time] に鳴っている音を、[fade] 秒の速さで消す。そのあとに鳴り始める音は消えない。 */
@@ -92,6 +93,7 @@ internal class FmPlayer private constructor(private val ctx: dynamic, private va
 
     /** 予約した音も取り消して、いますぐ止める。 */
     fun stop(fade: Double) {
+        SoundingNow.hush()
         val message: dynamic = js("({ type: 'stop' })")
         message.fade = fade
         node.port.postMessage(message)
@@ -107,6 +109,8 @@ internal class FmPlayer private constructor(private val ctx: dynamic, private va
     }
 
     companion object {
+        /** 鍵盤を押したときに、ボタンの枠を光らせる長さ。 */
+        private const val HELD_SECONDS = 0.4
         private const val PARTS = 3
         private const val LOAD_LIMIT_MS = 10_000
 

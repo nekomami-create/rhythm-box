@@ -135,6 +135,18 @@ object SongStore {
     fun add(added: Song) =
         addAndOpen(added.copy(id = newId(), name = freeName(added.name.ifBlank { "読み込んだ曲" }), updatedAt = now()))
 
+    /** [added] を、開かずに保存する。書けなければ null。 */
+    fun keep(added: Song): Song? {
+        val made = added.copy(id = newId(), name = freeName(added.name), updatedAt = now())
+        library = library.replace(made).copy(currentId = song.id)
+        unsaved += made.id
+        if (saveNow()) return made
+        // 一覧にだけ残って、閉じると消える曲を作らない。
+        library = library.remove(made.id)
+        unsaved -= made.id
+        return null
+    }
+
     /**
      * バックアップから戻す。同じ id の曲は上書きし、無いものは足すので、
      * 同じファイルを 2 回読んでも曲は増えない（本家と同じ）。

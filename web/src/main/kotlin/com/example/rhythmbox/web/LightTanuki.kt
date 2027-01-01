@@ -176,8 +176,17 @@ class LightTanuki(private val calm: Boolean) {
         return dx * dx + dy * dy <= 1
     }
 
-    /** 歩き方。[phase] は 1 で 1 周、[stride] は足が地面に付いているあいだに進む長さ。 */
-    class Walk(val phase: Double, val stride: Double)
+    /** 歩き方。[phase] は 1 で 1 周、[stride] は足が地面に付いているあいだに進む長さ。[hurry] が 1 なら走る。 */
+    class Walk(val phase: Double, val stride: Double, val hurry: Double = 0.0)
+
+    /**
+     * 決まったしぐさ（0〜1）。前を向いて、[lookUp] で見上げ、[bow] で足元へ頭を下げる。
+     * [mouth] は口の開き。[delighted] のあいだは、目を細めて笑う。
+     */
+    class Manner(val lookUp: Double = 0.0, val bow: Double = 0.0, val mouth: Double = 0.0, val delighted: Boolean = false)
+
+    /** これがあるあいだは、気ままなしぐさを休む。 */
+    var manner: Manner? = null
 
     /**
      * ([x], [y]) を足元にして描く。[unit] は座標 1 あたりの画素。
@@ -206,13 +215,15 @@ class LightTanuki(private val calm: Boolean) {
         ctx.asDynamic().globalCompositeOperation = "source-over"
 
         val swing = if (walk == null) 0.0 else sin(walk.phase * 2 * PI)
-        val lift = if (walk == null) 0.6 * sin(time * 2.0) else 1.8 * abs(swing)
+        val hurry = walk?.hurry ?: 0.0
+        val lift = if (walk == null) 0.6 * sin(time * 2.0) else (1.8 + 2.4 * hurry) * abs(swing)
         // 細かいでこぼこは脚で受けて、体はならした高さと傾きに乗せる。
         val front = (floor(HIP_FRONT) + floor(HIP_FRONT + 12)) / 2
         val rear = (floor(HIP_BACK) + floor(HIP_BACK - 12)) / 2
         val middle = (front + rear) / 2
         val slope = atan((front - rear) / (HIP_FRONT - HIP_BACK + 12)).coerceIn(-0.22, 0.22)
-        val nod = tilt + if (walk == null) 0.05 * sin(time * 0.9) else 0.05 * swing
+        val bow = manner?.bow ?: 0.0
+        val nod = tilt + 0.26 * (manner?.lookUp ?: 0.0) - 0.5 * bow + if (walk == null) 0.05 * sin(time * 0.9) * (1 - bow) else 0.05 * swing
         // 体を傾けたとき、(x, y) が動く先。
         fun tilted(x: Double, y: Double, turn: Double = 0.0): Pose {
             val c = cos(turn + slope)
@@ -235,7 +246,7 @@ class LightTanuki(private val calm: Boolean) {
             // 向きを変える途中は、顔の幅を縮めて、いちばん細いところで入れ替える。
             Part.HEAD, Part.PROFILE -> if ((shape.part == Part.PROFILE) == (aside > 0.5)) {
                 val narrow = 0.72 + 0.28 * abs(1 - 2 * aside)
-                val pose = tilted(NECK_X, NECK_Y + lift * 1.3, nod).let { Pose(it.a * narrow, it.b * narrow, it.c, it.d, it.e, it.f) }
+                val pose = tilted(NECK_X + 4 * bow + 3 * hurry, NECK_Y + lift * 1.3 - 12 * bow - 2 * hurry, nod).let { Pose(it.a * narrow, it.b * narrow, it.c, it.d, it.e, it.f) }
                 paint(ctx, shape, pose, time)
                 expression(ctx, pose, time, shape.part == Part.PROFILE)
             }
@@ -256,7 +267,7 @@ class LightTanuki(private val calm: Boolean) {
             } else {
                 val t = (phase - 0.5) * 2
                 reach = walk.stride * (t * t * (3 - 2 * t) - 0.5)
-                raised = 5 * sin(PI * t)
+                raised = (5 + 3 * walk.hurry) * sin(PI * t)
             }
         }
         val foot = floor(hip + reach).coerceIn(middle - 9, middle + 6) + raised
@@ -339,6 +350,14 @@ class LightTanuki(private val calm: Boolean) {
         seen = time
         if (scattered) loosening = true else if (loose >= 1) loosening = false
         loose = (loose + passed / (if (loosening) LOOSEN_SECONDS else -GATHER_SECONDS)).coerceIn(0.0, 1.0)
+        val asked = manner
+        if (asked != null) {
+            lookingAside = true
+            lookUntil = time + 1.5
+            smiling = asked.delighted
+            tiltGoal = 0.0
+            moodUntil = time + 1.0
+        }
         if (time > lookUntil) {
             lookingAside = !lookingAside
             lookUntil = time + if (lookingAside) whim.nextDouble(3.5, 7.0) else whim.nextDouble(5.0, 10.0)
@@ -409,17 +428,18 @@ class LightTanuki(private val calm: Boolean) {
         }
         if (profile) ctx.translate(PROFILE_MOUTH, -1.6)
         // 口。ふだんは小さく結び、笑うと三日月に開いて舌が見える。
-        val wide = (3.2 + 1.8 * smile) * (if (profile) 0.8 else 1.0)
-        val corner = -8.6 + 1.2 * smile
-        if (smile > 0.1) {
+        val gape = manner?.mouth ?: smile
+        val wide = (3.2 + 1.8 * gape) * (if (profile) 0.8 else 1.0)
+        val corner = -8.6 + 1.2 * gape
+        if (gape > 0.1) {
             ctx.fillStyle = "#4a1418"
             ctx.beginPath()
             ctx.moveTo(-wide, corner)
             ctx.quadraticCurveTo(0.0, corner - 1.6, wide, corner)
-            ctx.quadraticCurveTo(0.0, corner - 1.6 - 7.5 * smile, -wide, corner)
+            ctx.quadraticCurveTo(0.0, corner - 1.6 - 7.5 * gape, -wide, corner)
             ctx.fill()
             ctx.fillStyle = "#e0787c"
-            circle(ctx, 0.0, corner - 1.0 - 2.6 * smile, 1.3 * smile)
+            circle(ctx, 0.0, corner - 1.0 - 2.6 * gape, 1.3 * gape)
         }
         ctx.strokeStyle = NOSE
         ctx.lineWidth = 0.9

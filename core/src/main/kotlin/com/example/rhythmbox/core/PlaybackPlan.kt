@@ -98,6 +98,9 @@ class PlaybackPlan(
         return patterns[at.patternIndex.coerceIn(patterns.indices)].at(at.patternBar)
     }
 
+    /** その小節が入っている、切り出す前のパターン。 */
+    fun sourceAt(bar: Int): Pattern = patterns[barAt(bar).patternIndex.coerceIn(patterns.indices)]
+
     /** [bar] の [step] で鳴っている和音。 */
     fun chordAt(bar: Int, step: Int = 0): Chord = changeAt(bar, step)?.chord ?: barAt(bar).chord
 

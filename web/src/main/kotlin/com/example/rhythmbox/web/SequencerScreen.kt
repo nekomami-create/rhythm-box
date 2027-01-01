@@ -1293,7 +1293,7 @@ object SequencerScreen {
         fun next() {
             buffers.add(drumBuffer(kit, Voice.entries[buffers.size]))
             if (buffers.size < Voice.entries.size) {
-                window.setTimeout(::next, 0)
+                BackgroundPlay.soon(0, ::next)
             } else {
                 drumKits[kit] = buffers
                 then()
@@ -1348,14 +1348,14 @@ object SequencerScreen {
             val jobs = left ?: ArrayDeque(player!!.missingIn(::visitUpcoming)).also { left = it }
             if (jobs.isNotEmpty()) {
                 jobs.removeFirst()()
-                window.setTimeout(::next, 0)
+                BackgroundPlay.soon(0, ::next)
             } else {
                 swapping = false
                 finishSwap()
             }
         }
         // 画面の描き直しと重ならないよう、最初の 1 つも後に回す。
-        window.setTimeout(::next, 0)
+        BackgroundPlay.soon(0, ::next)
     }
 
     private fun finishSwap() {
@@ -1397,7 +1397,7 @@ object SequencerScreen {
                 val timbre = timbreOf(instrument)
                 val midi = midis.firstOrNull { !player.hasWave(instrument, it, timbre) } ?: continue
                 player.waveOf(instrument, midi, timbre)
-                window.setTimeout(::next, 0)
+                BackgroundPlay.soon(0, ::next)
                 return
             }
             preparingWaves = false
@@ -1570,12 +1570,14 @@ object SequencerScreen {
             .takeIf { here.patternIndex == selected }
     }
 
+    private val player = NowPlaying.Player({ SongStore.song.name }, { startPlayback(mode) }, ::stop)
+
     private fun redrawTransport() {
         byId<HTMLElement>("seq-toggle").showPlaying(looping)
         redrawLoopChoice()
         byId<HTMLElement>("song-loop").setAttribute("aria-pressed", loopSong.toString())
         byId<HTMLElement>("stop-all").classList.toggle("hidden", !playing)
-        ScreenLock.keep("song", playing)
+        NowPlaying.set(player, playing)
         SongScreen.showPlaying()
         HomeScreen.redraw()
     }
@@ -1653,7 +1655,7 @@ object SequencerScreen {
                 if (playStep == STEPS_PER_BAR) {
                     playStep = 0
                     playBar++
-                    if (mode != PlayMode.PATTERN) window.setTimeout(::prepareThroughBars, 0)
+                    if (mode != PlayMode.PATTERN) BackgroundPlay.soon(0, ::prepareThroughBars)
                 }
                 Unit
             }, "16n")

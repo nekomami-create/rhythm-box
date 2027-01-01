@@ -135,6 +135,7 @@
     <div class="appr-controls">
       <button id="appr-generate" class="primary play" type="button" title="再生">再生</button>
       <p id="appr-status" class="status" role="status"></p>
+      <button id="appr-keep" class="secondary hidden" type="button">曲を保存</button>
     </div>
     <div class="appr-picture">
       <canvas id="appr-sky" aria-hidden="true"></canvas>
@@ -397,6 +398,19 @@
     <input id="tempo-slider" class="tempo-slider" type="range" min="40" max="240" aria-label="テンポ" />
     <label id="tempo-swing" class="mix-field">ハネ<input id="seq-swing" type="range" min="0" max="100" /><output id="seq-swing-label"></output></label>
     <p id="tempo-note" class="chord-heading"></p>
+  </div>
+</dialog>
+<dialog id="keep-dialog" class="chord-dialog" aria-labelledby="keep-title">
+  <div class="chord-body">
+    <h3 id="keep-title">流れている曲を保存</h3>
+    <div id="keep-lengths" class="export-kinds keep-lengths" role="group" aria-label="保存する長さ"></div>
+    <p id="keep-note" class="chord-heading"></p>
+    <p id="keep-status" class="export-status" role="status"></p>
+    <div class="button-row">
+      <button id="keep-close" class="secondary" type="button">閉じる</button>
+      <button id="keep-save" class="primary" type="button">保存</button>
+      <button id="keep-open" class="primary hidden" type="button">保存した曲を開く</button>
+    </div>
   </div>
 </dialog>
 <dialog id="export-dialog" class="chord-dialog" aria-labelledby="export-title">

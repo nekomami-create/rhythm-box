@@ -152,7 +152,7 @@ class StringSynthTest {
     @Test
     fun `弦の曲は、ギターとベースと FM のメロディで鳴る`() {
         val song = Song.newSong("a", "b").withSounds(SoundSet.STRINGS)
-        assertEquals(ToneSynth.LeadVoice.FM_BELL, song.leadVoice)
+        assertEquals(ToneSynth.LeadVoice.FM_EPIANO, song.leadVoice)
         fun wave(instrument: Instrument) = ToneSynth.timbre(instrument, song.leadVoice, song.soundSet, song.fm, song.strings).wave
         assertEquals(StringSound.GUITAR, (wave(Instrument.CHORD) as ToneSynth.Waveform.Strings).sound)
         assertEquals(StringSound.BASS, (wave(Instrument.BASS) as ToneSynth.Waveform.Strings).sound)

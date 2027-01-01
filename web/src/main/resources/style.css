@@ -856,6 +856,15 @@ button.secondary:disabled {
   margin-bottom: 14px;
 }
 
+#appr-keep {
+  flex: none;
+  margin-left: auto;
+}
+
+#appr-keep.hidden {
+  display: none;
+}
+
 .appr-controls .status {
   margin: 0;
   font-size: 14px;
@@ -1562,6 +1571,15 @@ button.secondary:disabled {
   grid-template-columns: 1fr 1fr;
   gap: 8px;
   margin: 12px 0;
+}
+
+.keep-lengths {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.keep-lengths button:disabled:not([aria-pressed="true"]) {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .export-kinds [aria-pressed="true"] {
@@ -2335,6 +2353,22 @@ input[type="text"] {
   padding: 0 2px;
 }
 
+/* 鳴っている音色の枠。明るさ（--glow）は KnobScreen.kt が音に合わせて変える。 */
+.synth-sounds button {
+  position: relative;
+}
+
+.synth-sounds button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3px solid #fff6d0;
+  border-radius: inherit;
+  box-shadow: 0 0 12px 2px #fff0a8, inset 0 0 8px #fff0a8;
+  opacity: var(--glow, 0);
+  pointer-events: none;
+}
+
 .synth-sounds b,
 .synth-sounds span {
   display: block;
@@ -2347,7 +2381,7 @@ input[type="text"] {
 }
 
 .synth-sounds span {
-  font-size: 11px;
+  font-size: clamp(9px, 2.8vw, 11px);
 }
 
 .synth-sounds span:empty {

@@ -355,6 +355,33 @@ class AppreciationTest {
     }
 
     @Test
+    fun `途中で切り上げると、V7 から I へ下りて終わり、最後は休む`() {
+        for (genre in Genre.entries) for (seed in 1..6) {
+            val stream = Appreciation.Stream(genre, null, random = Random(seed))
+            repeat(6) { stream.grow() }
+            for (block in 0..6) {
+                val before = stream.plan()
+                val plan = stream.ending(block)
+                val (fifth, tonic) = List(2) { plan.chordAt(it) }
+                val where = "${genre.label} $seed $block"
+                assertEquals(where, Appreciation.BLOCK, plan.barCount)
+                // 短調でも V は長三和音の 7th。減三和音になる音階だけは ♭II から下りる。
+                assertTrue("$where $fifth $tonic", (fifth.root - tonic.root).mod(12) in if (fifth.quality == ChordQuality.SEVENTH) listOf(7) else listOf(1))
+                val down = List(STEPS_PER_BAR) { plan.patternAt(0).leadAt(0, it) }.filter(Pattern::isNote)
+                val last = plan.patternAt(1).leadAt(0, 0)
+                assertTrue(where, (down + last).zipWithNext().all { (high, low) -> high > low })
+                assertEquals(where, tonic.root.mod(12), last.mod(12))
+                assertTrue(where, (down + last).all { it in MelodyGenerator.LOWEST_MIDI..MelodyGenerator.HIGHEST_MIDI })
+                for (row in 0 until STEP_ROW_COUNT) for (step in 0 until STEPS_PER_BAR) {
+                    if (step > 0) assertTrue("$where 締めは頭の 1 度だけ", !plan.patternAt(1).isOn(row, step))
+                    assertTrue("$where あとは休み", !plan.patternAt(2).isOn(row, step) && !plan.patternAt(3).isOn(row, step))
+                }
+                assertEquals("作ってある曲は変わらない", before.bars, stream.plan().bars)
+            }
+        }
+    }
+
+    @Test
     fun `setBpm overrides the tempo and it survives a scene change`() {
         val stream = Appreciation.Stream(Genre.JPOP, MusicKey(0, Scale.MAJOR), random = Random(13))
         stream.setBpm(200)

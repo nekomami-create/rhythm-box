@@ -491,7 +491,7 @@ data class GenreRecipe(
     /** ベースの動き方。 */
     val bassStyle: BassStyle = BassStyle.ROOT,
     /** FM 音源で鳴らすときのリードの音色。 */
-    val fmLead: ToneSynth.LeadVoice = ToneSynth.LeadVoice.FM_BELL,
+    val fmLead: ToneSynth.LeadVoice = ToneSynth.LeadVoice.FM_EPIANO,
 ) {
     /** [set] で鳴らすときの、このジャンルに合うリードの音色。 */
     fun leadFor(set: SoundSet): ToneSynth.LeadVoice = when (set) {
@@ -818,10 +818,10 @@ enum class Genre(
         chip = chip,
         seventhChance = seventhChance,
         bassStyle = bassStyle,
-        // 押しの強いジャンルは、伸びるブラス。ほかは、減っていくベルのほうがなじむ。
+        // 押しの強いジャンルは、伸びるブラス。ほかはエレピ。ベルは、高さの違う音が混じって旋律がぼやける。
         fmLead = when (this) {
             ROCK, HARD_ROCK, DANCE, DIGITAL, VOCALOID -> ToneSynth.LeadVoice.FM_BRASS
-            else -> ToneSynth.LeadVoice.FM_BELL
+            else -> ToneSynth.LeadVoice.FM_EPIANO
         },
     )
 

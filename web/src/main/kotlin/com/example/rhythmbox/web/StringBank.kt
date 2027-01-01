@@ -63,10 +63,6 @@ internal object StringBank : Bank(
         return song.copy(strings = song.strings + (StringSound.entries[patch] to knobs))
     }
 
-    override fun usedIn(song: Song): Boolean = song.usesStrings
-
-    override val unused get() = "開いている曲は、弦の音を使っていません。「弦」を押すと、コードがギター、ベースが弦のベースに変わります。"
-
     /** 弾く瞬間の弦の形。硬い物で弾くほど、角がとがる。 */
     override fun stillWave(song: Song, patch: Int, count: Int): FloatArray {
         val knobs = song.strings.of(StringSound.entries[patch])

@@ -25,6 +25,7 @@ fun main() {
         TransposeDialog.init()
         ExportDialog.init()
         TempoDialog.init()
+        KeepDialog.init()
         SongScreen.init()
         SequencerScreen.init()
         KnobScreen.init()
@@ -33,13 +34,14 @@ fun main() {
         Tools.init()
         LeaveGuard.init()
         ScreenLock.init()
+        BackgroundPlay.init()
         TabFlick.init()
         SoundMonitor.init()
         Tips.init()
         Tutorial.init()
         HelpContent.render()
         // 鳴らしながら開く画面。
-        for (dialog in listOf("sound-dialog", "mixer-dialog", "rhythm-dialog")) layOutOnce(byId(dialog))
+        for (dialog in listOf("sound-dialog", "mixer-dialog", "rhythm-dialog", "keep-dialog")) layOutOnce(byId(dialog))
         Unit
     }
 }

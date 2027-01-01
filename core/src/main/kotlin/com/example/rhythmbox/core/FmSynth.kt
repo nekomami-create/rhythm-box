@@ -99,11 +99,12 @@ enum class FmSound(
         rise = 0.0, decay = 1.9, sustain = 0.0, release = 0.22, gain = 0.193,
         FmKnobs(0.5f, 0.12f, 0.05f, 0.5f, 0.22f, 0.05f),
     ),
+    // 余韻のつまみは左寄りから始める。真ん中より右だと、指を離しても 3 秒近く残り、旋律の音が重なって濁る。
     BELL(
         "ベル", 1.0, 2.76, 0.3,
         FmOperator(3.5, 1.5, 1.6, 0.3), FmOperator(5.4, 0.7, 0.5, 0.1), FmOperator(1.41, 1.5, 1.3, 0.25),
         rise = 0.0, decay = 2.6, sustain = 0.0, release = 0.9, gain = 0.2,
-        FmKnobs(0.5f, 0.4f, 0.02f, 0.6f, 0.12f, 0f),
+        FmKnobs(0.5f, 0.4f, 0.02f, 0.25f, 0.12f, 0f),
     ),
     BASS(
         "ベース", 1.0, 0.5, 0.36,

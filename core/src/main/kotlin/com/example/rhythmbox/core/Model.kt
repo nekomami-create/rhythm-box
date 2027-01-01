@@ -1035,8 +1035,8 @@ data class Song(
     fun withSounds(set: SoundSet): Song = copy(
         soundSet = set,
         leadVoice = when (set) {
-            SoundSet.FM -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Fm } ?: ToneSynth.LeadVoice.FM_BELL
-            SoundSet.STRINGS -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Live } ?: ToneSynth.LeadVoice.FM_BELL
+            SoundSet.FM -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Fm } ?: ToneSynth.LeadVoice.FM_EPIANO
+            SoundSet.STRINGS -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Live } ?: ToneSynth.LeadVoice.FM_EPIANO
             SoundSet.NORMAL -> ToneSynth.LeadVoice.SQUARE
             SoundSet.CHIP -> ToneSynth.LeadVoice.PULSE_25
         },

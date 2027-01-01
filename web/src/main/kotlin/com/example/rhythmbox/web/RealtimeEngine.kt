@@ -18,6 +18,7 @@ import com.example.rhythmbox.core.ROW_BASS
 import com.example.rhythmbox.core.ROW_CHORD
 import com.example.rhythmbox.core.STEPS_PER_BAR
 import com.example.rhythmbox.core.Song
+import com.example.rhythmbox.core.SongBuilder
 import com.example.rhythmbox.core.ToneSynth
 import com.example.rhythmbox.core.Voice
 import com.example.rhythmbox.core.midiName
@@ -222,7 +223,19 @@ class SeenBlock(
     val bass: List<SeenNote>,
     /** ステップごとの、鳴る太鼓（[Voice] の番号のビット）。 */
     val drums: IntArray,
-)
+) {
+    /** 頭から [steps] ステップぶんだけにしたもの。 */
+    fun upTo(steps: Int) =
+        SeenBlock(startStep, status, chords.take(steps), chordHits, lead, bass, drums.copyOf(steps))
+}
+
+/**
+ * 聴いたところまでの曲。[last] 番目のブロックで終わり、さかのぼれるのは、同じ場面
+ * （ジャンル・調・テンポが同じあいだ）の [blocks] ブロックぶん。
+ */
+class Heard(val plan: PlaybackPlan, val last: Int, val blocks: Int, val status: Appreciation.Status) {
+    val bars: Int get() = blocks * Appreciation.BLOCK
+}
 
 /**
  * 鑑賞モードのライブ再生。[Appreciation.Stream] を伸ばし続けながら、
@@ -242,8 +255,9 @@ class SeenBlock(
  * いる状態を保つ。ステップごとのコールバックは「もう用意できているものを
  * 鳴らす」だけの軽い処理に専念させる。
  *
- * 曲調（ジャンル）を変えるときは、新しい流れ（[Tune]）を裏で用意し、できたら次の小節の
- * 頭で入れ替える（[change]）。ステップの番号は通しなので、絵は途切れずに流れ続ける。
+ * 曲調（ジャンル）を変えるときは、新しい流れ（[Tune]）を裏で用意する（[change]）。できたら、
+ * 次の小節から 2 小節で今の曲を終わらせ（[Ending]）、そのあとに続ける。
+ * ステップの番号は通しなので、絵は途切れずに流れ続ける。
  */
 class LiveAppreciation internal constructor(
     genre: Genre?,
@@ -272,12 +286,19 @@ class LiveAppreciation internal constructor(
      * ひとつの曲調の流れ。調は選ばせず、場面ごとに移り変わる（本家と同じ）。
      * おまかせなら、約 90 秒ごとにジャンルも替わる。
      */
-    private inner class Tune(genre: Genre?, scene: GameScene?) {
-        val stream = Appreciation.Stream(genre, null, scene, random = Random(Random.Default.nextInt()), wander = genre == null)
+    private inner class Tune(val stream: Appreciation.Stream, /** 終わりの 2 小節か。 */ val closing: Boolean = false) {
+        constructor(genre: Genre?, scene: GameScene?) :
+            this(Appreciation.Stream(genre, null, scene, random = Random(Random.Default.nextInt()), wander = genre == null))
+
+        /** 何回目の [turnTo] で加わったか。 */
+        var turn = 0
 
         /** 全体の何ステップ目から鳴らすか。決まるまでは仮に 0。 */
         var origin = 0
         val blocks = HashMap<Int, Block>()
+
+        /** ブロックごとの、場面に入って何ブロック目か（1 から）。過ぎたブロックのぶんも残す。 */
+        val depths = HashMap<Int, Int>()
 
         /** 音まで用意し終えたブロック数と、着手したブロック数。 */
         var prepared = 0
@@ -317,6 +338,9 @@ class LiveAppreciation internal constructor(
     /** 選んだ曲調が、まだ聞こえていない。 */
     val changing: Boolean get() = pending != null || tunes.last().origin > (heardStep() ?: 0.0)
 
+    /** いちばん新しい曲調が始まるステップ。 */
+    val turnStep: Int get() = tunes.last().origin
+
     /** いまの（替わる途中なら、次の）テンポ。 */
     val bpm: Int get() = tunes.last().let { it.blocks[blockAt(it)] ?: it.blocks.values.first() }.seen.status.bpm
 
@@ -350,8 +374,7 @@ class LiveAppreciation internal constructor(
 
     /** いちばん新しい曲調が無かったとしたら、[step] にあったもの。 */
     fun formerAt(step: Int): SeenBlock? {
-        val latest = tunes.last()
-        return seenIn(tunes.lastOrNull { it !== latest && it.origin <= step }, step)
+        return seenIn(tunes.lastOrNull { it.turn < turns && it.origin <= step }, step)
     }
 
     private fun seenIn(tune: Tune?, step: Int): SeenBlock? =
@@ -370,6 +393,23 @@ class LiveAppreciation internal constructor(
         val now = (ctx.currentTime as Double) - latency
         val (time, step, seconds) = onsets.lastOrNull { it.first <= now } ?: return null
         return step + ((now - time) / seconds).coerceIn(0.0, 1.0)
+    }
+
+    /**
+     * いま聴いているところまでの曲。ブロックが始まったばかり（1 小節目）なら、聴き終えた前のブロックまでにする。
+     * 曲を終わらせる 2 小節のあいだは、終わった曲のほうを返す。
+     */
+    fun heard(): Heard? {
+        val step = heardStep()?.toInt() ?: return null
+        val at = tunes.indexOfLast { it.origin <= step && !it.closing }
+        if (at < 0) return null
+        val tune = tunes[at]
+        val reached = minOf(step, (tunes.getOrNull(at + 1)?.origin ?: Int.MAX_VALUE) - 1) - tune.origin
+        val now = reached / BLOCK_STEPS
+        val begun = reached % BLOCK_STEPS < STEPS_PER_BAR && reached == step - tune.origin
+        val last = if (begun && (tune.depths[now] ?: 1) > 1) now - 1 else now
+        val block = tune.blocks[last] ?: return null
+        return Heard(block.plan, last, tune.depths.getValue(last), block.seen.status)
     }
 
     private fun drumBuffersFor(chip: Boolean): List<dynamic> {
@@ -399,6 +439,7 @@ class LiveAppreciation internal constructor(
             val block = Block(index, plan, seenBlock(plan, index, status, tune.origin))
             tune.blocks.remove(index - KEPT_BLOCKS)
             tune.blocks[index] = block
+            tune.depths[index] = status.blocksIntoEra
             tune.work.addLast { enqueueSounds(tune, block) }
         }
     }
@@ -500,6 +541,12 @@ class LiveAppreciation internal constructor(
 
     /** 用意を 1 つ進める。鳴っている流れのすぐ先が足りていれば、次の曲調を先に作る。 */
     private fun pumpOnce() {
+        // 終わりの 2 小節は、もうすぐ鳴る。
+        val closing = tunes.firstOrNull { it.closing && it.work.isNotEmpty() }
+        if (closing != null) {
+            closing.work.removeFirst().invoke()
+            return
+        }
         val latest = tunes.last()
         val next = pending
         val tune = if (next != null && latest.prepared > blockAt(latest) + 1) next else latest
@@ -517,7 +564,7 @@ class LiveAppreciation internal constructor(
             if (!pumping) return
             pumpOnce()
             // 曲調や音色を待っているあいだは、休みを短くして早く替える。
-            window.setTimeout(::tick, if (pending != null || remaking) HURRIED_INTERVAL_MS else PUMP_INTERVAL_MS)
+            BackgroundPlay.soon(if (pending != null || remaking) HURRIED_INTERVAL_MS else PUMP_INTERVAL_MS, ::tick)
         }
         tick()
     }
@@ -535,22 +582,47 @@ class LiveAppreciation internal constructor(
 
     // --- 聴きながら変える ----------------------------------------------------
 
-    /** 曲調を変える。null ならおまかせ。用意ができたところで、次の小節から替わる。 */
+    /** 曲調を変える。null ならおまかせ。用意ができたところで、今の曲を終わらせてから替わる。 */
     fun change(genre: Genre?, scene: GameScene?) {
         pending = Tune(genre, scene)
     }
 
-    /** 用意のできた曲調を、次の小節の頭から鳴らすことにする。 */
+    /** 用意のできた曲調へ、次の小節から 2 小節かけて渡す。 */
     private fun turnTo(next: Tune) {
         pending = null
-        // 絵がなじむ間をとって、1 拍は先にする。
-        next.origin = (absoluteStep + TURN_STEPS + STEPS_PER_BAR - 1) / STEPS_PER_BAR * STEPS_PER_BAR
-        for (block in next.blocks.values) block.seen = seenBlock(block.plan, block.index, block.seen.status, next.origin)
-        // まだ鳴り始めていない曲調は、飛ばされた。
-        while (tunes.last().origin > 0 && tunes.last().origin >= next.origin) tunes.removeLast()
-        tunes.addLast(next)
-        if (tunes.size > KEPT_TUNES) tunes.removeFirst()
         turns++
+        // まだ鳴り始めていない曲調は、飛ばされた。終わりかけているなら、その続きにする。
+        while (tunes.size > 1 && tunes.last().origin > absoluteStep && !tunes.last().closing) tunes.removeLast()
+        val now = tunes.last()
+        next.origin = if (now.closing && now.origin + ENDING_STEPS > absoluteStep) {
+            now.origin + ENDING_STEPS
+        } else {
+            // 音を作り、絵がなじむ間をとって、1 拍は先にする。
+            val line = (absoluteStep + TURN_STEPS + STEPS_PER_BAR - 1) / STEPS_PER_BAR * STEPS_PER_BAR
+            // 始まったばかりの曲は、終わらせるほど鳴っていない。
+            if (line - now.origin < ENDING_STEPS) line else line + close(now, line)
+        }
+        next.turn = turns
+        for (block in next.blocks.values) block.seen = seenBlock(block.plan, block.index, block.seen.status, next.origin)
+        tunes.addLast(next)
+        while (tunes.size > KEPT_TUNES) tunes.removeFirst()
+    }
+
+    /** [now] を [line] から終わらせる。終わりまでの長さを返す。 */
+    private fun close(now: Tune, line: Int): Int {
+        val at = (line - now.origin) / BLOCK_STEPS
+        val sounding = now.blocks[at] ?: return 0
+        val status = sounding.seen.status.copy(progression = Appreciation.ENDING, section = SongBuilder.Section.OUTRO)
+        val plan = now.stream.ending(at)
+        val ending = Tune(now.stream, closing = true)
+        ending.origin = line
+        ending.turn = turns
+        val block = Block(0, plan, seenBlock(plan, 0, status, line).upTo(ENDING_STEPS))
+        ending.blocks[0] = block
+        ending.queued = 1
+        enqueueSounds(ending, block)
+        tunes.addLast(ending)
+        return ENDING_STEPS
     }
 
     /**
@@ -672,11 +744,13 @@ class LiveAppreciation internal constructor(
         /** 残すブロック数（用意が済んだ先のぶんと、絵に残る過ぎたばかりのぶん）。 */
         const val KEPT_BLOCKS = LOOKAHEAD_BLOCKS + 3
 
-        /** 残す曲調の数。絵には、2 小節ほど前までが見えている。 */
-        const val KEPT_TUNES = 4
+        /** 残す曲調（と終わりの 2 小節）の数。絵には、2 小節ほど前までが見えている。 */
+        const val KEPT_TUNES = 6
+
+        const val ENDING_STEPS = Appreciation.ENDING_BARS * STEPS_PER_BAR
 
         /** 曲調を替えるのを、少なくとも何ステップ先にするか。 */
-        const val TURN_STEPS = 8
+        const val TURN_STEPS = 4
 
         /** 前の曲調や、止めたあとの音を消す速さ（秒）。 */
         const val FADE_OUT_SECONDS = 0.08

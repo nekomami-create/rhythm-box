@@ -1,5 +1,6 @@
 package com.example.rhythmbox.core
 
+import kotlin.math.abs
 import kotlin.random.Random
 
 /**
@@ -64,6 +65,15 @@ object Appreciation {
         SongBuilder.Section.C_MELODY, // 結
     )
 
+    /** [Stream.ending] の小節数。V7 で 1 小節、I を伸ばして 1 小節。 */
+    const val ENDING_BARS = 2
+
+    /** [Stream.ending] の進行。画面に名前と和音を出すために使う。 */
+    val ENDING = ProgressionTemplate("終止形", listOf(CADENCE_DOMINANT_DEGREE, 0))
+
+    /** [Stream.ending] の締めの音を伸ばす長さ（ステップ）。残りの 1 拍は休む。 */
+    private const val LAST_NOTE_STEPS = STEPS_PER_BAR - 4
+
     /** 終止に使う和音の度数。V（ドミナント）。 */
     private const val CADENCE_DOMINANT_DEGREE = 4
 
@@ -114,6 +124,8 @@ object Appreciation {
 
     /** ジャンルも移り変わるときの、1 つのジャンルを流す長さの目安（秒）。 */
     const val WANDER_SECONDS = 90.0
+
+    private const val LEAD_MIDDLE = 72
 
     /** 鳴らせる調の候補。ロクリアンやブルースのような癖の強い音階は外してある。 */
     private val KEY_SCALES = listOf(Scale.MAJOR, Scale.NATURAL_MINOR, Scale.DORIAN, Scale.MIXOLYDIAN)
@@ -202,6 +214,9 @@ object Appreciation {
         private val mutablePatterns = mutableListOf<Pattern>()
         private val mutableBars = mutableListOf<Bar>()
 
+        /** ブロックごとの、実際に鳴っている調。 */
+        private val soundingKeys = mutableListOf<MusicKey>()
+
         /** ここまでに作った小節数。 */
         val barCount: Int get() = mutableBars.size
 
@@ -276,6 +291,7 @@ object Appreciation {
             val progression = if (turns) era.turnProgression else era.mainProgression
             latest = progression
             val soundingKey = progression.keyFor(key)
+            soundingKeys += soundingKey
             val dressed = Harmony.dress(progression, key, recipe.seventhChance, random)
             // カノン進行のように 2 ブロックで 1 周する型は、起で前半、承と結で後半を鳴らす。
             val from = if (long) (era.blocksPlayed - 1) * BLOCK % dressed.chords.size
@@ -328,6 +344,39 @@ object Appreciation {
             for (i in 0 until BLOCK) {
                 mutableBars += Bar(patternIndex = index, chord = chords[i], patternBar = i)
             }
+        }
+
+        /**
+         * [block] 番目のブロックを途中で切り上げて、曲を終わらせる [ENDING_BARS] 小節。
+         * 聴きながらジャンルを変えるとき、断ち切らずに次へ渡すために使う。
+         *
+         * V7 の小節は今のリズムのまま旋律が主音へ下り、I の小節は頭で全員が 1 度だけ
+         * 鳴らして伸ばす。続き（[BLOCK] 小節に足りないぶん）は空の小節で埋めてある。
+         */
+        fun ending(block: Int): PlaybackPlan {
+            val key = soundingKeys[block]
+            val chords = MutableList(ENDING_BARS) { Chord() }
+            landOnTonic(chords, key)
+            val (fifth, tonic) = chords
+            val bars = mutablePatterns[block]
+
+            val scale = key.diatonicChords().map { it.root }
+            // 直前の旋律に近い高さの主音へ、上から 1 段ずつ下りる。
+            val near = (0 until BLOCK).flatMap { bar -> List(STEPS_PER_BAR) { bars.leadAt(bar, it) } }.filter(Pattern::isNote)
+                .let { if (it.isEmpty()) LEAD_MIDDLE else it.average().toInt() }
+            val home = (MelodyGenerator.LOWEST_MIDI..MelodyGenerator.HIGHEST_MIDI - 7)
+                .filter { it.mod(12) == tonic.root.mod(12) }.minBy { abs(it - near) }
+            val down = MutableList(STEPS_PER_BAR) { Pattern.REST }
+            for (beat in 0..3) down[beat * 4] = home + (scale[CADENCE_DOMINANT_DEGREE - beat] - tonic.root).mod(12)
+            val last = List(STEPS_PER_BAR) { if (it == 0) home else if (it < LAST_NOTE_STEPS) Pattern.TIE else Pattern.REST }
+
+            val going = PatternGenerator.fill(bars.at(0), random).withLeads(listOf(down)).copy(name = "終止", chords = emptyList())
+            var held = Pattern("終止").withLeads(listOf(last))
+            for (row in listOf(Voice.KICK.ordinal, Voice.OPEN_HAT.ordinal, ROW_CHORD, ROW_BASS)) held = held.toggle(row, 0)
+            return PlaybackPlan(
+                listOf(going, held, Pattern("休み")),
+                List(BLOCK) { Bar(patternIndex = it.coerceAtMost(ENDING_BARS), chord = if (it == 0) fifth else tonic, patternBar = 0) },
+            )
         }
 
         /** そのブロックのパターンに付ける、見分けが付けばいいだけの名前。 */

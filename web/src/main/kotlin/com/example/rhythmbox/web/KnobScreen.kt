@@ -54,11 +54,6 @@ internal abstract class Bank(
 
     abstract fun write(song: Song, patch: Int, values: List<Float>): Song
 
-    abstract fun usedIn(song: Song): Boolean
-
-    /** 使っていない曲を開いているときの説明。 */
-    abstract val unused: String
-
     /** 止まっているあいだに出す、つまみの位置に合わせた形（-1〜1）。 */
     abstract fun stillWave(song: Song, patch: Int, count: Int): FloatArray
 }
@@ -80,24 +75,20 @@ internal object KnobScreen {
     private val song: Song get() = SongStore.song
     private val values: List<Float> get() = bank.read(song, chosen)
 
-    /** 画面を前に開いたときの曲。別の曲なら、その曲の音源の音色を選び直す。 */
-    private var shownSong: String? = null
-
-    /** 「標準の音」を押した曲。 */
-    private var compared: String? = null
-
-    /** 「標準の音」を押したあと。音色を選び直すまで、▶ も標準の音で鳴らして聴き比べられるようにする。 */
-    private val comparing: Boolean get() = compared == song.id && mainSound(song) == SoundSet.NORMAL
+    /**
+     * 選んでいる音色の音源で、開いている曲が鳴っているか。標準の音の曲では、どの音色も選ばれていないことにし、
+     * ▶ も標準の音で鳴らす。
+     */
+    private val used: Boolean get() = bank.set == mainSound(song)
 
     /** 選んでいる音色を鳴らせるか。つまみも、このときだけ動く。 */
-    private val live: Boolean get() = !comparing && !FmPlayer.failed
+    private val live: Boolean get() = used && !FmPlayer.failed
 
     private val note: String
         get() = when {
             FmPlayer.failed -> "音を作る部品を読み込めなかったので、標準の音で鳴らしています。ページを再読み込みすると、直ることがあります。"
-            comparing -> "曲の音を、標準の音に変えました。「▶」も標準の音で鳴ります。「エレピ」や「ギター」などを押すと、押した音色を試せます。"
-            bank.usedIn(song) -> "つまみの位置は、開いている曲に保存されます。鑑賞モードの音も、同じつまみの位置で鳴ります。"
-            else -> bank.unused
+            used -> "つまみの位置は、開いている曲に保存されます。鑑賞モードの音も、同じつまみの位置で鳴ります。"
+            else -> "開いている曲は、${if (mainSound(song) == null) "ゲーム機の音" else "標準の音"}で鳴ります。「エレピ」や「ギター」などを押すと、曲の音も FM音源や弦に替わります。"
         }
 
     private var octave = 0
@@ -155,30 +146,36 @@ internal object KnobScreen {
 
     /** この画面を開いた。 */
     fun show() {
-        if (shownSong != song.id) {
-            shownSong = song.id
-            banks.firstOrNull { it.set == mainSound(song) && it !== bank }?.let { choose(it, 0) }
-        }
         redraw()
         window.requestAnimationFrame(::drawWave)
     }
 
+    /** 音色を選ぶ。ほかの音源の音色なら、曲の音もその音源にそろえる。 */
     private fun choose(from: Bank, next: Int) {
         bank = from
         chosen = next
-        compared = null
+        if (!used) return use(from.set)
         redraw()
         if (playing) play()
+    }
+
+    /** 曲の音が、別の画面や「戻す」で変わっていたら、選んでいる音色もそろえる。 */
+    private fun follow() {
+        if (!used) pick(mainSound(song))
+    }
+
+    private fun pick(set: SoundSet?) {
+        val next = banks.firstOrNull { it.set == set } ?: return
+        if (next === bank) return
+        bank = next
+        chosen = 0
     }
 
     // --- 曲の音 ---------------------------------------------------------------
 
     /** 開いている曲の音を [next] にそろえる。 */
     private fun use(next: SoundSet) {
-        // 押した音源のつまみを、すぐ回せるようにする。
-        val picked = banks.firstOrNull { it.set == next }
-        if (picked != null && picked !== bank) choose(picked, 0)
-        if (picked == null) compared = song.id
+        pick(next)
         val now = mainSound(song)
         if (now == next) {
             redraw()
@@ -201,15 +198,23 @@ internal object KnobScreen {
         ToneSynth.LeadVoice.entries.firstOrNull { (it.wave as? ToneSynth.Waveform.Live)?.patch == patch.wave.patch }
 
     /** 開いている曲で、[patch] を鳴らしている楽器。 */
-    private fun partsOf(patch: Patch): String = Instrument.entries.filter { instrument ->
+    private fun partsOf(patch: Patch): String {
+        val parts = Instrument.entries.filter { plays(it, patch) }
+        // 2 つ並ぶときは、ボタンの幅に収まるように縮める。
+        val melody = if (parts.size > 1) "メロ" else "メロディ"
+        return parts.joinToString("・") { if (it == Instrument.LEAD) melody else it.label }
+    }
+
+    private fun plays(instrument: Instrument, patch: Patch): Boolean {
         val wave = ToneSynth.timbre(instrument, song.leadVoice, song.soundSet).wave
-        (wave as? ToneSynth.Waveform.Live)?.patch == patch.wave.patch
-    }.joinToString("・") { if (it == Instrument.LEAD) "メロディ" else it.label }
+        return (wave as? ToneSynth.Waveform.Live)?.patch == patch.wave.patch
+    }
 
     /** 画面を、開いている曲に合わせる。 */
     fun redraw() {
+        follow()
         for ((each, button) in soundButtons) {
-            button.setAttribute("aria-pressed", (each === patch && !comparing).toString())
+            button.setAttribute("aria-pressed", (each === patch && used).toString())
             button.querySelector("span")!!.textContent = partsOf(each)
         }
         val now = mainSound(song)
@@ -225,7 +230,7 @@ internal object KnobScreen {
         part<HTMLButtonElement>("down").disabled = octave == -OCTAVES
         part<HTMLButtonElement>("up").disabled = octave == OCTAVES
         part<HTMLElement>("play").showPlaying(playing)
-        ScreenLock.keep(ID, playing)
+        NowPlaying.set(player, playing)
         part<HTMLElement>("note").textContent = note
     }
 
@@ -343,6 +348,7 @@ internal object KnobScreen {
     private var standardOut: dynamic = null
     private var ctx: dynamic = null
     private var playing = false
+    private val player = NowPlaying.Player({ "音源の試し弾き" }, ::play, ::stop)
     private var runs = 0
     private var schedule: dynamic = null
 
@@ -520,6 +526,7 @@ internal object KnobScreen {
         window.requestAnimationFrame(::drawWave)
         if (now - drawn < DRAW_INTERVAL_MS) return
         drawn = now
+        drawGlow()
         val canvas = part<HTMLElement>("wave") as HTMLCanvasElement
         val density = min(2.0, window.devicePixelRatio)
         val width = canvas.clientWidth.toDouble()
@@ -552,6 +559,15 @@ internal object KnobScreen {
         pen.lineWidth = 2.5
         pen.asDynamic().lineJoin = "round"
         pen.stroke()
+    }
+
+    /** 鳴っている音色の、ボタンの枠を光らせる。つまみで変えられる音が、ひと目で分かるように。 */
+    private fun drawGlow() {
+        val time = MixerGraph.scope?.context?.currentTime as? Double ?: return
+        for ((patch, button) in soundButtons) {
+            val glow = ((SoundingNow.glow(patch.wave.patch, time) * 20).roundToInt() / 20.0).toString()
+            if (button.style.getPropertyValue("--glow") != glow) button.style.setProperty("--glow", glow)
+        }
     }
 
     private fun HTMLElement.on(type: String, action: (dynamic) -> Unit) = addEventListener(type, { action(it.asDynamic()) })

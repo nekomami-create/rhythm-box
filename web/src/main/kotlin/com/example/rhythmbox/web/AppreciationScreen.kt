@@ -1,7 +1,9 @@
 package com.example.rhythmbox.web
 
+import com.example.rhythmbox.core.Appreciation
 import com.example.rhythmbox.core.DrumKit
 import com.example.rhythmbox.core.DrumSynth
+import com.example.rhythmbox.core.Excerpt
 import com.example.rhythmbox.core.GameScene
 import com.example.rhythmbox.core.Genre
 import com.example.rhythmbox.core.PlaybackEngine
@@ -69,11 +71,31 @@ object AppreciationScreen {
     /** 流れている音のテンポ。流れていなければ null。 */
     val bpm: Int? get() = engine?.takeIf { sounding }?.bpm
 
+    private val player = NowPlaying.Player({ "鑑賞モード" }, ::play, ::stop)
+
     /** 準備が済んで、鳴っている。 */
     private var sounding = false
 
     fun setBpm(value: Int, done: Boolean) {
         if (sounding) engine?.setBpm(value, done)
+    }
+
+    /** いま聴いているところまでの曲。鳴っていなければ null。 */
+    fun heard(): Heard? = engine?.takeIf { sounding }?.heard()
+
+    /** [heard] の終わりの [bars] 小節を、流れていたときと同じ音の曲にする。 */
+    fun songOf(heard: Heard, bars: Int): Song {
+        val status = heard.status
+        val blocks = minOf(bars / Appreciation.BLOCK, heard.blocks)
+        val base = sound.on(mix, status.recipe).copy(
+            name = status.label,
+            bpm = status.bpm,
+            key = status.key,
+            // つまみは、開いている曲の位置で鳴らしている。
+            fm = SongStore.song.fm,
+            strings = SongStore.song.strings,
+        )
+        return Excerpt.of(base, heard.plan, heard.last - blocks + 1, blocks)
     }
 
     fun init() {
@@ -95,7 +117,7 @@ object AppreciationScreen {
         button.onclick = { if (engine == null) play() else stop() }
     }
 
-    /** 曲調を選ぶ。止まっていれば流し始め、流れていれば、止めずに次の小節から変える。 */
+    /** 曲調を選ぶ。止まっていれば流し始め、流れていれば、今の曲を終わらせてから変える。 */
     private fun choose(next: Genre?, at: GameScene? = null) {
         genre = next
         scene = at
@@ -119,6 +141,7 @@ object AppreciationScreen {
         KnobScreen.stop()
         button.disabled = true
         status.textContent = "準備しています…"
+        NowPlaying.set(player, true)
         window.setTimeout({
             try {
                 val asked = genre to scene
@@ -133,8 +156,8 @@ object AppreciationScreen {
                     status.textContent = PLAYING
                     byId<HTMLElement>("screen-appreciate").classList.add("playing")
                     button.showPlaying(true)
-                    ScreenLock.keep("appreciate", true)
                     button.disabled = false
+                    byId<HTMLElement>("appr-keep").classList.remove("hidden")
                     // 準備を待つあいだに、選び直していた。
                     if (genre to scene != asked) live.change(genre, scene)
                     Tools.redraw()
@@ -144,6 +167,7 @@ object AppreciationScreen {
                 status.textContent = "曲を始められませんでした: ${e.message}"
                 engine = null
                 button.disabled = false
+                NowPlaying.set(player, false)
             }
         }, 10)
     }
@@ -156,10 +180,11 @@ object AppreciationScreen {
         sounding = false
         byId<HTMLElement>("appr-status").textContent = "停止しました。"
         byId<HTMLElement>("screen-appreciate").classList.remove("playing")
+        byId<HTMLElement>("appr-keep").classList.add("hidden")
         stopPicture()
         val button = byId<HTMLButtonElement>("appr-generate")
         button.showPlaying(false)
-        ScreenLock.keep("appreciate", false)
+        NowPlaying.set(player, false)
         button.disabled = false
         Tools.redraw()
     }
@@ -206,7 +231,7 @@ object AppreciationScreen {
     }
 
     private const val PLAYING = "再生中です。「■」を押すまで、新しい曲が続きます。"
-    private const val CHANGING = "選んだジャンルの曲を用意しています…"
+    private const val CHANGING = "今の曲を締めくくっています…"
 
     private var shown: List<String>? = null
 

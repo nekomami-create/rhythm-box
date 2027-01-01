@@ -25,9 +25,23 @@ data class ListeningSound(
 
     fun bass(recipe: GenreRecipe): BassStyle = bassStyle ?: recipe.bassStyle
 
+    private fun lead(recipe: GenreRecipe, set: SoundSet): ToneSynth.LeadVoice =
+        leadVoice ?: if (recipe.chip) recipe.leadVoice else recipe.leadFor(set)
+
+    /** [levels] に、[recipe] の曲を流しているときの音色を書いたもの。 */
+    fun on(levels: Song, recipe: GenreRecipe): Song {
+        val set = soundSet ?: recipe.soundSet
+        return levels.copy(
+            soundSet = set,
+            leadVoice = lead(recipe, set),
+            drumKit = if (chipDrums(recipe)) DrumKit.CHIP else DrumKit.NORMAL,
+            bassStyle = bass(recipe),
+        )
+    }
+
     fun timbre(instrument: Instrument, recipe: GenreRecipe, levels: Song): ToneSynth.Timbre {
         // 曲調にまかせるときは、本家の鑑賞モードと同じ。コードとベースだけを選んであれば、リードもそろえる。
-        val lead = (leadVoice ?: if (recipe.chip) recipe.leadVoice else recipe.leadFor(toneSet(recipe))).orStandard()
+        val lead = lead(recipe, toneSet(recipe)).orStandard()
         return with(ToneSynth) {
             val base = timbre(instrument, lead, toneSet(recipe)).withHold(levels.track(instrument.trackIndex).hold)
             if (instrument == Instrument.LEAD) base.withVibrato(levels.leadVibrato) else base

@@ -4,6 +4,7 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -145,7 +146,7 @@ class FmSynthTest {
     @Test
     fun `新しい曲は FM 音源で、音を書いていない昔の曲は標準のまま`() {
         assertEquals(SoundSet.FM, Song.newSong("a", "b").soundSet)
-        assertEquals(ToneSynth.LeadVoice.FM_BELL, Song.newSong("a", "b").leadVoice)
+        assertEquals(ToneSynth.LeadVoice.FM_EPIANO, Song.newSong("a", "b").leadVoice)
         val old = SongCodec.decodeSong("""{"songs":[{"id":"a","name":"b"}],"currentId":"a"}""")!!
         assertEquals(SoundSet.NORMAL, old.soundSet)
         assertEquals(ToneSynth.LeadVoice.SQUARE, old.leadVoice)
@@ -182,7 +183,8 @@ class FmSynthTest {
     fun `ジャンルを当てると、FM 音源の曲はリードもジャンルに合う`() {
         val song = Song.newSong("a", "b")
         assertEquals(ToneSynth.LeadVoice.FM_BRASS, SongEditor.withGenreSound(song, Genre.ROCK.recipe()).leadVoice)
-        assertEquals(ToneSynth.LeadVoice.FM_BELL, SongEditor.withGenreSound(song, Genre.BALLAD.recipe()).leadVoice)
+        for (genre in Genre.entries) assertNotEquals("${genre.label}のメロディはベルにしない", ToneSynth.LeadVoice.FM_BELL, genre.recipe().fmLead)
+        assertEquals(ToneSynth.LeadVoice.FM_EPIANO, SongEditor.withGenreSound(song, Genre.BALLAD.recipe()).leadVoice)
         val own = song.copy(leadVoice = ToneSynth.LeadVoice.FLUTE)
         assertEquals(own, SongEditor.withGenreSound(own, Genre.ROCK.recipe()))
         for (genre in Genre.entries) assertEquals(genre.chip, genre.recipe().soundSet == SoundSet.CHIP)
