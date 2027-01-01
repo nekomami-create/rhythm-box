@@ -519,6 +519,6 @@ class EdmVoice {
         const val SILENT = 0.0004
 
         /** 楽器ごとの大きさ。[EdmSound] の並び。 */
-        val GAINS = doubleArrayOf(0.71, 0.42, 0.43, 0.39)
+        val GAINS = doubleArrayOf(1.06, 0.62, 0.64, 0.58)
     }
 }

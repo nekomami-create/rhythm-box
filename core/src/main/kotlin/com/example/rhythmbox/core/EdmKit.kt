@@ -91,7 +91,8 @@ object EdmKit : StageKit {
             }
             yield(null)
         }
-        yield(FloatArray(sides[0].size * CHANNELS) { (sides[it % CHANNELS][it / CHANNELS] * LEVEL).toFloat() })
+        // ハイハットの一瞬の山だけが飛び出さないよう、なだらかに抑える。
+        yield(FloatArray(sides[0].size * CHANNELS) { PlaybackEngine.limit((sides[it % CHANNELS][it / CHANNELS] * LEVEL).toFloat()) })
     }
 
     private fun Random.noise() = nextDouble() * 2 - 1
@@ -104,7 +105,7 @@ object EdmKit : StageKit {
         }
         return when (voice) {
             Voice.KICK -> panned(kick(rate), 0.306, 0.0)
-            Voice.SNARE -> snare(1.0, side, rate, 0.42)
+            Voice.SNARE -> snare(1.0, side, rate, 0.34)
             Voice.CLAP -> clap(side, rate)
             Voice.CLOSED_HAT -> panned(hat(0.022, 7500.0, rate), 0.098, -0.2)
             Voice.OPEN_HAT -> panned(hat(0.09, 6500.0, rate), 0.21, 0.15)
@@ -236,5 +237,5 @@ object EdmKit : StageKit {
     /** 半小節と 4 小節の長さ（秒）。このジャンルの真ん中の速さに合わせてある。 */
     private const val HALF_BAR = 0.952
     private const val LENGTH = HALF_BAR * PARTS
-    private const val LEVEL = 1.35
+    private const val LEVEL = 1.9
 }
