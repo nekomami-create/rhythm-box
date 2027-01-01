@@ -21,6 +21,8 @@ internal class ToneNote(
     val ratesLoopStart: Double = 0.0,
     /** FM 音源か弦で鳴らす音。あれば、波形は使わない。 */
     val fm: FmNote? = null,
+    /** 鳴らす音の高さ。[SoundMonitor] に出す。 */
+    val midis: List<Int> = emptyList(),
 )
 
 /**
@@ -42,7 +44,7 @@ internal class TonePlayer(private val ctx: dynamic, private val sampleRate: Int)
     fun note(instrument: Instrument, midi: Int, timbre: ToneSynth.Timbre, gateFrames: Long, velocity: Float): ToneNote {
         val seconds = gateFrames.toDouble() / sampleRate
         val fm = timbre.fmNote(midi, seconds, velocity)
-        if (fm != null) return ToneNote(null, null, timbre, seconds, velocity, fm = fm)
+        if (fm != null) return ToneNote(null, null, timbre, seconds, velocity, fm = fm, midis = listOf(midi))
         return ToneNote(
             waveOf(instrument, midi, timbre),
             vibratoOf(timbre.modulation),
@@ -50,6 +52,7 @@ internal class TonePlayer(private val ctx: dynamic, private val sampleRate: Int)
             seconds,
             velocity,
             ratesLoopStart = VIBRATO_INTRO_TICKS / ToneSynth.TICKS_PER_SECOND,
+            midis = listOf(midi),
         )
     }
 
@@ -85,7 +88,7 @@ internal class TonePlayer(private val ctx: dynamic, private val sampleRate: Int)
             val seconds = gateFrames.toDouble() / sampleRate
             val offsets = IntArray(voicing.size) { voicing[it] - voicing[0] }
             val fm = FmNote(live.patch, voicing[0], seconds, velocity, live.stretch, arpeggio = offsets, ticks = ticks)
-            return ToneNote(null, null, timbre, seconds, velocity, fm = fm)
+            return ToneNote(null, null, timbre, seconds, velocity, fm = fm, midis = voicing)
         }
         val top = voicing.max()
         val rates = arpeggios.getOrPut("${voicing.map { it - top }}/$ticks") {
@@ -97,7 +100,7 @@ internal class TonePlayer(private val ctx: dynamic, private val sampleRate: Int)
             toAudioBuffer(ctx, cycle, sampleRate, channels = 1)
         }
         val wave = waveOf(Instrument.CHORD, top, timbre)
-        return ToneNote(wave, rates, timbre, gateFrames.toDouble() / sampleRate, velocity)
+        return ToneNote(wave, rates, timbre, gateFrames.toDouble() / sampleRate, velocity, midis = voicing)
     }
 
     fun play(note: ToneNote, time: Double, destination: dynamic) {

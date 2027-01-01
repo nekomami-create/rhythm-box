@@ -5,6 +5,7 @@ import com.example.rhythmbox.core.BassStyle
 import com.example.rhythmbox.core.Bassline
 import com.example.rhythmbox.core.Chord
 import com.example.rhythmbox.core.DRUM_COUNT
+import com.example.rhythmbox.core.DrumKit
 import com.example.rhythmbox.core.DrumSynth
 import com.example.rhythmbox.core.GameScene
 import com.example.rhythmbox.core.Genre
@@ -19,6 +20,7 @@ import com.example.rhythmbox.core.STEPS_PER_BAR
 import com.example.rhythmbox.core.Song
 import com.example.rhythmbox.core.ToneSynth
 import com.example.rhythmbox.core.Voice
+import com.example.rhythmbox.core.midiName
 import com.example.rhythmbox.core.noteRole
 import com.example.rhythmbox.core.polished
 import com.example.rhythmbox.core.secondsPerStep
@@ -624,9 +626,25 @@ class LiveAppreciation internal constructor(
         val fmNotes = block.fmNotes.remove(at % BLOCK_STEPS)
         if (fmNotes != null) for ((part, notes) in fmNotes.groupBy({ it.first }, { it.second })) mixer!!.fm?.play(part, notes, time, choke = false)
 
+        if (SoundMonitor.on) watch(block.seen, time, secondsPerStep(bpm))
+
         if (onsets.size >= KEPT_ONSETS) onsets.removeFirst()
         onsets.addLast(Triple(time, absoluteStep, secondsPerStep(bpm)))
         absoluteStep++
+    }
+
+    /** このステップで鳴る音を、[SoundMonitor] に知らせる。 */
+    private fun watch(seen: SeenBlock, time: Double, stepSeconds: Double) {
+        val (sound, levels) = soundNow()
+        val recipe = seen.status.recipe
+        fun tell(instrument: Instrument, what: String, steps: Double) =
+            SoundMonitor.tone(instrument, sound.timbre(instrument, recipe, levels), what, time, steps * stepSeconds)
+        val at = absoluteStep - seen.startStep
+        val kit = if (sound.chipDrums(recipe)) DrumKit.CHIP else DrumKit.NORMAL
+        for (voice in Voice.entries) if (seen.drums[at] shr voice.ordinal and 1 == 1) SoundMonitor.drum(kit, voice.label, time)
+        if (absoluteStep in seen.chordHits) tell(Instrument.CHORD, seen.chords[at].name, CHORD_SHOWN_STEPS)
+        for (note in seen.bass) if (note.step == absoluteStep) tell(Instrument.BASS, midiName(note.midi), note.length)
+        for (note in seen.lead) if (note.step == absoluteStep) tell(Instrument.LEAD, midiName(note.midi), note.length)
     }
 
     fun stop() {
@@ -664,6 +682,9 @@ class LiveAppreciation internal constructor(
         const val FADE_OUT_SECONDS = 0.08
 
         const val KEPT_ONSETS = 32
+
+        /** [SoundMonitor] で、コードを鳴っている表示にしておく長さ。 */
+        const val CHORD_SHOWN_STEPS = 4.0
 
         /** 用意 1 回あたりに計算する音の数。 */
         const val CHUNK_SIZE = 1

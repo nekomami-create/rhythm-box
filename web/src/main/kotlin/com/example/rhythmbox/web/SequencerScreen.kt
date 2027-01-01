@@ -865,6 +865,9 @@ object SequencerScreen {
 
     /** 同じ楽器の前の音がまだ伸びていたら、離してから鳴らす（本家と同じ）。 */
     private fun playNotes(instrument: Instrument, notes: List<ToneNote>, time: Double, destination: dynamic) {
+        if (SoundMonitor.on) notes.maxByOrNull { it.gateSeconds }?.let { longest ->
+            SoundMonitor.notes(instrument, longest.timbre, notes.flatMap { it.midis }, time, longest.gateSeconds)
+        }
         val fm = notes.mapNotNull { it.fm }
         if (fm.isNotEmpty()) {
             graph!!.fm?.play(instrument.ordinal, fm, time, choke = true)
@@ -1255,6 +1258,7 @@ object SequencerScreen {
      * 本家と同じ）。[rate] は、同じ音が並ばないように高さをわずかに揺らすぶん。
      */
     private fun playDrum(buffer: dynamic, voice: Voice, rate: Double, level: Float, time: Double, destination: dynamic) {
+        SoundMonitor.drum(SongStore.song.drumKit, voice.label, time)
         val source = ctx.createBufferSource()
         source.buffer = buffer
         source.playbackRate.value = rate
@@ -1269,6 +1273,7 @@ object SequencerScreen {
     }
 
     private fun playClick(time: Double) {
+        SoundMonitor.drum(SongStore.song.drumKit, "メトロノーム", time)
         val source = ctx.createBufferSource()
         source.buffer = clicks[if (playStep == 0) 0 else 1]
         source.connect(graph!!.click)
@@ -1700,6 +1705,7 @@ object SequencerScreen {
 
     private fun stopPlayback() {
         playing = false
+        SoundMonitor.hush()
         ending?.let { window.clearTimeout(it) }
         ending = null
         // 鳴っていないと叩いた位置が決まらないので、録音も一緒に終わる（本家と同じ）。

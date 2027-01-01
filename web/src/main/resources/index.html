@@ -486,6 +486,7 @@
     </div>
   </div>
 </dialog>
+<div id="sound-monitor" aria-label="鳴っている音"></div>
 <dialog id="sound-dialog" class="chord-dialog" aria-labelledby="sound-title">
   <div class="chord-body">
     <div class="mix-header">
@@ -519,6 +520,8 @@
     <div class="mix-fields">
       <label class="mix-field">音色<select id="mix-drum-kit"></select></label>
     </div>
+    <h4>調べる（デバッグ）</h4>
+    <label class="monitor-switch"><input id="sound-monitor-on" type="checkbox" />鳴っている音の名前を出す</label>
   </div>
 </dialog>
 <!-- MP3 書き出し用。lamejs の npm パッケージは配布バンドルしか単体で

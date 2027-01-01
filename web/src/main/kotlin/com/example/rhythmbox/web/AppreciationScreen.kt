@@ -151,6 +151,7 @@ object AppreciationScreen {
     fun stop() {
         val current = engine ?: return
         current.stop()
+        SoundMonitor.hush()
         engine = null
         sounding = false
         byId<HTMLElement>("appr-status").textContent = "停止しました。"

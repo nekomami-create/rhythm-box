@@ -34,6 +34,7 @@ fun main() {
         LeaveGuard.init()
         ScreenLock.init()
         TabFlick.init()
+        SoundMonitor.init()
         Tips.init()
         Tutorial.init()
         HelpContent.render()

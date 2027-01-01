@@ -331,6 +331,7 @@ internal object KnobScreen {
             schedule = transport.scheduleRepeat({ time: Double ->
                 for (hit in phrase.hits) if (hit.step == step) {
                     val gate = hit.length * secondsPerStep(phrase.bpm) * GATE
+                    if (own) SoundMonitor.notes(patch.part, ToneSynth.timbre(patch.part).copy(wave = patch.wave), hit.midis.toList(), time, gate)
                     if (own) {
                         trial?.play(0, hit.midis.map { FmNote(patch.wave.patch, it, gate, hit.velocity) }, time, choke = false)
                     } else {
@@ -346,6 +347,7 @@ internal object KnobScreen {
     fun stop() {
         if (!playing) return
         playing = false
+        SoundMonitor.hush()
         runs++
         val id = schedule
         if (id != null) {
@@ -364,6 +366,7 @@ internal object KnobScreen {
         val instrument = patch.part
         val lead = song.leadVoice.takeIf { it.wave !is ToneSynth.Waveform.Live } ?: ToneSynth.LeadVoice.SQUARE
         val set = song.soundSet.takeIf { it == SoundSet.CHIP } ?: SoundSet.NORMAL
+        SoundMonitor.notes(instrument, ToneSynth.timbre(instrument, lead, set), listOf(midi), time, gate)
         val rate = PlaybackEngine.DEFAULT_SAMPLE_RATE
         SequencerScreen.playTone(instrument, midi, ToneSynth.timbre(instrument, lead, set), (gate * rate).toLong(), velocity, time, standardOut ?: trialOut)
     }
@@ -437,6 +440,7 @@ internal object KnobScreen {
                 playStandard(held.midi, SHORT_SECONDS, VELOCITY, ctx.currentTime as Double)
             } else if (still) {
                 trial?.down(0, FmNote(voice, held.midi, 0.0, VELOCITY))
+                SoundMonitor.notes(patch.part, ToneSynth.timbre(patch.part).copy(wave = patch.wave), listOf(held.midi), ctx.currentTime as Double, SHORT_SECONDS)
                 held.sounding = true
             } else {
                 // 音の用意ができる前に離した。
