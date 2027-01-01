@@ -2810,3 +2810,19 @@ main.flick-back > .screen.active {
   font-size: 26px;
   font-variant-numeric: tabular-nums;
 }
+
+.home-author {
+  margin-top: 22px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+  text-align: center;
+}
+
+.home-author p {
+  margin: 0;
+}
+
+.home-author b {
+  color: var(--text);
+}

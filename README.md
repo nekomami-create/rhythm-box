@@ -3,6 +3,10 @@
 16 ステップのステップシーケンサーで、ドラムを打ち込み、**和音（コード）とベースとリード**を重ねて曲に組み立てる Android アプリです。
 音源ファイルは持たず、**すべての音をアプリ内で合成**しています（サンプル素材の同梱・ダウンロード不要）。
 
+作った人: **ねこま**　／　ブラウザ版: **https://nekomami-create.github.io/rhythm-box/**（インストール不要）
+
+Rhythm-boX で作った曲は、動画や配信に自由に使えます。「音楽: Rhythm-boX（ねこま）」と書いてもらえるとうれしいです（任意）。
+
 ## ダウンロード
 
 **[Rhythm-boX.apk をダウンロード](https://github.com/nekomami-create/rhythm-box/releases/download/rhythmbox-latest/Rhythm-boX.apk)**

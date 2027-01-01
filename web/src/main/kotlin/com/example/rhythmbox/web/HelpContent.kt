@@ -316,6 +316,18 @@ object HelpContent {
             ),
         ),
         Group(
+            "Rhythm-boX について",
+            Topic(
+                "作った曲を、動画や配信で使いたい", null,
+                Text("動画や配信に、自由に使えます。連絡はいりません。"),
+                Text("説明欄などに「音楽: Rhythm-boX（ねこま）」と書いてもらえると、うれしいです。書かなくても使えます。"),
+            ),
+            Topic(
+                "作った人", null,
+                Text("ねこまが作っています。Rhythm-boX は、すべての機能を無料で使えます。"),
+            ),
+        ),
+        Group(
             "ことばの意味",
             Topic(
                 "音楽のことば", null,
