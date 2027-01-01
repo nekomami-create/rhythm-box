@@ -334,7 +334,7 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         }
         ctx.clearRect(0.0, 0.0, width, height)
         paintStars(at)
-        constellations.paint(ctx, width, height, at.coerceAtLeast(0.0) * STAR_FLOW, clock, weather.night * (1 - weather.overcast), chordHit)
+        constellations.paint(ctx, width, height, at.coerceAtLeast(0.0) * STAR_FLOW, clock, weather.night * (1 - weather.overcast), if (live == null) null else at / STEPS_PER_BEAT)
         paintMoon()
         paintSun()
         weather.paintClouds(ctx, width, height, at, clock)
