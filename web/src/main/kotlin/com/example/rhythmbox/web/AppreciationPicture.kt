@@ -1,5 +1,6 @@
 package com.example.rhythmbox.web
 
+import com.example.rhythmbox.core.Appreciation
 import com.example.rhythmbox.core.Chord
 import com.example.rhythmbox.core.ChordQuality
 import com.example.rhythmbox.core.NoteRole
@@ -70,6 +71,10 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
     /** こだぬきを迎えに行っている（連れて歩いている）ところ。 */
     private var visit: CubVisit? = null
 
+    /** こだぬきが旋律の帯を渡っているところ。始めるかどうかは、機会ごとに 1 回だけ決める。 */
+    private var hop: CubHop? = null
+    private var hopAsked = -1
+
     /** 最後に見たブロックの始まり。句が替わったところで天気を進める。 */
     private var lastBlock = 0
 
@@ -122,6 +127,8 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         cub.manner = null
         snack = null
         visit = null
+        hop = null
+        hopAsked = -1
         sparks.clear()
         rings.clear()
         moon = 0.0
@@ -201,6 +208,7 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
             tanuki.manner = null
             followSnack(live, at, block.status.label)
             followVisit(live, at, block.status.label)
+            followHop(live, at, block.status)
         }
         val chord = block.chords[step - block.startStep]
         val tones = chord.voicing().map { it.mod(12) }
@@ -228,7 +236,7 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
     private fun followSnack(live: LiveAppreciation, at: Double, genre: String) {
         val step = floor(at).toInt()
         snack?.let { if (at - it.start !in 0.0..PotatoSnack.LENGTH_STEPS.toDouble()) snack = null }
-        if (snack == null && visit == null && PotatoSnack.begins(step) && !live.changing &&
+        if (snack == null && visit == null && hop == null && PotatoSnack.begins(step) && !live.changing &&
             live.seenAt(step + PotatoSnack.LENGTH_STEPS)?.let { it.status.label != genre } != true
         ) {
             snack = PotatoSnack(step, ::stroll, ::strollPace)
@@ -249,7 +257,7 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
     private fun followVisit(live: LiveAppreciation, at: Double, genre: String) {
         val step = floor(at).toInt()
         visit?.let { if (at - it.start !in 0.0..CubVisit.LENGTH_STEPS.toDouble()) visit = null }
-        if (visit == null && snack == null && CubVisit.begins(step) && !live.changing &&
+        if (visit == null && snack == null && hop == null && CubVisit.begins(step) && !live.changing &&
             live.seenAt(step + CubVisit.LENGTH_STEPS)?.let { it.status.label != genre } != true
         ) {
             visit = CubVisit(step, ::stroll, ::strollPace)
@@ -259,6 +267,22 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         cub.manner = now.cubManner(at)
         val spot = now.cub(at) ?: return
         if (now.leaving(at) && random.nextDouble() < 0.25) burst(1, nowX() + (spot - 1) * stepWidth(), ground(live, at + spot), 42.0, spread = 24.0, rise = 22.0)
+    }
+
+    /** ノリのいい曲で、ごくたまに、こだぬきを旋律の帯に乗せる。 */
+    private fun followHop(live: LiveAppreciation, at: Double, status: Appreciation.Status) {
+        val step = floor(at).toInt()
+        if (hop?.over(at) == true) hop = null
+        if (CubHop.mayBegin(step) && step - hopAsked > 1) {
+            hopAsked = step
+            if (hop == null && visit == null && snack == null && !live.changing && CubHop.suits(status.bpm) && Random.nextDouble() < CubHop.CHANCE) {
+                hop = CubHop(step, status.bpm)
+            }
+        }
+        val now = hop ?: return
+        now.look(at, (step..step + CubHop.LOOK).mapNotNull { live.seenAt(it) }.distinct().flatMap { block -> block.lead.filter { it.step in step..step + CubHop.LOOK } })
+        tanuki.manner = now.watching(at)
+        cub.manner = now.manner(at)
     }
 
     /** [step] で鳴り始めた音に、景色が応える。 */
@@ -318,7 +342,10 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         paintHills(live, at)
         paintTanuki(live, at)
         weather.paintRain(ctx, width, height, clock)
-        if (live != null) paintLead(live, at)
+        if (live != null) {
+            paintLead(live, at)
+            hop?.let { paintHop(live, it, at) }
+        }
         paintSparks()
     }
 
@@ -500,6 +527,23 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
             ctx, nowX() + ahead * stepWidth(), here, unit, clock,
             walk = visit.cubWalk(at, stride),
             floor = { far -> (here - ground(live, place + far * unit / stepWidth())) / unit },
+        )
+    }
+
+    /** 旋律の帯に乗ったこだぬき。帯は動かないので、足元は平ら。 */
+    private fun paintHop(live: LiveAppreciation, hop: CubHop, at: Double) {
+        val unit = stepWidth() * TANUKI_SIZE * CubVisit.SIZE
+        val ahead = hop.ahead(at)
+        val place = at + ahead
+        val spot = hop.spot(at)
+        fun foot(midi: Int?) = if (midi == null) ground(live, place) else leadY(midi) - THICK / 2
+        val arc = 4 * spot.turn * (1 - spot.turn) * stepWidth() * (0.9 + 0.4 * spot.steps)
+        val y = foot(spot.from) + (foot(spot.to) - foot(spot.from)) * spot.turn - arc
+        val grounded = !spot.flying && spot.from == null
+        cub.draw(
+            ctx, nowX() + ahead * stepWidth(), y, unit, clock,
+            walk = hop.walk(at, stepWidth() * STEPS_PER_BEAT / 2 / (stepWidth() * TANUKI_SIZE)),
+            floor = { far -> if (grounded) (y - ground(live, place + far * unit / stepWidth())) / unit else 0.0 },
         )
     }
 
