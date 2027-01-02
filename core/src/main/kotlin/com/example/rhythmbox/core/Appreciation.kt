@@ -44,7 +44,7 @@ object Appreciation {
      * 4 ブロックを 1 つの起承転結として、起（0）・承（1）は同じ進行、
      * 転（2）だけ別の進行に変えて、結（3）で起の進行へ戻す。
      */
-    private const val PHRASE_BLOCKS = 4
+    const val PHRASE_BLOCKS = 4
 
     /** 起承転結のうち「転」に当たるブロックの位置（0 始まり）。 */
     private const val TURN_BLOCK = 2
@@ -53,18 +53,47 @@ object Appreciation {
     private const val CODA_BLOCK = PHRASE_BLOCKS - 1
 
     /**
-     * 起承転結の 4 つの位置を、[SongBuilder] と同じ幕の呼び名に当てはめたもの。
-     * 「起承転結」は聞き慣れない人もいるので、画面にはこちらを出す
-     * （[Status.section]）。転はちょうど転調も掛かる盛り上がり所なので「サビ」、
-     * 結は場面の調へ戻る締めくくりなので、次の起（Aメロ）と被らないよう
-     * 「Cメロ」に当てている。
+     * 4 ブロック（16 小節）の並び方の型。
+     * 「起承転結」は聞き慣れない人もいるので、画面には幕の呼び名（[Status.section]）を出す。
      */
-    private val PHRASE_SECTIONS = listOf(
-        SongBuilder.Section.A_MELODY, // 起
-        SongBuilder.Section.B_MELODY, // 承
-        SongBuilder.Section.CHORUS, // 転
-        SongBuilder.Section.C_MELODY, // 結
-    )
+    enum class PhraseForm(val sections: List<SongBuilder.Section>) {
+        /** 基本型: Aメロ → Bメロ → サビ → Cメロ */
+        STANDARD(
+            listOf(
+                SongBuilder.Section.A_MELODY,
+                SongBuilder.Section.B_MELODY,
+                SongBuilder.Section.CHORUS,
+                SongBuilder.Section.C_MELODY,
+            ),
+        ),
+        /** 頭サビ型: サビ → Aメロ → Bメロ → サビ */
+        CHORUS_FIRST(
+            listOf(
+                SongBuilder.Section.CHORUS,
+                SongBuilder.Section.A_MELODY,
+                SongBuilder.Section.B_MELODY,
+                SongBuilder.Section.CHORUS,
+            ),
+        ),
+        /** サビ 2 連型: Aメロ → Bメロ → サビ → サビ */
+        DOUBLE_CHORUS(
+            listOf(
+                SongBuilder.Section.A_MELODY,
+                SongBuilder.Section.B_MELODY,
+                SongBuilder.Section.CHORUS,
+                SongBuilder.Section.CHORUS,
+            ),
+        ),
+        /** じっくり型: Aメロ → Aメロ → Bメロ → サビ */
+        SLOW_BUILD(
+            listOf(
+                SongBuilder.Section.A_MELODY,
+                SongBuilder.Section.A_MELODY,
+                SongBuilder.Section.B_MELODY,
+                SongBuilder.Section.CHORUS,
+            ),
+        ),
+    }
 
     /**
      * 楽器を左右に散らした、はじめの置き方（-1 が左端、1 が右端）。並びは [Song.tracks] と同じ。
@@ -207,8 +236,13 @@ object Appreciation {
         /** 転だけで使う、対になる進行。 */
         val turnProgression: ProgressionTemplate,
         val scene: GameScene?,
+        /** いまの 4 ブロック（16 小節）の並び方の型。 */
+        var phraseForm: PhraseForm,
     ) {
         var blocksPlayed: Int = 0
+
+        /** 直近のサビで選んだ調（サビが連続するときに揃える）。 */
+        var lastChorusKey: MusicKey? = null
 
         /** ここまでに作った長さ（秒）。 */
         var seconds: Double = 0.0
@@ -278,7 +312,7 @@ object Appreciation {
                 era.blocksPlayed,
                 era.recipe,
                 // 直近で作ったブロック（blocksPlayed 件目、1 始まり）の位置。
-                section = PHRASE_SECTIONS[(era.blocksPlayed - 1).mod(PHRASE_BLOCKS)],
+                section = era.phraseForm.sections[(era.blocksPlayed - 1).mod(PHRASE_BLOCKS)],
                 progression = latest,
                 scene = era.scene,
                 ending = wander && era.closed && !djClosing,
@@ -337,7 +371,13 @@ object Appreciation {
                     val next = if (wander) Genre.entries.filter { it != era.genre }.random(random) else era.genre
                     era = newEra(next, null, scene)
                 }
+            } else if (phraseBlock == 0 && era.blocksPlayed > 0) {
+                val nextPhraseSec = BLOCK * STEPS_PER_BAR * secondsPerStep(bpmOverride ?: era.bpm) * PHRASE_BLOCKS
+                val isFinalPhrase = if (wander) era.seconds + nextPhraseSec * 1.5 >= WANDER_SECONDS else era.blocksLeft <= PHRASE_BLOCKS
+                era.phraseForm = pickPhraseForm(era.genre, firstPhrase = false, finalPhrase = isFinalPhrase)
+                era.lastChorusKey = null
             }
+            val section = era.phraseForm.sections[phraseBlock]
             // 場面の最後の結かどうか。ここだけは進行の終わりに関係なく、
             // しっかり主和音へ着地させる（下の cadence）。
             val blockSec = BLOCK * STEPS_PER_BAR * secondsPerStep(bpmOverride ?: era.bpm)
@@ -346,7 +386,6 @@ object Appreciation {
             val phrase = era.seconds / (era.blocksPlayed + 1) * PHRASE_BLOCKS
             val due = if (wander) era.seconds + phrase / 2 >= WANDER_SECONDS else era.blocksLeft <= 1
             val finalPhrase = if (wander) era.seconds + blockSec + phrase / 2 >= WANDER_SECONDS else era.blocksLeft <= 2
-            val finalChorus = phraseBlock == TURN_BLOCK && !era.mainProgression.long && era.blocksPlayed >= PHRASE_BLOCKS && finalPhrase
             val endsEra = phraseBlock == CODA_BLOCK && due
             era.closed = endsEra
             if (endsEra && wander) {
@@ -357,31 +396,52 @@ object Appreciation {
                 pendingEra = null
                 djClosing = false
             }
+            val djBridgeTarget = if (endsEra && wander && djClosing) pendingEra?.key else null
+            val long = era.mainProgression.long
+            val isChorus = section == SongBuilder.Section.CHORUS
+            val turns = isChorus && !long && !(endsEra && djBridgeTarget == null)
+            val finalChorus = turns && phraseBlock == TURN_BLOCK && era.blocksPlayed >= PHRASE_BLOCKS && finalPhrase
             era.blocksLeft--
             era.blocksPlayed++
 
             val recipe = era.recipe
-            // 転だけ、ある確率で近い調へ一時的に転調する。起・承・結は
-            // 場面の調（era.key）のまま。結では必ずここへ戻ってくる。
+            // サビだけ、ある確率で近い調へ一時的に転調する。ただし終止形で場面を
+            // 締めくくる最終ブロックは元の調・元の進行へ戻して着地させる。
             // 12 小節のブルースのような長い型は、転でも離れずに、そのまま回り続ける。
-            val long = era.mainProgression.long
-            val turns = phraseBlock == TURN_BLOCK && !long
-            val key = if (!turns) era.key else if (finalChorus) era.key.lifted(recipe.lift + 1) else if (recipe.lift > 0) era.key.lifted(recipe.lift) else modulationKeyFor(era.key)
+            val key = when {
+                !turns -> era.key
+                finalChorus -> era.key.lifted(recipe.lift + 1).also { era.lastChorusKey = it }
+                phraseBlock > 0 && era.phraseForm.sections[phraseBlock - 1] == SongBuilder.Section.CHORUS && era.lastChorusKey != null -> era.lastChorusKey!!
+                recipe.lift > 0 -> era.key.lifted(recipe.lift).also { era.lastChorusKey = it }
+                phraseBlock == 0 -> era.key.also { era.lastChorusKey = it }
+                else -> modulationKeyFor(era.key).also { era.lastChorusKey = it }
+            }
             val progression = if (turns) era.turnProgression else era.mainProgression
             latest = progression
             val soundingKey = progression.keyFor(key)
             soundingKeys += soundingKey
             recipes += recipe
             val dressed = Harmony.dress(progression, key, recipe.seventhChance, random)
-            // カノン進行のように 2 ブロックで 1 周する型は、起で前半、承と結で後半を鳴らす。
-            val from = if (long) (era.blocksPlayed - 1) * BLOCK % dressed.chords.size
-            else if (dressed.chords.size > BLOCK && (phraseBlock == 1 || phraseBlock == CODA_BLOCK)) BLOCK else 0
+            // カノン進行のように 2 ブロックで 1 周する型は、同じ役割の並びで前半・後半を割り当てる。
+            val sameKindBefore = (0 until phraseBlock).count {
+                (era.phraseForm.sections[it] == SongBuilder.Section.CHORUS) == turns
+            }
+            val from = when {
+                long -> (era.blocksPlayed - 1) * BLOCK % dressed.chords.size
+                dressed.chords.size <= BLOCK -> 0
+                phraseBlock == CODA_BLOCK && !turns -> BLOCK
+                else -> (sameKindBefore * BLOCK) % dressed.chords.size
+            }
             val chords = List(BLOCK) { dressed.chords[(from + it) % dressed.chords.size] }.toMutableList()
             // 次のブロックで進行が替わるなら、行き先を待つ和音を最後に残さない。
-            if (!long && (phraseBlock == TURN_BLOCK - 1 || phraseBlock == TURN_BLOCK)) {
+            val changesProgressionNext = if (phraseBlock < CODA_BLOCK) {
+                (era.phraseForm.sections[phraseBlock + 1] == SongBuilder.Section.CHORUS) != turns
+            } else {
+                turns
+            }
+            if (!long && changesProgressionNext) {
                 chords[BLOCK - 1] = Harmony.settled(chords.last(), soundingKey)
             }
-            val djBridgeTarget = if (endsEra && wander && djClosing) pendingEra?.key else null
             val cadence = if (endsEra && djBridgeTarget == null) pickCadence(soundingKey) else null
             // 曲が続く（同じジャンルのまま場面だけ移る）ときは、短調を明るく終わらせない。
             if (cadence != null) {
@@ -417,14 +477,14 @@ object Appreciation {
             }
             val movements = if (endsEra) own else {
                 // 頭の和音へ戻す動きは、次のブロックも同じところから始まるときだけ。
-                val wraps = dressed.chords.size <= BLOCK && (phraseBlock == 0 || phraseBlock == CODA_BLOCK)
+                val wraps = dressed.chords.size <= BLOCK && !changesProgressionNext && (phraseBlock < CODA_BLOCK || !turns)
                 val others = Harmony.substitutes(chords, chords[0].takeIf { wraps && !long }, soundingKey, recipe.substituteChance, random)
                 pickMidBarMovements(chords, wraps, random).mapIndexed { bar, move ->
                     own[bar].ifEmpty { listOfNotNull(others[bar] ?: move) }
                 }
             }
             movements.forEachIndexed { bar, moves -> pattern = pattern.withChangesAt(bar, moves) }
-            pattern = recipe.arranged(pattern, PHRASE_SECTIONS[phraseBlock], random)
+            pattern = recipe.arranged(pattern, section, random)
 
             val leads = MelodyGenerator.generateBars(
                 chords = chords,
@@ -434,7 +494,7 @@ object Appreciation {
                 previous = previousLead,
                 chordChanges = movements,
             )
-            pattern = recipe.sung(pattern.withLeads(leads), PHRASE_SECTIONS[phraseBlock])
+            pattern = recipe.sung(pattern.withLeads(leads), section)
             // ジャンルが替わる前は、終止形または DJ 風のビルドアップでつなぐ。
             if (cadence != null && wander) {
                 val rest = BLOCK - ENDING_BARS
@@ -678,6 +738,36 @@ object Appreciation {
             return b1.withLeads(listOf(lead1)) to b2.withLeads(listOf(lead2))
         }
 
+        /** ジャンルと場面の位置に合わせて、4 ブロックの並び方を選ぶ。 */
+        private fun pickPhraseForm(genre: Genre, firstPhrase: Boolean, finalPhrase: Boolean): PhraseForm {
+            val roll = random.nextDouble()
+            return when {
+                finalPhrase -> if (roll < 0.60) PhraseForm.STANDARD else PhraseForm.DOUBLE_CHORUS
+                genre == Genre.DANCE || genre == Genre.DIGITAL ->
+                    if (roll < 0.60) PhraseForm.STANDARD else PhraseForm.DOUBLE_CHORUS
+                genre == Genre.BALLAD -> if (firstPhrase) {
+                    if (roll < 0.65) PhraseForm.STANDARD else PhraseForm.DOUBLE_CHORUS
+                } else {
+                    when {
+                        roll < 0.40 -> PhraseForm.STANDARD
+                        roll < 0.65 -> PhraseForm.DOUBLE_CHORUS
+                        else -> PhraseForm.SLOW_BUILD
+                    }
+                }
+                firstPhrase -> when {
+                    roll < 0.45 -> PhraseForm.STANDARD
+                    roll < 0.70 -> PhraseForm.CHORUS_FIRST
+                    else -> PhraseForm.DOUBLE_CHORUS
+                }
+                else -> when {
+                    roll < 0.35 -> PhraseForm.STANDARD
+                    roll < 0.55 -> PhraseForm.CHORUS_FIRST
+                    roll < 0.80 -> PhraseForm.DOUBLE_CHORUS
+                    else -> PhraseForm.SLOW_BUILD
+                }
+            }
+        }
+
         /** 新しい場面を用意する。null を渡した軸はここでおまかせに決める。 */
         private fun newEra(
             genre: Genre?,
@@ -703,17 +793,21 @@ object Appreciation {
             // 転は別の型を選ぶ。候補が 1 つしか無いジャンルは仕方なく同じになる。
             val turn = recipe.progressions.filter { it != main && !it.long }.randomOrNull(random) ?: main
             val drift = DRIFT_BLOCKS.random(random)
+            val resolvedBpm = forcedBpm ?: recipe.pickBpm(random)
+            val phraseSec = BLOCK * STEPS_PER_BAR * secondsPerStep(bpmOverride ?: resolvedBpm) * PHRASE_BLOCKS
+            val singlePhrase = wander && phraseSec * 1.5 >= WANDER_SECONDS
             return Era(
                 resolvedGenre,
                 // おまかせの調は、進行の中心の音で呼ぶ。選んだ調の名前は変えない（鳴る音は同じ）。
                 if (alignKey) main.keyFor(drawnKey) else drawnKey,
                 recipe,
-                forcedBpm ?: recipe.pickBpm(random),
+                resolvedBpm,
                 blocksLeft = drift,
                 plannedBlocks = ((drift + PHRASE_BLOCKS - 1) / PHRASE_BLOCKS) * PHRASE_BLOCKS,
                 mainProgression = main,
                 turnProgression = turn,
                 scene = resolvedScene,
+                phraseForm = pickPhraseForm(resolvedGenre, firstPhrase = true, finalPhrase = singlePhrase),
             )
         }
     }

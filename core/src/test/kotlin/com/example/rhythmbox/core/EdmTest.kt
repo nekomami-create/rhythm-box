@@ -181,13 +181,20 @@ class EdmTest {
     @Test
     fun `鑑賞モードも、静か、溜め、盛り上がり、もっと盛り上がりの順に進む`() {
         val stream = Appreciation.Stream(Genre.DANCE, null, random = Random(3))
-        repeat(8) { stream.grow() }
+        val statuses = mutableListOf(stream.status)
+        repeat(8) { stream.grow(); statuses += stream.status }
         val plan = stream.plan()
         fun kicks(bar: Int) = (0 until STEPS_PER_BAR).count { plan.patternAt(bar).isOn(Voice.KICK.ordinal, it) }
         for (phrase in 0..1) {
             assertEquals(listOf(0, 4, 4, 4), (0..3).map { kicks((phrase * 4 + it) * Appreciation.BLOCK) })
-            val top = plan.patternAt((phrase * 4 + 3) * Appreciation.BLOCK)
-            assertNotEquals(null, EdmBand.arpeggio(top, 1, listOf(57, 60, 64)))
+            val topBlock = phrase * 4 + 3
+            val top = plan.patternAt(topBlock * Appreciation.BLOCK)
+            if (statuses[topBlock].section == SongBuilder.Section.C_MELODY) {
+                assertNotEquals(null, EdmBand.arpeggio(top, 1, listOf(57, 60, 64)))
+            } else {
+                assertEquals(SongBuilder.Section.CHORUS, statuses[topBlock].section)
+                assertEquals(null, EdmBand.arpeggio(top, 1, listOf(57, 60, 64)))
+            }
             assertEquals(null, EdmBand.arpeggio(plan.patternAt((phrase * 4 + 2) * Appreciation.BLOCK), 1, listOf(57, 60, 64)))
         }
     }

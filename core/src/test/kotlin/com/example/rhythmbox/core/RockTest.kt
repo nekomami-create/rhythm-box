@@ -222,6 +222,14 @@ class RockTest {
             assertTrue("$index の終わりが切れている", x.takeLast(200).all { abs(it) < 0.003f })
             assertTrue(LiveKit.rowOf(index) in 0 until DRUM_COUNT)
         }
+        for (crashIndex in listOf(DRUM_COUNT, DRUM_COUNT + 1)) {
+            val x = kit[crashIndex]
+            val earlyEnd = (0.4 * rate).toInt() * CHANNELS
+            val lateStart = (1.5 * rate).toInt() * CHANNELS
+            val earlyRms = sqrt((0 until earlyEnd).sumOf { x[it].toDouble() * x[it] } / earlyEnd)
+            val lateRms = sqrt((lateStart until x.size).sumOf { x[it].toDouble() * x[it] } / (x.size - lateStart))
+            assertTrue("シンバルの余韻が長すぎる (index=$crashIndex early=$earlyRms late=$lateRms)", lateRms < earlyRms * 0.15)
+        }
     }
 
     @Test

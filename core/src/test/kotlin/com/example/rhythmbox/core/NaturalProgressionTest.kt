@@ -20,7 +20,8 @@ class NaturalProgressionTest {
         val home = (key.tonic + key.scale.relativeMajorOffset).mod(12)
         chords.take(count).forEachIndexed { index, chord ->
             val next = chords.drop(index + 1).firstOrNull { it != chord }
-            val runUp = chord == Chord((home + 8).mod(12), ChordQuality.MAJOR) && next == Chord((home + 10).mod(12), ChordQuality.MAJOR)
+            val runUp = (chord == Chord((home + 8).mod(12), ChordQuality.MAJOR) && next == Chord((home + 10).mod(12), ChordQuality.MAJOR)) ||
+                (chord == Chord((key.tonic + 8).mod(12), ChordQuality.MAJOR) && next == Chord((key.tonic + 10).mod(12), ChordQuality.MAJOR))
             // 裏コードは調の外の音を持つ。もとのドミナントから入って、半音下へ解けるときだけ。
             val before = chords.take(index).lastOrNull { it != chord }
             val substitute = before != null && next != null && chord.quality == ChordQuality.SEVENTH &&
@@ -57,9 +58,12 @@ class NaturalProgressionTest {
         for (genre in Genre.entries) for (seed in 0 until 30) {
             val stream = Appreciation.Stream(genre, null, random = Random(seed))
             val key = stream.status.key
-            repeat(15) { stream.grow() }
+            val statuses = mutableListOf(stream.status)
+            repeat(15) { stream.grow(); statuses += stream.status }
             // 最後の 1 つは、続きをまだ作っていないので行き先を見られない。
-            val kept = stream.plan().changes.filter { it.bar / Appreciation.BLOCK % 4 != 2 }
+            val kept = stream.plan().changes.filter {
+                statuses[it.bar / Appreciation.BLOCK].section != SongBuilder.Section.CHORUS
+            }
             assertStays("$genre $seed", key, kept.map { it.chord }, kept.size - 1)
         }
     }

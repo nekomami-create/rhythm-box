@@ -81,12 +81,12 @@ object LiveKit : StageKit {
             Voice.CLOSED_HAT.ordinal ->
                 Room(metal(Metal(30, 60, 3200.0, 14000.0, 0.03, 0.12, 0.35, 6000.0, rate)), 0.5, 0.35, 0.12, sampleRate)
             Voice.OPEN_HAT.ordinal ->
-                Room(metal(Metal(40, 90, 2600.0, 14000.0, 0.28, 0.9, 0.3, 5000.0, rate)), 0.34, 0.35, 0.15, sampleRate)
+                Room(metal(Metal(40, 90, 2600.0, 14000.0, 0.18, 0.7, 0.3, 5000.0, rate)), 0.26, 0.35, 0.12, sampleRate)
             Voice.TOM.ordinal -> Room(tom(165.0, rate), 0.95, -0.4, 0.6, sampleRate)
             TOM_MIDDLE -> Room(tom(128.0, rate), 0.95, 0.05, 0.6, sampleRate)
             TOM_LOW -> Room(tom(98.0, rate), 0.95, 0.45, 0.6, sampleRate)
-            CRASH_LEFT -> Room(metal(Metal(50, 200, 1200.0, 13000.0, 0.95, 2.8, 0.55, 1400.0, rate)), 0.36, -0.5, 0.3, sampleRate)
-            CRASH_RIGHT -> Room(metal(Metal(51, 200, 1250.0, 13500.0, 0.90, 2.8, 0.55, 1400.0, rate)), 0.36, 0.5, 0.3, sampleRate)
+            CRASH_LEFT -> Room(metal(Metal(50, 200, 1800.0, 13000.0, 0.46, 2.65, 0.42, 2400.0, rate)), 0.22, -0.5, 0.18, sampleRate)
+            CRASH_RIGHT -> Room(metal(Metal(51, 200, 1900.0, 13500.0, 0.42, 2.65, 0.42, 2400.0, rate)), 0.22, 0.5, 0.18, sampleRate)
             // 手拍子や木の音は標準のキットのものを、同じ部屋で鳴らす。
             else -> {
                 val dry = DrumSynth.render(Voice.entries[index], sampleRate)

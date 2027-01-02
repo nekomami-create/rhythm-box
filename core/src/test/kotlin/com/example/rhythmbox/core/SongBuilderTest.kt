@@ -362,4 +362,52 @@ class SongBuilderTest {
             PlaybackPlan.arrangement(song).changes.filter { it.step == 0 }.map { it.chord },
         )
     }
+
+    @Test
+    fun `all song forms stay within MAX_PATTERNS, leave E-H untouched, and keep chords consistent`() {
+        for (form in SongBuilder.Form.entries) {
+            val slots = SongBuilder.sections(64, form = form)
+            assertEquals("$form は 64 小節", 64, slots.sumOf { it.blocks } * SongBuilder.BLOCK)
+            assertTrue("$form は 0..3 だけ", slots.all { it.patternIndex in 0 until SongBuilder.MAX_PATTERNS })
+            assertEquals("$form は 4 パターン使う", SongBuilder.MAX_PATTERNS, slots.map { it.patternIndex }.distinct().size)
+
+            val recipe = Genre.ROCK.recipe().copy(progressions = listOf(ProgressionTemplate.POP_PUNK, ProgressionTemplate.KOMURO))
+            val song = SongBuilder.build(base(), recipe, key, 64, Random(7), form = form)
+            assertEquals(slots.flatMap { s -> List(s.blocks) { s.patternIndex } }, song.arrangement.map { it.patternIndex })
+            assertTrue(
+                "$form で使っていないパターンが書き換わっている",
+                (SongBuilder.MAX_PATTERNS until Song.PATTERN_COUNT).all { base().pattern(it) == song.pattern(it) },
+            )
+            song.arrangement.groupBy { it.patternIndex }.forEach { (idx, blocks) ->
+                val first = blocks.first().chords
+                assertTrue("$form パターン $idx のコードが不一致", blocks.all { it.chords == first })
+            }
+        }
+    }
+
+    @Test
+    fun `build varies song forms across seeds and respects genre rules`() {
+        val layouts = SongBuilder.Form.entries.associateWith { form ->
+            SongBuilder.sections(32, form = form).flatMap { s -> List(s.blocks) { s.patternIndex } }
+        }
+        val layoutToForm = layouts.entries.associate { (k, v) -> v to k }
+        val popRecipe = Genre.JPOP.recipe().copy(progressions = listOf(ProgressionTemplate.POP_PUNK, ProgressionTemplate.KOMURO))
+        val popBase = SongEditor.withGenreSound(base(), popRecipe)
+        val seenPop = mutableSetOf<SongBuilder.Form>()
+        for (seed in 0 until 40) {
+            val song = SongBuilder.build(popBase, popRecipe, key, 32, Random(seed))
+            seenPop += layoutToForm.getValue(song.arrangement.map { it.patternIndex })
+        }
+        assertEquals("J-POP では 3 型すべてが出る", SongBuilder.Form.entries.toSet(), seenPop)
+
+        for (genre in listOf(Genre.BALLAD, Genre.DIGITAL)) {
+            val recipe = genre.recipe().copy(progressions = listOf(ProgressionTemplate.POP_PUNK, ProgressionTemplate.KOMURO))
+            val genreBase = SongEditor.withGenreSound(base(), recipe)
+            for (seed in 0 until 30) {
+                val song = SongBuilder.build(genreBase, recipe, key, 32, Random(seed))
+                val form = layoutToForm.getValue(song.arrangement.map { it.patternIndex })
+                assertTrue("${genre.label} で頭サビは使わない", form != SongBuilder.Form.CHORUS_FIRST)
+            }
+        }
+    }
 }

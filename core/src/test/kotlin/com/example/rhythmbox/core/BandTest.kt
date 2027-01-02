@@ -64,13 +64,24 @@ class BandTest {
 
     @Test
     fun `打ち込みとボカロのサビは、調が上がり、次の幕で戻る`() {
-        for ((genre, lift) in listOf(Genre.DIGITAL to 3, Genre.VOCALOID to 2)) for (seed in 0 until 12) {
-            val stream = Appreciation.Stream(genre, key, random = Random(seed))
-            val home = stream.status.key
-            repeat(4) { stream.grow() }
-            val scale = home.lifted(lift).diatonicChords().map { it.root }
-            val own = stream.plan().changes.filter { it.bar / Appreciation.BLOCK == 2 }
-            assertTrue("$genre $seed", own.count { it.chord.root in scale } * 2 > own.size)
+        for ((genre, lift) in listOf(Genre.DIGITAL to 3, Genre.VOCALOID to 2)) {
+            var checked = 0
+            for (seed in 0 until 12) {
+                val stream = Appreciation.Stream(genre, key, random = Random(seed))
+                val home = stream.status.key
+                val statuses = mutableListOf(stream.status)
+                repeat(4) { stream.grow(); statuses += stream.status }
+                val scale = home.lifted(lift).diatonicChords().map { it.root }
+                val plan = stream.plan()
+                statuses.forEachIndexed { block, status ->
+                    if (status.section == SongBuilder.Section.CHORUS) {
+                        val own = plan.changes.filter { it.bar / Appreciation.BLOCK == block }
+                        assertTrue("$genre $seed block=$block", own.count { it.chord.root in scale } * 2 > own.size)
+                        checked++
+                    }
+                }
+            }
+            assertTrue("$genre でサビを一度も確認できなかった", checked > 0)
         }
         assertEquals(MusicKey(1, Scale.NATURAL_MINOR), MusicKey(10, Scale.NATURAL_MINOR).lifted(3))
         assertEquals(listOf(Genre.DIGITAL, Genre.VOCALOID), Genre.entries.filter { it.recipe().lift != 0 })
@@ -176,10 +187,20 @@ class BandTest {
     @Test
     fun `コードの変わり目は、必ず鳴らす`() {
         for (genre in listOf(Genre.DIGITAL, Genre.JPOP, Genre.CITY_POP, Genre.VOCALOID, Genre.BALLAD)) for (seed in 0 until 30) {
-            val plan = Appreciation.Stream(genre, null, random = Random(seed)).also { stream -> repeat(8) { stream.grow() } }.plan()
+            val stream = Appreciation.Stream(genre, null, random = Random(seed))
+            val statuses = mutableListOf(stream.status)
+            repeat(8) { stream.grow(); statuses += stream.status }
+            val plan = stream.plan()
             val silent = plan.changes.filterNot { plan.patternAt(it.bar).isOn(ROW_CHORD, it.step) }
-            // 止まっているところで変わるコードだけは、鳴らない。
-            assertTrue("$genre $seed $silent", silent.all { it.bar % 16 == 7 && it.step >= 12 })
+            // Bメロ最後の止まっているところで変わるコードだけは、鳴らない。
+            assertTrue(
+                "$genre $seed $silent",
+                silent.all {
+                    statuses[it.bar / Appreciation.BLOCK].section == SongBuilder.Section.B_MELODY &&
+                        it.bar % Appreciation.BLOCK == Appreciation.BLOCK - 1 &&
+                        it.step >= 12
+                },
+            )
             for (change in plan.changes - silent.toSet()) {
                 assertTrue("$genre $seed", plan.patternAt(change.bar).levelAt(ROW_CHORD, change.step) != Pattern.Level.GHOST || genre == Genre.DIGITAL)
             }

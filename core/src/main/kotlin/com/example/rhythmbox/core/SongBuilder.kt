@@ -51,22 +51,44 @@ object SongBuilder {
     data class SectionSlot(val section: Section, val patternIndex: Int, val blocks: Int)
 
     /**
-     * 曲としての「型」。Aメロ→Bメロ→サビ→Aメロ→Cメロ→まとめ、の 6 幕。
-     * 重みの合計は 16（＝64 小節ぶん、[MAX_BARS] を [BLOCK] で割った数）にしてある。
-     *
-     * パターン番号（[MAX_PATTERNS] を超えない 4 つまで）は幕をまたいで使い回す。
-     * まとめはサビと同じパターン番号にしてあり、サビをそのまま繰り返して
-     * 終える、よくある終わり方になる。2 回目のAメロも 1 回目と同じ
-     * パターン番号（＝同じ演奏）に戻ってくる。
+     * 曲としての「型」。どの型も 6 幕で、重みの合計は 16（＝64 小節ぶん、[MAX_BARS] を [BLOCK] で割った数）。
+     * パターン番号は [MAX_PATTERNS]（0〜3）に収め、E 以降は手で書く用に空けておく。
      */
-    private val SECTION_TEMPLATE = listOf(
-        SectionSlot(Section.A_MELODY, patternIndex = 0, blocks = 3),
-        SectionSlot(Section.B_MELODY, patternIndex = 1, blocks = 2),
-        SectionSlot(Section.CHORUS, patternIndex = 2, blocks = 3),
-        SectionSlot(Section.A_MELODY, patternIndex = 0, blocks = 3),
-        SectionSlot(Section.C_MELODY, patternIndex = 3, blocks = 3),
-        SectionSlot(Section.OUTRO, patternIndex = 2, blocks = 2),
-    )
+    enum class Form(internal val template: List<SectionSlot>) {
+        /** 基本型: Aメロ → Bメロ → サビ → Aメロ → Cメロ → まとめ。 */
+        STANDARD(
+            listOf(
+                SectionSlot(Section.A_MELODY, patternIndex = 0, blocks = 3),
+                SectionSlot(Section.B_MELODY, patternIndex = 1, blocks = 2),
+                SectionSlot(Section.CHORUS, patternIndex = 2, blocks = 3),
+                SectionSlot(Section.A_MELODY, patternIndex = 0, blocks = 3),
+                SectionSlot(Section.C_MELODY, patternIndex = 3, blocks = 3),
+                SectionSlot(Section.OUTRO, patternIndex = 2, blocks = 2),
+            ),
+        ),
+        /** 頭サビ型: サビ → Aメロ → Bメロ → サビ → Cメロ → まとめ。 */
+        CHORUS_FIRST(
+            listOf(
+                SectionSlot(Section.CHORUS, patternIndex = 2, blocks = 2),
+                SectionSlot(Section.A_MELODY, patternIndex = 0, blocks = 3),
+                SectionSlot(Section.B_MELODY, patternIndex = 1, blocks = 2),
+                SectionSlot(Section.CHORUS, patternIndex = 2, blocks = 3),
+                SectionSlot(Section.C_MELODY, patternIndex = 3, blocks = 3),
+                SectionSlot(Section.OUTRO, patternIndex = 2, blocks = 3),
+            ),
+        ),
+        /** じっくり型: Aメロ → Bメロ → Aメロ → Bメロ → サビ → まとめ。 */
+        DOUBLE_VERSE(
+            listOf(
+                SectionSlot(Section.A_MELODY, patternIndex = 0, blocks = 3),
+                SectionSlot(Section.B_MELODY, patternIndex = 1, blocks = 2),
+                SectionSlot(Section.A_MELODY, patternIndex = 0, blocks = 2),
+                SectionSlot(Section.B_MELODY, patternIndex = 1, blocks = 2),
+                SectionSlot(Section.CHORUS, patternIndex = 2, blocks = 4),
+                SectionSlot(Section.OUTRO, patternIndex = 3, blocks = 3),
+            ),
+        ),
+    }
 
     /** EDM の型。静かなところと溜めは短く、盛り上がりを長くする。サビは 1 回め、まとめは 2 回めの盛り上がり。 */
     private val EDM_TEMPLATE = listOf(
@@ -82,17 +104,30 @@ object SongBuilder {
     /** 全部の幕は入らない長さの EDM で、使う幕（1 ブロックずつ）。短くても、盛り上がりは必ず入れる。 */
     private val SHORT_EDM = listOf(listOf(2), listOf(1, 2), listOf(0, 1, 2), listOf(0, 1, 2, 6), listOf(0, 1, 2, 2, 6), listOf(0, 1, 2, 2, 6, 6))
 
+    private fun pickForm(soundSet: SoundSet, random: Random): Form {
+        val roll = random.nextDouble()
+        return if (soundSet == SoundSet.BALLAD || soundSet == SoundSet.DIGITAL) {
+            if (roll < 0.65) Form.STANDARD else Form.DOUBLE_VERSE
+        } else {
+            when {
+                roll < 0.50 -> Form.STANDARD
+                roll < 0.75 -> Form.CHORUS_FIRST
+                else -> Form.DOUBLE_VERSE
+            }
+        }
+    }
+
     /**
-     * [bars] 小節を、[SECTION_TEMPLATE] の重みに合わせて幕ごとのブロック数に配分する。
+     * [bars] 小節を、[form]（既定は [Form.STANDARD]）の重みに合わせて幕ごとのブロック数に配分する。
      *
-     * 幕を全部組めるだけのブロック数（[SECTION_TEMPLATE] の幕の数）に満たない
-     * 短い曲は、後ろ（まとめ側）の幕から間引いて 1 ブロックずつ当てる
+     * 幕を全部組めるだけのブロック数（型にある幕の数）に満たない短い曲は、
+     * 後ろ（まとめ側）の幕から間引いて 1 ブロックずつ当てる
      * （曲としてのまとまりを持たせるには短すぎるので、今までどおりの
      * 素直な並びに落とす）。
      */
-    fun sections(bars: Int, edm: Boolean = false): List<SectionSlot> {
+    fun sections(bars: Int, edm: Boolean = false, form: Form = Form.STANDARD): List<SectionSlot> {
         val totalBlocks = normalizeBars(bars) / BLOCK
-        val template = if (edm) EDM_TEMPLATE else SECTION_TEMPLATE
+        val template = if (edm) EDM_TEMPLATE else form.template
         if (totalBlocks < template.size) {
             val short = if (edm) SHORT_EDM[totalBlocks - 1].map(template::get) else template.take(totalBlocks)
             return short.map { it.copy(blocks = 1) }
@@ -128,21 +163,24 @@ object SongBuilder {
         random: Random = Random.Default,
         /** 旋律も作るか。 */
         withMelody: Boolean = true,
+        /** 曲の並び方。null ならジャンルに合わせておまかせで選ぶ。 */
+        form: Form? = null,
     ): Song {
         val total = normalizeBars(bars)
         // 専用の弾き方は、その音で鳴らす曲にだけ付ける。
         val fits = recipe.fits(base.soundSet)
         val edm = fits && base.soundSet == SoundSet.EDM
-        val slots = sections(total, edm)
         // 12 小節のブルースのような長い型は、幕を作らず、曲の終わりまで繰り返す。
         val first = recipe.pickProgression(random)
+        // 幕を全部組めるだけの長さがある曲だけ、幕ごとに進行そのものを選び直し、曲の型も替える。
+        // 短い曲は今までどおり 1 本の進行を頭から敷くだけにする。
+        // EDM は、溜めた進行のまま盛り上がりへ落とすので、選び直さない。
+        val structured = !edm && !first.long && total / BLOCK >= Form.STANDARD.template.size
+        val chosenForm = if (structured) (form ?: pickForm(if (fits) base.soundSet else SoundSet.FM, random)) else Form.STANDARD
+        val slots = sections(total, edm, chosenForm)
         val layout =
             if (first.long) List(total / BLOCK) { it % (first.degrees.size / BLOCK) }
             else slots.flatMap { slot -> List(slot.blocks) { slot.patternIndex } }
-        // 幕を全部組めるだけの長さがある曲だけ、幕ごとに進行そのものを選び直す。
-        // 短い曲は今までどおり 1 本の進行を頭から敷くだけにする。
-        // EDM は、溜めた進行のまま盛り上がりへ落とすので、選び直さない。
-        val structured = !edm && layout.size >= SECTION_TEMPLATE.size
 
         // パターン番号ごとの、その幕で敷く 1 ブロック（[BLOCK] 小節）ぶんの和音。
         // 幕の最初の出番だけで決め、同じパターン番号が後から出てきても
@@ -221,7 +259,7 @@ object SongBuilder {
             .mapValues { it.value.first() }
 
         var previousLead: List<Int>? = null
-        firstBlockOf.entries.sortedBy { it.key }.forEach { (patternIndex, blockIndex) ->
+        firstBlockOf.entries.sortedBy { it.value }.forEach { (patternIndex, blockIndex) ->
             val changes = changesByPattern.getValue(patternIndex)
             val blockChords = chords.subList(blockIndex * BLOCK, blockIndex * BLOCK + BLOCK)
             val generated = PatternGenerator.generate(style, random, song.pattern(patternIndex).name)

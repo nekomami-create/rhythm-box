@@ -197,7 +197,7 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
 
         val block = live.seenAt(step) ?: return
         if (block.startStep != lastBlock) {
-            if (block.status.section == SongBuilder.Section.A_MELODY) weather.advance()
+            if ((block.status.blocksIntoEra - 1) % Appreciation.PHRASE_BLOCKS == 0) weather.advance()
             lastBlock = block.startStep
         }
         weather.follow(dt)

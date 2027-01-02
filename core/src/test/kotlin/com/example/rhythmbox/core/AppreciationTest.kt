@@ -215,17 +215,16 @@ class AppreciationTest {
 
     @Test
     fun `turn sometimes visits a nearby key, but 起承結 always stay in the scene's key`() {
-        // 転だけ、ある確率で属調・下属調・平行調へ寄り道する。起・承・結は
+        // サビだけ、ある確率で属調・下属調・平行調へ寄り道する。サビ以外の幕は
         // 常に場面の調のまま（度数がその調の音階から外れない）ことを確かめる。
         var sawForeignRoot = false
-        for (seed in 1..15) {
+        for (seed in 1..20) {
             val stream = Appreciation.Stream(Genre.JPOP, MusicKey(0, Scale.MAJOR), random = Random(seed.toLong()))
             val homeKey = stream.status.key
-            // ジャンルは変わらないので、ここでは調で「まだ同じ場面か」を見分ける
-            // （次の場面がたまたま同じ調を引く、ごく小さな確率は許容する）。
             var blockIndex = 0
             while (stream.status.key == homeKey && blockIndex < 20) {
-                val phraseBlock = blockIndex % 4
+                val section = stream.status.section
+                val phraseBlock = blockIndex % Appreciation.PHRASE_BLOCKS
                 val plan = stream.plan()
                 val firstBar = blockIndex * Appreciation.BLOCK
                 if (firstBar + Appreciation.BLOCK <= plan.barCount) {
@@ -237,11 +236,11 @@ class AppreciationTest {
                         val closing = phraseBlock == 3 && i == Appreciation.BLOCK - 2 &&
                             Cadence.entries.any { it.approach(homeKey).first().chord == chord }
                         val diatonic = rising || closing || homeKey.degreeOf(chord) != null
-                        if (phraseBlock == 2) {
+                        if (section == SongBuilder.Section.CHORUS) {
                             if (!diatonic) sawForeignRoot = true
                         } else {
                             assertTrue(
-                                "起承結は元の調のまま (seed=$seed block=$blockIndex bar=$i)",
+                                "サビ以外は元の調のまま (seed=$seed block=$blockIndex bar=$i section=$section)",
                                 diatonic,
                             )
                         }
@@ -251,7 +250,7 @@ class AppreciationTest {
                 stream.grow()
             }
         }
-        assertTrue("15 系列も回したのに一度も転で調から外れなかった", sawForeignRoot)
+        assertTrue("20 系列も回したのに一度もサビで調から外れなかった", sawForeignRoot)
     }
 
     @Test
@@ -285,50 +284,108 @@ class AppreciationTest {
     }
 
     @Test
-    fun `each 16-bar phrase keeps 起 and 承 and 結 on one progression, and 転 on another`() {
+    fun `each 16-bar phrase keeps non-chorus blocks on one progression and chorus blocks on another`() {
         // ブロックごとに進行をまるごと引き直すと、コードが毎回よそへ飛んでしまう。
-        // ルート音（7th や sus4 を掛けても変わらない）を見れば、進行そのものが
-        // 起承結で揃っていて、転だけ別物になっていることを確かめられる。
+        // 非サビは mainProgression、サビは turnProgression で揃っていることを確かめる。
         val stream = Appreciation.Stream(Genre.JPOP, MusicKey(0, Scale.MAJOR), random = Random(11))
-        val progressions = mutableListOf(stream.status.progression)
-        repeat(3) { stream.grow(); progressions += stream.status.progression } // init の 1 回とあわせて、起承転結の 4 ブロックぶん
+        val statuses = mutableListOf(stream.status)
+        repeat(3) { stream.grow(); statuses += stream.status } // init の 1 回とあわせて 1 句（4 ブロック）
+
+        val nonChorus = statuses.filter { it.section != SongBuilder.Section.CHORUS }
+        val chorus = statuses.filter { it.section == SongBuilder.Section.CHORUS }
+        assertTrue("非サビとサビが両方ある", nonChorus.isNotEmpty() && chorus.isNotEmpty())
+        assertEquals("非サビは同じ進行", 1, nonChorus.map { it.progression }.distinct().size)
+        assertEquals("サビは同じ進行", 1, chorus.map { it.progression }.distinct().size)
+        assertTrue("サビは別の進行になる", nonChorus.first().progression != chorus.first().progression)
+
         val plan = stream.plan()
-
-        assertEquals("起と承は同じ進行", progressions[0], progressions[1])
-        assertEquals("結は起の進行に戻る", progressions[0], progressions[3])
-        assertTrue("転は別の進行になる", progressions[0] != progressions[2])
-
         fun rootsOf(block: Int): List<Int> =
             (0 until Appreciation.BLOCK).map { plan.chordAt(block * Appreciation.BLOCK + it).root }
 
-        val ki = rootsOf(0)
-        val sho = rootsOf(1)
-        val ten = rootsOf(2)
-        val ketsu = rootsOf(3)
-
-        if (progressions[0].degrees.size <= Appreciation.BLOCK) {
-            assertEquals("起と承は同じ進行", ki, sho)
-            assertEquals("結は起の進行に戻る", ki, ketsu)
-        } else {
-            // 2 ブロックで 1 周する進行は、起が前半・承と結が後半を鳴らす。
-            assertEquals("結は承と同じ後半に戻る", sho, ketsu)
+        val nonChorusIndices = statuses.indices.filter { statuses[it].section != SongBuilder.Section.CHORUS }
+        val chorusIndices = statuses.indices.filter { statuses[it].section == SongBuilder.Section.CHORUS }
+        if (nonChorus.first().progression.degrees.size <= Appreciation.BLOCK && nonChorusIndices.size >= 2) {
+            val base = rootsOf(nonChorusIndices.first())
+            nonChorusIndices.drop(1).forEach { idx ->
+                assertEquals("非サビどうしは同じ根音並び", base, rootsOf(idx))
+            }
         }
-        assertTrue("転は別の進行になる", ki != ten)
+        assertTrue("サビは非サビと別の根音並びになる", rootsOf(nonChorusIndices.first()) != rootsOf(chorusIndices.first()))
     }
 
     @Test
-    fun `the status shows the phrase position as Aメロ Bメロ サビ Cメロ, cycling every 4 blocks`() {
-        val stream = Appreciation.Stream(Genre.JPOP, MusicKey(0, Scale.MAJOR), random = Random(11))
-        val expected = listOf(
-            SongBuilder.Section.A_MELODY,
-            SongBuilder.Section.B_MELODY,
-            SongBuilder.Section.CHORUS,
-            SongBuilder.Section.C_MELODY,
-        )
-        repeat(12) { i ->
-            assertEquals("${i + 1} ブロック目", expected[i % expected.size], stream.status.section)
-            stream.grow()
+    fun `the status shows a valid 4-block phrase form and varies across seeds`() {
+        val validForms = Appreciation.PhraseForm.entries.map { it.sections }.toSet()
+        val seen = mutableSetOf<List<SongBuilder.Section>>()
+        for (seed in 0 until 20) {
+            val stream = Appreciation.Stream(Genre.JPOP, MusicKey(0, Scale.MAJOR), random = Random(seed))
+            val statuses = mutableListOf(stream.status)
+            repeat(11) { stream.grow(); statuses += stream.status }
+            var i = 0
+            while (i + Appreciation.PHRASE_BLOCKS <= statuses.size) {
+                val slice = statuses.subList(i, i + Appreciation.PHRASE_BLOCKS)
+                if (slice.all { it.recipe === slice.first().recipe }) {
+                    val sections = slice.map { it.section }
+                    assertTrue("seed=$seed i=$i 不明な並び $sections", sections in validForms)
+                    seen += sections
+                }
+                i += Appreciation.PHRASE_BLOCKS
+            }
         }
+        assertTrue("複数の型が出る ($seen)", seen.size >= 3)
+    }
+
+    @Test
+    fun `phrase forms respect genre restrictions and DOUBLE_CHORUS era endings land on tonic`() {
+        val validForms = Appreciation.PhraseForm.entries.associateBy { it.sections }
+        val jpopForms = mutableSetOf<Appreciation.PhraseForm>()
+        var sawDoubleChorusEnding = false
+
+        for (genre in listOf(Genre.JPOP, Genre.DANCE, Genre.DIGITAL, Genre.BALLAD)) {
+            for (seed in 0 until 30) {
+                val stream = Appreciation.Stream(genre, MusicKey(0, Scale.MAJOR), random = Random(seed))
+                val eraKey = stream.status.key
+                val statuses = mutableListOf(stream.status)
+                while (statuses.size < 40) {
+                    stream.grow()
+                    val now = stream.status
+                    if (now.blocksIntoEra == 1) break
+                    statuses += now
+                }
+                var i = 0
+                while (i + Appreciation.PHRASE_BLOCKS <= statuses.size) {
+                    val form = validForms[statuses.subList(i, i + Appreciation.PHRASE_BLOCKS).map { it.section }]
+                    assertNotNull("genre=$genre seed=$seed i=$i", form)
+                    if (genre == Genre.JPOP) jpopForms += form!!
+                    if (genre == Genre.DANCE || genre == Genre.DIGITAL) {
+                        assertTrue(
+                            "$genre で $form は使わない",
+                            form == Appreciation.PhraseForm.STANDARD || form == Appreciation.PhraseForm.DOUBLE_CHORUS,
+                        )
+                    }
+                    if (genre == Genre.BALLAD) {
+                        assertTrue("バラードで頭サビは使わない", form != Appreciation.PhraseForm.CHORUS_FIRST)
+                    }
+                    i += Appreciation.PHRASE_BLOCKS
+                }
+                if (statuses.size >= Appreciation.PHRASE_BLOCKS &&
+                    statuses.size % Appreciation.PHRASE_BLOCKS == 0 &&
+                    statuses.last().section == SongBuilder.Section.CHORUS
+                ) {
+                    val plan = stream.plan()
+                    val lastBar = statuses.size * Appreciation.BLOCK - 1
+                    val soundingKey = statuses.last().progression.keyFor(eraKey)
+                    assertEquals(
+                        "DOUBLE_CHORUS の終わりも主和音に着地 ($genre seed=$seed)",
+                        soundingKey.diatonicChords()[0],
+                        plan.chordAt(lastBar),
+                    )
+                    sawDoubleChorusEnding = true
+                }
+            }
+        }
+        assertEquals("J-POP は 4 型すべてが出る", Appreciation.PhraseForm.entries.toSet(), jpopForms)
+        assertTrue("DOUBLE_CHORUS で場面が終わる例も確認", sawDoubleChorusEnding)
     }
 
     @Test
@@ -607,7 +664,7 @@ class AppreciationTest {
                 if (now.blocksIntoEra == 1 && statuses.size >= 8) break
                 statuses += now
             }
-            if (statuses.size >= 8 && statuses.last().section == SongBuilder.Section.C_MELODY) {
+            if (statuses.size >= 8 && statuses.last().section in setOf(SongBuilder.Section.C_MELODY, SongBuilder.Section.CHORUS)) {
                 // 最後の句の 転（サビ）は、直前のブロック（end - 1）
                 val finalChorusIdx = statuses.lastIndex - 1
                 assertEquals(SongBuilder.Section.CHORUS, statuses[finalChorusIdx].section)

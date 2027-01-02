@@ -164,7 +164,7 @@ object EdmKit : StageKit {
         val high = Biquad().highPass(3500.0, 0.7, rate)
         return DoubleArray((rate * 2.6).toInt()) {
             val t = it / rate
-            high.next(random.noise() * 1.73) * exp(-t / 0.7) * 0.109 * min(1.0, (2.6 - t) / 0.1)
+            high.next(random.noise() * 1.73) * exp(-t / 0.45) * 0.085 * min(1.0, (2.6 - t) / 0.1)
         }
     }
 
