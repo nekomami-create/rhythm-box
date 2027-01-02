@@ -82,7 +82,8 @@ internal class Constellations(private val calm: Boolean) {
             fun py(dot: Figure.Dot) = y + dot.y * size
             figure.dots.forEachIndexed { at, dot ->
                 if (dot.turn >= 0) {
-                    flare(ctx, px(dot), py(dot), dot, dark, if (beat == null) 0.0 else pulse(beat, dot.turn, figure.bright))
+                    val tilt = ((index * 0.37 + at * 0.43 + 0.19).mod(1.0) - 0.5) * (PI / 2)
+                    flare(ctx, px(dot), py(dot), dot, dark, if (beat == null) 0.0 else pulse(beat, dot.turn, figure.bright), tilt)
                     return@forEachIndexed
                 }
                 val twinkle = if (calm) 0.0 else 0.12 * sin(clock * 1.7 + at * 2.4 + index)
@@ -109,8 +110,8 @@ internal class Constellations(private val calm: Boolean) {
         return if (beat < 0 || whole.toInt().mod(count) != turn) 0.0 else exp(-3.2 * (beat - whole))
     }
 
-    /** 1 等星。[pulse]（0〜1）が大きいほど、ふくらんで、十字の光が伸びる。 */
-    private fun flare(ctx: CanvasRenderingContext2D, x: Double, y: Double, dot: Figure.Dot, dark: Double, pulse: Double) {
+    /** 1 等星。[pulse]（0〜1）が大きいほど、ふくらんで、傾いた十字の光が伸びる。 */
+    private fun flare(ctx: CanvasRenderingContext2D, x: Double, y: Double, dot: Figure.Dot, dark: Double, pulse: Double, tilt: Double) {
         val color = colorOf(dot)
         // 動きを減らす設定では、明るさだけを少し変える。
         val swell = if (calm) 0.0 else pulse
@@ -119,10 +120,14 @@ internal class Constellations(private val calm: Boolean) {
         if (swell > 0.05) {
             val reach = dot.radius * (2.0 + 9.0 * swell)
             val thin = dot.radius * 0.42
+            val c = cos(tilt)
+            val s = sin(tilt)
             ctx.fillStyle = "rgba($color,${0.9 * swell * dark})"
             ctx.beginPath()
-            ctx.moveTo(x, y - reach)
-            for ((dx, dy) in listOf(thin to -thin, reach to 0.0, thin to thin, 0.0 to reach, -thin to thin, -reach to 0.0, -thin to -thin)) ctx.lineTo(x + dx, y + dy)
+            ctx.moveTo(x + reach * s, y - reach * c)
+            for ((dx, dy) in listOf(thin to -thin, reach to 0.0, thin to thin, 0.0 to reach, -thin to thin, -reach to 0.0, -thin to -thin)) {
+                ctx.lineTo(x + dx * c - dy * s, y + dx * s + dy * c)
+            }
             ctx.fill()
         }
         ctx.fillStyle = "rgba($color,${(0.72 + 0.28 * pulse) * dark})"
