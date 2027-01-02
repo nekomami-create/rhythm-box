@@ -23,6 +23,8 @@ import com.example.rhythmbox.core.StringShape
 import com.example.rhythmbox.core.StringSound
 import com.example.rhythmbox.core.StringVoice
 import com.example.rhythmbox.core.ToneSynth
+import com.example.rhythmbox.core.VocalSound
+import com.example.rhythmbox.core.VocalVoice
 import kotlin.math.exp
 import kotlin.math.roundToInt
 
@@ -43,17 +45,19 @@ class FmRack(private val sampleRate: Int) {
         private val guitar = GuitarVoice()
         private val edm = EdmVoice()
         private val bowed = BowedVoice()
+        private val vocal = VocalVoice()
         var part = 0
 
         /** ひとりでに付いた伴奏の音か。 */
         var added = false
 
-        /** 音色の通し番号（FM 音源、弦、ギター、EDM、ストリングスの順。core の Waveform.Live と同じ）。 */
+        /** 音色の通し番号（FM 音源、弦、ギター、EDM、ストリングス、声の順。core の Waveform.Live と同じ）。 */
         var sound = 0
         private val plucked: Boolean get() = sound >= FM_SOUNDS
         private val driven: Boolean get() = sound in GUITARS until EDM
         private val stacked: Boolean get() = sound in EDM until BOWED
-        val isBowed: Boolean get() = sound >= BOWED
+        val isBowed: Boolean get() = sound == BOWED
+        val isVocal: Boolean get() = sound >= VOCAL
 
         /** 鳴っているロックの楽器（[GuitarSound] の番号）。ほかの音なら負。 */
         val guitarSound: Int get() = if (driven) sound - GUITARS else -1
@@ -61,14 +65,15 @@ class FmRack(private val sampleRate: Int) {
         /** 鳴っている EDM の楽器（[EdmSound] の番号）。ほかの音なら負。 */
         val edmSound: Int get() = if (stacked) sound - EDM else -1
 
-        val sounding: Boolean get() = if (isBowed) bowed.sounding else if (stacked) edm.sounding else if (driven) guitar.sounding else if (plucked) string.sounding else fm.sounding
-        val level: Float get() = if (isBowed) bowed.level else if (stacked) edm.level else if (driven) guitar.level else if (plucked) string.level else fm.level
+        val sounding: Boolean get() = if (isVocal) vocal.sounding else if (isBowed) bowed.sounding else if (stacked) edm.sounding else if (driven) guitar.sounding else if (plucked) string.sounding else fm.sounding
+        val level: Float get() = if (isVocal) vocal.level else if (isBowed) bowed.level else if (stacked) edm.level else if (driven) guitar.level else if (plucked) string.level else fm.level
 
         fun release(hurry: Double = 0.0) =
-            if (isBowed) bowed.release(hurry) else if (stacked) edm.release(hurry) else if (driven) guitar.release(hurry) else if (plucked) string.release(hurry) else fm.release(hurry)
+            if (isVocal) vocal.release(hurry) else if (isBowed) bowed.release(hurry) else if (stacked) edm.release(hurry) else if (driven) guitar.release(hurry) else if (plucked) string.release(hurry) else fm.release(hurry)
 
         fun render(out: FloatArray, offset: Int, count: Int, shapes: Shapes) =
-            if (isBowed) bowed.render(out, offset, count, 1f, 1f)
+            if (isVocal) vocal.render(out, offset, count, 1f, 1f)
+            else if (isBowed) bowed.render(out, offset, count, 1f, 1f)
             else if (stacked) edm.render(out, offset, count, 1f, 1f)
             else if (driven) guitar.render(out, offset, count, shapes.fm[FmSound.BASS.ordinal], 1f, 1f)
             else if (plucked) string.render(out, offset, count, shapes.strings[sound - FM_SOUNDS], 1f, 1f)
@@ -82,7 +87,9 @@ class FmRack(private val sampleRate: Int) {
             val modulation = vibrato(message.vibrato as Double)
             val arpeggio = message.arpeggio as? IntArray
             val ticks = message.ticks as Int
-            if (isBowed) {
+            if (isVocal) {
+                vocal.start(VocalSound.entries[sound - VOCAL], midi, velocity, gate, sampleRate, clock, stretch, modulation, arpeggio)
+            } else if (isBowed) {
                 bowed.start(midi, velocity, gate, sampleRate, clock, stretch, modulation, arpeggio)
             } else if (stacked) {
                 edm.start(EdmSound.entries[edmSound], midi, velocity, gate, sampleRate, clock, stretch, modulation, arpeggio, shapes.edm[edmSound])
@@ -112,6 +119,7 @@ class FmRack(private val sampleRate: Int) {
         val edm = List(EdmSound.entries.size) { EdmShape() }
         val channels = List(EdmSound.entries.size) { EdmChannel(sampleRate) }
         val bowedHall = GuitarPedals(sampleRate).apply { set(0.22f, 0f, 0.62f) }
+        val vocalHalls = List(PARTS) { GuitarPedals(sampleRate).apply { set(0.14f, 0f, 0.52f) } }
 
         fun set(sound: Int, k: FloatArray) {
             if (sound < FM_SOUNDS) fm[sound].set(k[0], k[1], k[2], k[3], k[4], k[5])
@@ -164,6 +172,7 @@ class FmRack(private val sampleRate: Int) {
                 for (pedal in shapes.pedals) pedal.hush()
                 for (channel in shapes.channels) channel.hush()
                 shapes.bowedHall.hush()
+                for (hall in shapes.vocalHalls) hall.hush()
                 for (item in voices) if (item.sounding) item.release(message.fade as Double)
             }
             "tempo" -> for (channel in shapes.channels) channel.follow(message.beat as Double)
@@ -213,7 +222,7 @@ class FmRack(private val sampleRate: Int) {
         if (until <= from) return
         val count = until - from
         for (item in voices) {
-            if (!item.sounding || item.isBowed || item.edmSound >= 0 || item.guitarSound >= 0 && shapes.pedals[item.guitarSound].active) continue
+            if (!item.sounding || item.isBowed || item.isVocal || item.edmSound >= 0 || item.guitarSound >= 0 && shapes.pedals[item.guitarSound].active) continue
             item.render(scratch, item.part * frames + from, count, shapes)
         }
         for ((sound, pedal) in shapes.pedals.withIndex()) {
@@ -241,6 +250,14 @@ class FmRack(private val sampleRate: Int) {
             apart.fill(0f, 0, count * CHANNELS)
             for (item in voices) if (item.sounding && item.isBowed) item.render(apart, 0, count, shapes)
             shapes.bowedHall.process(apart, 0, scratch, Instrument.CHORD.ordinal * frames + from, count)
+        }
+        for (part in 0 until PARTS) {
+            val hall = shapes.vocalHalls[part]
+            if (!hall.sounding && voices.none { it.sounding && it.isVocal && it.part == part }) continue
+            if (apart.size < frames * CHANNELS) apart = FloatArray(frames * CHANNELS)
+            apart.fill(0f, 0, count * CHANNELS)
+            for (item in voices) if (item.sounding && item.isVocal && item.part == part) item.render(apart, 0, count, shapes)
+            hall.process(apart, 0, scratch, part * frames + from, count)
         }
     }
 
@@ -300,6 +317,7 @@ class FmRack(private val sampleRate: Int) {
         val GUITARS = FM_SOUNDS + StringSound.entries.size
         val EDM = GUITARS + GuitarSound.entries.size
         val BOWED = EDM + EdmSound.entries.size
+        val VOCAL = BOWED + 1
 
         val STILL = ToneSynth.Modulation()
         val VIBRATO = with(ToneSynth) { timbre(Instrument.LEAD).withVibrato(1f).modulation }

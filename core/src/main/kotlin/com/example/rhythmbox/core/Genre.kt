@@ -597,6 +597,7 @@ data class GenreRecipe(
         SoundSet.FM, SoundSet.STRINGS, SoundSet.POP, SoundSet.CITY, SoundSet.BALLAD, SoundSet.VOCALOID -> fmLead
         SoundSet.GUITAR, SoundSet.HEAVY -> ToneSynth.LeadVoice.ROCK_GUITAR
         SoundSet.EDM, SoundSet.DIGITAL -> ToneSynth.LeadVoice.EDM_LEAD
+        SoundSet.CHORUS, SoundSet.CHOIR -> ToneSynth.LeadVoice.VOCAL_HUM
         SoundSet.NORMAL -> ToneSynth.LeadVoice.SQUARE
         SoundSet.CHIP -> leadVoice
     }

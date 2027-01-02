@@ -165,6 +165,9 @@ class PlaybackEngine(
 
     /** 弓で弾くストリングス用の、広い部屋の響きとゆるやかな揺れ。 */
     private val bowedHall = GuitarPedals(sampleRate).apply { set(0.22f, 0f, 0.62f) }
+
+    /** 人の声・コーラス用の、やわらかな響きと薄い揺れ。 */
+    private val vocalHall = GuitarPedals(sampleRate).apply { set(0.14f, 0f, 0.52f) }
     private val slotPos = DoubleArray(maxPolyphony)
 
     /** 発音ごとの読み出し速さ。1.0 から少しずらすと音の高さが変わる。 */
@@ -236,6 +239,10 @@ class PlaybackEngine(
             listOf(Voicing.lowRoot(chord)) + chord.voicing()
         } else {
             chord.voicing()
+        }
+        if (cfg.soundSet.vocal) {
+            val gate = (sampleRate * PREVIEW_SECONDS).toLong()
+            return triggerChord(notes.take(1), gate, timbreOf(cfg, Instrument.CHORD), arpeggio = offsetsOf(notes))
         }
         triggerChord(
             notes,
@@ -396,7 +403,7 @@ class PlaybackEngine(
         val master = cfg.masterVolume
         for (voice in toneVoices) {
             val instrument = voice.instrument ?: continue
-            if (voice.isBowed || voice.edmSound >= 0 || voice.guitarSound >= 0 && pedals[voice.guitarSound].active) continue
+            if (voice.isBowed || voice.isVocal || voice.edmSound >= 0 || voice.guitarSound >= 0 && pedals[voice.guitarSound].active) continue
             val track = instrument.trackIndex
             val gain = master * trackGain(cfg, track)
             val pan = trackPan(cfg, track)
@@ -416,6 +423,10 @@ class PlaybackEngine(
         if (bowedHall.sounding || toneVoices.any { it.instrument != null && it.isBowed }) {
             gather(count, cfg) { it.isBowed }
             bowedHall.process(apart, 0, out, offset, count)
+        }
+        if (vocalHall.sounding || toneVoices.any { it.instrument != null && it.isVocal }) {
+            gather(count, cfg) { it.isVocal }
+            vocalHall.process(apart, 0, out, offset, count)
         }
     }
 
@@ -743,6 +754,7 @@ class PlaybackEngine(
         for (pedal in pedals) pedal.clear()
         for (channel in channels) channel.clear()
         bowedHall.clear()
+        vocalHall.clear()
         pump.clear()
         for (voice in toneVoices) voice.silence()
         absoluteStep = 0L
@@ -769,6 +781,7 @@ class PlaybackEngine(
         for (pedal in pedals) pedal.clear()
         for (channel in channels) channel.clear()
         bowedHall.clear()
+        vocalHall.clear()
         pump.clear()
         for (voice in toneVoices) voice.silence()
         absoluteStep = 0L
@@ -841,7 +854,11 @@ class PlaybackEngine(
         /** 弓で弾くストリングスも同じ。 */
         private val bowed = BowedVoice()
 
+        /** 人の声・コーラスも同じ。 */
+        private val vocal = VocalVoice()
+
         val isBowed: Boolean get() = waveKind == WAVE_BOWED && stage != Stage.IDLE
+        val isVocal: Boolean get() = waveKind == WAVE_VOCAL && stage != Stage.IDLE
 
         /** 鳴っている EDM の楽器（[EdmSound] の番号）。ほかの音なら -1。 */
         var edmSound = -1
@@ -885,6 +902,17 @@ class PlaybackEngine(
             this.instrument = instrument
             guitarSound = -1
             edmSound = -1
+            val vocalWave = timbre.wave as? ToneSynth.Waveform.Vocal
+            if (vocalWave != null) {
+                waveKind = WAVE_VOCAL
+                stage = Stage.SUSTAIN
+                vocal.start(
+                    vocalWave.sound, midi, velocity, gateFrames.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt(), sampleRate,
+                    clock, vocalWave.stretch, timbre.modulation, arpeggio,
+                )
+                level = vocal.level
+                return
+            }
             val bowedWave = timbre.wave as? ToneSynth.Waveform.Bowed
             if (bowedWave != null) {
                 waveKind = WAVE_BOWED
@@ -979,6 +1007,7 @@ class PlaybackEngine(
                 is ToneSynth.Waveform.Guitar -> WAVE_GUITAR
                 is ToneSynth.Waveform.Edm -> WAVE_EDM
                 is ToneSynth.Waveform.Bowed -> WAVE_BOWED
+                is ToneSynth.Waveform.Vocal -> WAVE_VOCAL
             }
             baseDuty = duty
 
@@ -1034,6 +1063,8 @@ class PlaybackEngine(
                 edm.release()
             } else if (waveKind == WAVE_BOWED && stage != Stage.IDLE) {
                 bowed.release()
+            } else if (waveKind == WAVE_VOCAL && stage != Stage.IDLE) {
+                vocal.release()
             } else if (stage != Stage.IDLE) {
                 stage = Stage.RELEASE
                 gate = 0
@@ -1071,6 +1102,12 @@ class PlaybackEngine(
                 bowed.render(out, offset, count, gainLeft, gainRight)
                 level = bowed.level
                 if (!bowed.sounding) silence()
+                return
+            }
+            if (waveKind == WAVE_VOCAL) {
+                vocal.render(out, offset, count, gainLeft, gainRight)
+                level = vocal.level
+                if (!vocal.sounding) silence()
                 return
             }
             if (waveKind == WAVE_GUITAR) {
@@ -1187,6 +1224,7 @@ class PlaybackEngine(
             const val WAVE_GUITAR = 7
             const val WAVE_EDM = 8
             const val WAVE_BOWED = 9
+            const val WAVE_VOCAL = 10
 
             /** 高速アルペジオで回せる音の数。7 の和音でも足りる。 */
             const val MAX_ARPEGGIO = 8

@@ -134,6 +134,12 @@ object ToneSynth {
             override val patch get() = FmSound.entries.size + StringSound.entries.size + GuitarSound.entries.size + EdmSound.entries.size
             override fun stretched(factor: Double) = copy(stretch = factor)
         }
+
+        /** 人の声・コーラス（[VocalVoice]）。 */
+        data class Vocal(val sound: VocalSound, override val stretch: Double = 1.0) : Live {
+            override val patch get() = FmSound.entries.size + StringSound.entries.size + GuitarSound.entries.size + EdmSound.entries.size + 1 + sound.ordinal
+            override fun stretched(factor: Double) = copy(stretch = factor)
+        }
     }
 
     /**
@@ -352,6 +358,23 @@ object ToneSynth {
             listOf(Partial(1, 1.0f), Partial(2, 0.40f), Partial(3, 0.20f), Partial(4, 0.10f)),
             wave = Waveform.Edm(EdmSound.PLUCK),
         ),
+
+        // 人の声・コーラス。倍音の並びは、鳴らせないときの代わり。
+        VOCAL_HUM(
+            "ハミング",
+            listOf(Partial(1, 1.0f), Partial(2, 0.25f), Partial(3, 0.06f)),
+            wave = Waveform.Vocal(VocalSound.HUM),
+        ),
+        VOCAL_CHORUS(
+            "コーラス（うー）",
+            listOf(Partial(1, 1.0f), Partial(2, 0.35f), Partial(3, 0.12f)),
+            wave = Waveform.Vocal(VocalSound.CHORUS),
+        ),
+        VOCAL_CHOIR(
+            "クワイア（あー）",
+            listOf(Partial(1, 1.0f), Partial(2, 0.55f), Partial(3, 0.25f)),
+            wave = Waveform.Vocal(VocalSound.CHOIR),
+        ),
         SQUARE(
             "スクエア",
             listOf(Partial(1, 1.0f), Partial(3, 0.33f), Partial(5, 0.20f), Partial(7, 0.13f)),
@@ -529,11 +552,13 @@ object ToneSynth {
             SoundSet.GUITAR, SoundSet.VOCALOID -> CHORD.guitar(GuitarSound.POWER, guitars)
             SoundSet.HEAVY -> CHORD.guitar(GuitarSound.HEAVY, guitars)
             SoundSet.EDM, SoundSet.DIGITAL -> CHORD.edm(EdmSound.CHORD, edm)
+            SoundSet.CHORUS -> CHORD.vocal(VocalSound.CHORUS)
+            SoundSet.CHOIR -> CHORD.vocal(VocalSound.CHOIR)
             SoundSet.NORMAL -> CHORD
             SoundSet.CHIP -> CHIP_CHORD
         }
         Instrument.BASS -> when (set) {
-            SoundSet.FM, SoundSet.CITY, SoundSet.BALLAD -> BASS.fm(FmSound.BASS, fm)
+            SoundSet.FM, SoundSet.CITY, SoundSet.BALLAD, SoundSet.CHORUS, SoundSet.CHOIR -> BASS.fm(FmSound.BASS, fm)
             SoundSet.STRINGS, SoundSet.POP -> BASS.strings(StringSound.BASS, strings)
             SoundSet.GUITAR, SoundSet.HEAVY, SoundSet.VOCALOID -> BASS.copy(wave = Waveform.Guitar(GuitarSound.BASS, fm.of(FmSound.BASS), guitars.of(GuitarSound.BASS)))
             SoundSet.EDM, SoundSet.DIGITAL -> BASS.edm(EdmSound.BASS, edm)
@@ -549,6 +574,8 @@ object ToneSynth {
             LEAD.copy(partials = lead.partials, maxGateSteps = 12).guitar(lead.wave.sound, guitars)
         } else if (lead.wave is Waveform.Edm) {
             LEAD.copy(partials = lead.partials).edm(lead.wave.sound, edm)
+        } else if (lead.wave is Waveform.Vocal) {
+            LEAD.copy(partials = lead.partials, maxGateSteps = 12).vocal(lead.wave.sound)
         } else {
             LEAD.copy(
                 partials = lead.partials,
@@ -600,6 +627,15 @@ object ToneSynth {
         release = 0.05,
         gain = sound.gain.toFloat(),
         wave = Waveform.Edm(sound, settings.of(sound), settings.of(EdmSound.PLUCK)),
+    )
+
+    private fun Timbre.vocal(sound: VocalSound): Timbre = copy(
+        attack = sound.attack,
+        decay = 0.2,
+        sustain = 0.95f,
+        release = sound.release,
+        gain = sound.gain.toFloat(),
+        wave = Waveform.Vocal(sound),
     )
 
     /**

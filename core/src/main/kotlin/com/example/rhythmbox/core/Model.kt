@@ -123,6 +123,12 @@ enum class SoundSet(val label: String) {
     /** バラード。エレピと FM ベースに、サビからストリングスが重なる（[Accompaniment]）。 */
     BALLAD("バラード"),
 
+    /** コーラス（うー）。和音を 4 人の声で包む。 */
+    CHORUS("コーラス（うー）"),
+
+    /** クワイア（あー）。和音を広がりのある合唱で包む。 */
+    CHOIR("クワイア（あー）"),
+
     /** 加算合成（今までの音）。 */
     NORMAL("標準"),
 
@@ -133,8 +139,11 @@ enum class SoundSet(val label: String) {
     /** 歪んだギターで弾く音か。コードは、3 度を抜いた 3 本の弦になる（[GuitarSound.strings]）。 */
     val guitar: Boolean get() = this == GUITAR || this == HEAVY || this == VOCALOID
 
+    /** 人の声・コーラスで鳴らす音か。 */
+    val vocal: Boolean get() = this == CHORUS || this == CHOIR
+
     /** 和音を、まとめて 1 つの音として鳴らすか。 */
-    val gathers: Boolean get() = guitar || synth
+    val gathers: Boolean get() = guitar || synth || vocal
 
     /** EDM の楽器（[EdmSound]）で鳴らすか。 */
     val synth: Boolean get() = this == EDM || this == DIGITAL
@@ -153,7 +162,7 @@ enum class SoundSet(val label: String) {
     val pump: Float
         get() = when (this) {
             DIGITAL -> 0.35f
-            CITY, BALLAD -> 0f
+            CITY, BALLAD, CHORUS, CHOIR -> 0f
             else -> 1f
         }
 
@@ -1116,6 +1125,7 @@ data class Song(
             SoundSet.STRINGS, SoundSet.POP, SoundSet.CITY -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Fm || it.wave is ToneSynth.Waveform.Strings } ?: ToneSynth.LeadVoice.FM_EPIANO
             SoundSet.GUITAR, SoundSet.HEAVY -> ToneSynth.LeadVoice.ROCK_GUITAR
             SoundSet.EDM, SoundSet.DIGITAL -> ToneSynth.LeadVoice.EDM_LEAD
+            SoundSet.CHORUS, SoundSet.CHOIR -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Vocal } ?: ToneSynth.LeadVoice.VOCAL_HUM
             SoundSet.NORMAL -> ToneSynth.LeadVoice.SQUARE
             SoundSet.CHIP -> ToneSynth.LeadVoice.PULSE_25
         },

@@ -221,7 +221,7 @@ object SongEditor {
         )
         // 専用の音があるジャンルは、ドラムも合わせて替える。ほかのジャンルにしたら、ふつうの音に戻す。
         recipe.band != null -> song.copy(soundSet = recipe.soundSet, drumKit = recipe.drumKit, leadVoice = recipe.leadFor(recipe.soundSet))
-        song.soundSet.gathers || song.soundSet == SoundSet.POP || song.soundSet == SoundSet.CITY || song.soundSet == SoundSet.BALLAD -> song.copy(
+        song.soundSet.guitar || song.soundSet.synth || song.soundSet == SoundSet.POP || song.soundSet == SoundSet.CITY || song.soundSet == SoundSet.BALLAD -> song.copy(
             soundSet = Song.DEFAULT_SOUND,
             drumKit = if (song.drumKit.stage != null) DrumKit.NORMAL else song.drumKit,
             leadVoice = if (song.leadVoice.wave.let { it is ToneSynth.Waveform.Guitar || it is ToneSynth.Waveform.Edm || it is ToneSynth.Waveform.Fm }) recipe.fmLead else song.leadVoice,
