@@ -114,6 +114,7 @@ class BandTest {
                     val change = (chorus.changeSteps shr step and 1) == 1
                     assertEquals(if (strong) 3 else 0, atStep.count { it.kind == AddedKind.EPIANO })
                     assertEquals(if (strong && change) 1 else 0, atStep.count { it.kind == AddedKind.PAD })
+                    assertEquals(if (strong && change) 1 else 0, atStep.count { it.kind == AddedKind.CHORUS })
                     atStep.filter { it.kind == AddedKind.PAD }.forEach {
                         assertTrue(it.velocity < EdmBand.PAD_FROM)
                         assertEquals(3, it.offsets?.size)
@@ -159,6 +160,8 @@ class BandTest {
                 assertTrue((0 until DRUM_COUNT).sumOf { made.pattern(2).count(bar, it) } >= 8)
                 val strings = added(made, made.pattern(2), bar).flatten().filter { it.kind == AddedKind.STRINGS }
                 assertTrue(strings.isNotEmpty() && strings.all { it.offsets != null && it.offsets.size >= 3 })
+                val choir = added(made, made.pattern(2), bar).flatten().filter { it.kind == AddedKind.CHOIR }
+                assertTrue(choir.isNotEmpty() && choir.all { it.offsets != null && it.offsets.size >= 3 })
             }
         }
         val out = FloatArray(rate * 2 * CHANNELS)

@@ -657,6 +657,8 @@ object ToneSynth {
         AddedKind.EPIANO -> CHORD.fm(FmSound.EPIANO, fm)
         AddedKind.PAD -> CHORD.edm(EdmSound.CHORD, edm)
         AddedKind.STRINGS -> CHORD.copy(attack = 0.26, decay = 1.0, sustain = 0.95f, release = 0.70, gain = 1.0f, wave = Waveform.Bowed())
+        AddedKind.CHORUS -> CHORD.vocal(VocalSound.CHORUS)
+        AddedKind.CHOIR -> CHORD.vocal(VocalSound.CHOIR)
     }
 
     private fun Timbre.plucked(edm: Waveform.Edm): Timbre = copy(wave = Waveform.Edm(EdmSound.PLUCK, edm.pluck, edm.pluck, edm.stretch))

@@ -1,7 +1,7 @@
 package com.example.rhythmbox.core
 
 /** ひとりでに付く伴奏の音の種類。 */
-enum class AddedKind { PLUCK, EPIANO, PAD, STRINGS }
+enum class AddedKind { PLUCK, EPIANO, PAD, STRINGS, CHORUS, CHOIR }
 
 /** 打ち込みの行には書かれていない、伴奏に足す 1 音。[steps] は伸ばす長さ。[offsets] は和音の残り（[midi] からの半音）。 */
 class AddedNote(val midi: Int, val velocity: Float, val steps: Int, val kind: AddedKind, val offsets: IntArray? = null)
@@ -33,11 +33,13 @@ object Accompaniment {
     private const val PIANO_STEPS = 8
     private const val CITY_EPIANO = 0.68f
     internal const val CITY_PAD = 0.03f
+    internal const val CITY_CHORUS = 0.36f
     private val VOCALOID_RUN = intArrayOf(0, 1, 2, 3, 4, 3, 2, 1, 2, 3, 4, 5, 4, 3, 2, 1)
     private const val VOCALOID_PIANO_STRONG = 0.72f
     private const val VOCALOID_PIANO_SOFT = 0.50f
     private const val VOCALOID_CEILING = 93
     internal const val BALLAD_STRINGS = 1.0f
+    internal const val BALLAD_CHOIR = 0.38f
 
     /** [pattern]（1 小節）の [step] で足す音。[voicing] は、そのとき鳴っている和音。 */
     fun added(set: SoundSet, pattern: Pattern, step: Int, voicing: List<Int>): List<AddedNote> = when {
@@ -78,7 +80,11 @@ object Accompaniment {
         } ?: STEPS_PER_BAR
         val sorted = voicing.sorted()
         val offsets = IntArray(sorted.size) { sorted[it] - sorted[0] }
-        return listOf(AddedNote(sorted[0], BALLAD_STRINGS, (nextEnd - step).coerceAtLeast(1), AddedKind.STRINGS, offsets))
+        val steps = (nextEnd - step).coerceAtLeast(1)
+        return listOf(
+            AddedNote(sorted[0], BALLAD_STRINGS, steps, AddedKind.STRINGS, offsets),
+            AddedNote(sorted[0], BALLAD_CHOIR, steps, AddedKind.CHOIR, offsets),
+        )
     }
 
     private fun city(pattern: Pattern, step: Int, voicing: List<Int>): List<AddedNote> {
@@ -93,7 +99,9 @@ object Accompaniment {
             val nextChange = (step + 1 until STEPS_PER_BAR).firstOrNull { (changes shr it and 1) == 1 } ?: STEPS_PER_BAR
             val sorted = voicing.sorted()
             val offsets = IntArray(sorted.size) { sorted[it] - sorted[0] }
-            out += AddedNote(sorted[0], CITY_PAD, (nextChange - step).coerceAtLeast(1), AddedKind.PAD, offsets)
+            val padSteps = (nextChange - step).coerceAtLeast(1)
+            out += AddedNote(sorted[0], CITY_PAD, padSteps, AddedKind.PAD, offsets)
+            out += AddedNote(sorted[0], CITY_CHORUS, padSteps, AddedKind.CHORUS, offsets)
         }
         return out
     }

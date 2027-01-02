@@ -121,10 +121,13 @@ class AppreciationTest {
             if ((bar + 1) % Appreciation.BLOCK == 0) continue
             val changeStep = plan.nextChangeStepAt(bar, 0)
             if (changeStep == STEPS_PER_BAR) continue
+            val afterChange = plan.chordAt(bar, changeStep)
+            val next = plan.chordAt(bar + 1, 0)
+            // 裏コード（次の和音の半音上の 7th）は先取りではなくドミナントの差し替え。
+            if (changeStep == STEPS_PER_BAR / 2 && afterChange == Chord((next.root + 1).mod(12), ChordQuality.SEVENTH)) continue
             sawMovement = true
             assertTrue("後半でだけ動く (step=$changeStep)", changeStep >= STEPS_PER_BAR / 2)
-            val afterChange = plan.chordAt(bar, changeStep)
-            assertEquals("後半は次の小節の和音を先取りする", plan.chordAt(bar + 1, 0), afterChange)
+            assertEquals("後半は次の小節の和音を先取りする", next, afterChange)
         }
         assertTrue("30 ブロックのうちに一度も小節内で和音が動かなかった", sawMovement)
     }
@@ -287,8 +290,13 @@ class AppreciationTest {
         // ルート音（7th や sus4 を掛けても変わらない）を見れば、進行そのものが
         // 起承結で揃っていて、転だけ別物になっていることを確かめられる。
         val stream = Appreciation.Stream(Genre.JPOP, MusicKey(0, Scale.MAJOR), random = Random(11))
-        repeat(3) { stream.grow() } // init の 1 回とあわせて、起承転結の 4 ブロックぶん
+        val progressions = mutableListOf(stream.status.progression)
+        repeat(3) { stream.grow(); progressions += stream.status.progression } // init の 1 回とあわせて、起承転結の 4 ブロックぶん
         val plan = stream.plan()
+
+        assertEquals("起と承は同じ進行", progressions[0], progressions[1])
+        assertEquals("結は起の進行に戻る", progressions[0], progressions[3])
+        assertTrue("転は別の進行になる", progressions[0] != progressions[2])
 
         fun rootsOf(block: Int): List<Int> =
             (0 until Appreciation.BLOCK).map { plan.chordAt(block * Appreciation.BLOCK + it).root }
@@ -298,8 +306,13 @@ class AppreciationTest {
         val ten = rootsOf(2)
         val ketsu = rootsOf(3)
 
-        assertEquals("起と承は同じ進行", ki, sho)
-        assertEquals("結は起の進行に戻る", ki, ketsu)
+        if (progressions[0].degrees.size <= Appreciation.BLOCK) {
+            assertEquals("起と承は同じ進行", ki, sho)
+            assertEquals("結は起の進行に戻る", ki, ketsu)
+        } else {
+            // 2 ブロックで 1 周する進行は、起が前半・承と結が後半を鳴らす。
+            assertEquals("結は承と同じ後半に戻る", sho, ketsu)
+        }
         assertTrue("転は別の進行になる", ki != ten)
     }
 

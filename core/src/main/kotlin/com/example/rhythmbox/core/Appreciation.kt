@@ -147,6 +147,10 @@ object Appreciation {
     /** ジャンルも移り変わるときの、1 つのジャンルを流す長さの目安（秒）。 */
     const val WANDER_SECONDS = 90.0
 
+    /** 鑑賞モードで、ときどき主旋律をハミングに替えるジャンルと確率。 */
+    private val HUM_GENRES = setOf(Genre.BALLAD, Genre.CITY_POP, Genre.JPOP)
+    private const val HUM_CHANCE = 0.4
+
     private const val LEAD_MIDDLE = 72
 
     /** 鳴らせる調の候補。ロクリアンやブルースのような癖の強い音階は外してある。 */
@@ -531,7 +535,12 @@ object Appreciation {
             // 場面を持つジャンルは、選ばれていなければ 1 つ引く。
             val resolvedScene =
                 if (resolvedGenre.scenes.isEmpty()) null else scene ?: resolvedGenre.scenes.random(random)
-            val recipe = SongEditor.recipeFor(resolvedGenre, resolvedScene, random)
+            val baseRecipe = SongEditor.recipeFor(resolvedGenre, resolvedScene, random)
+            val recipe = if (resolvedGenre in HUM_GENRES && random.nextDouble() < HUM_CHANCE) {
+                baseRecipe.copy(fmLead = ToneSynth.LeadVoice.VOCAL_HUM)
+            } else {
+                baseRecipe
+            }
             val main = recipe.pickProgression(random)
             // 転は別の型を選ぶ。候補が 1 つしか無いジャンルは仕方なく同じになる。
             val turn = recipe.progressions.filter { it != main && !it.long }.randomOrNull(random) ?: main

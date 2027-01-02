@@ -2,6 +2,7 @@ package com.example.rhythmbox.core
 
 import kotlin.math.abs
 import kotlin.math.sqrt
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -107,5 +108,13 @@ class VocalSynthTest {
             val midi = MidiExporter.export(song, plan)
             assertTrue("$set midi", midi.size > 100)
         }
+    }
+
+    @Test
+    fun `鑑賞モードのバラードでは、FM エレピとハミングの両方が主旋律に選ばれる`() {
+        val leads = (0 until 40).map { seed ->
+            Appreciation.Stream(Genre.BALLAD, MusicKey(0, Scale.MAJOR), random = Random(seed)).status.recipe.fmLead
+        }.toSet()
+        assertTrue("leads=$leads", ToneSynth.LeadVoice.FM_EPIANO in leads && ToneSynth.LeadVoice.VOCAL_HUM in leads)
     }
 }
