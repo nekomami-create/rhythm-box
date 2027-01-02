@@ -31,7 +31,7 @@ object Accompaniment {
     private const val CEILING = 96
     private const val PIANO = 0.62f
     private const val PIANO_STEPS = 8
-    private const val CITY_EPIANO = 0.62f
+    private const val CITY_EPIANO = 0.68f
     internal const val CITY_PAD = 0.03f
     private val VOCALOID_RUN = intArrayOf(0, 1, 2, 3, 4, 3, 2, 1, 2, 3, 4, 5, 4, 3, 2, 1)
     private const val VOCALOID_PIANO_STRONG = 0.72f
@@ -62,7 +62,8 @@ object Accompaniment {
     private fun vocaloid(pattern: Pattern, step: Int, voicing: List<Int>): List<AddedNote> {
         val hit = (step downTo 0).firstOrNull { pattern.isOn(ROW_CHORD, it) } ?: return emptyList()
         if (pattern.levelAt(ROW_CHORD, hit) != Pattern.Level.ACCENT) return emptyList()
-        val base = voicing.sorted().map { if (it < 64) it + 12 else it }.sorted()
+        val shift = if (voicing.min() < 60) 12 else 0
+        val base = voicing.sorted().map { it + shift }
         val ladder = base + base.map { (it + 12).coerceAtMost(VOCALOID_CEILING) }
         val midi = ladder[VOCALOID_RUN[step] % ladder.size]
         val velocity = if (step % 4 == 0) VOCALOID_PIANO_STRONG else VOCALOID_PIANO_SOFT
@@ -86,7 +87,7 @@ object Accompaniment {
             pattern.isOn(ROW_CHORD, it) && pattern.levelAt(ROW_CHORD, it) != Pattern.Level.GHOST
         } ?: STEPS_PER_BAR
         val epianoSteps = (next - step).coerceAtMost(PIANO_STEPS)
-        val out = voicing.map { AddedNote(if (it < 60) it + 12 else it, CITY_EPIANO, epianoSteps, AddedKind.EPIANO) }.toMutableList()
+        val out = voicing.map { AddedNote(it, CITY_EPIANO, epianoSteps, AddedKind.EPIANO) }.toMutableList()
         val changes = pattern.changeSteps
         if ((changes shr step and 1) == 1) {
             val nextChange = (step + 1 until STEPS_PER_BAR).firstOrNull { (changes shr it and 1) == 1 } ?: STEPS_PER_BAR

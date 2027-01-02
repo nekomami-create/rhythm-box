@@ -89,17 +89,17 @@ object CityBand {
                         .mix(Voice.SNARE.ordinal, normal = BACKBEATS or if (last) mask(14, 15) else 0, weak = mask(7, 9))
                         .put(Voice.CLAP.ordinal, if (at >= 2) BACKBEATS else 0)
                         .put(Voice.TOM.ordinal, if (last) mask(13) else 0)
-                        .mix(Voice.OPEN_HAT.ordinal, normal = openMask, strong = crash)
+                        .mix(Voice.OPEN_HAT.ordinal, normal = openMask)
                         .mix(
                             Voice.CLOSED_HAT.ordinal,
-                            normal = EIGHTHS and crash.inv() and openMask.inv(),
+                            normal = EIGHTHS and openMask.inv(),
                             weak = EIGHTHS.inv() and ALL_STEPS,
                         )
                 }
                 SongBuilder.Section.CHORUS, SongBuilder.Section.OUTRO -> {
                     val cut = cuts[at % 2]
                     val slap = slaps[at % 2]
-                    val openMask = mask(6, 14)
+                    val openMask = if (at % 2 == 1) mask(14) else 0
                     clean
                         .mix(ROW_CHORD, normal = cut.open and changes.inv(), strong = cut.strong or changes, weak = cut.pressed)
                         .mix(
@@ -135,8 +135,7 @@ object CityBand {
                     .put(Voice.KICK.ordinal, mask(0, 10))
                     .put(Voice.RIM.ordinal, BACKBEATS)
                     .put(Voice.SNARE.ordinal, if (last) mask(12, 14, 15) else 0)
-                    .mix(Voice.OPEN_HAT.ordinal, strong = crash)
-                    .mix(Voice.CLOSED_HAT.ordinal, normal = EIGHTHS and crash.inv(), weak = mask(3, 7, 11, 15))
+                    .mix(Voice.CLOSED_HAT.ordinal, normal = EIGHTHS, weak = mask(3, 7, 11, 15))
             }
         }
     }

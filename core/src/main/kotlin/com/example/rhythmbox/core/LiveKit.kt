@@ -85,8 +85,8 @@ object LiveKit : StageKit {
             Voice.TOM.ordinal -> Room(tom(165.0, rate), 0.95, -0.4, 0.6, sampleRate)
             TOM_MIDDLE -> Room(tom(128.0, rate), 0.95, 0.05, 0.6, sampleRate)
             TOM_LOW -> Room(tom(98.0, rate), 0.95, 0.45, 0.6, sampleRate)
-            CRASH_LEFT -> Room(metal(Metal(50, 200, 380.0, 13000.0, 1.5, 3.0, 0.28, 300.0, rate)), 0.5, -0.5, 0.3, sampleRate)
-            CRASH_RIGHT -> Room(metal(Metal(51, 200, 400.0, 13500.0, 1.4, 3.0, 0.28, 300.0, rate)), 0.5, 0.5, 0.3, sampleRate)
+            CRASH_LEFT -> Room(metal(Metal(50, 200, 1200.0, 13000.0, 0.95, 2.8, 0.55, 1400.0, rate)), 0.36, -0.5, 0.3, sampleRate)
+            CRASH_RIGHT -> Room(metal(Metal(51, 200, 1250.0, 13500.0, 0.90, 2.8, 0.55, 1400.0, rate)), 0.36, 0.5, 0.3, sampleRate)
             // 手拍子や木の音は標準のキットのものを、同じ部屋で鳴らす。
             else -> {
                 val dry = DrumSynth.render(Voice.entries[index], sampleRate)
@@ -156,7 +156,7 @@ object LiveKit : StageKit {
         val out = DoubleArray((rate * length).toInt())
         private val random = Random(seed)
         private val body = Biquad().highPass(cut, 0.7, rate)
-        private val air = Biquad().highPass(5000.0, 0.6, rate)
+        private val air = Biquad().highPass(3200.0, 0.6, rate)
         private var layers = 0
         private var at = 0
 

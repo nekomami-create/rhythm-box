@@ -124,7 +124,7 @@ internal object KnobScreen {
             row.setAttribute("aria-label", each.label)
             val name = document.createElement("i") as HTMLElement
             name.textContent = each.label
-            if (each.label.length > 2) name.classList.add(if (each.label[0] > 'z') "tall" else "small")
+            if (each.label.length > 2) name.classList.add(if (each.label[0] > 'z') "tiny" else "small")
             row.appendChild(name)
             each.patches.forEachIndexed { index, patch ->
                 val button = document.createElement("button") as HTMLButtonElement
@@ -144,6 +144,7 @@ internal object KnobScreen {
         part<HTMLButtonElement>("strings").onclick = { useFamily(SoundSet.STRINGS) }
         part<HTMLButtonElement>("rock").onclick = { useFamily(SoundSet.GUITAR) }
         part<HTMLButtonElement>("edm").onclick = { useFamily(SoundSet.EDM) }
+        part<HTMLButtonElement>("reset-listen").onclick = { AppreciationScreen.resetSound() }
         part<HTMLButtonElement>("reset").onclick = { store(patch.start) }
         resetAll = ResetButton(
             part("reset-all"), "全部の音色のつまみを標準にリセット",
@@ -261,6 +262,7 @@ internal object KnobScreen {
             part<HTMLElement>(name).setAttribute("aria-pressed", (each == now?.family).toString())
         }
         part<HTMLElement>("knobs").classList.toggle("off", !live)
+        part<HTMLElement>("reset-listen").classList.toggle("hidden", AppreciationScreen.soundNow == null || AppreciationScreen.sound == ListeningSound())
         dials.forEachIndexed(::draw)
         part<HTMLButtonElement>("reset").disabled = !live || values == patch.start
         resetAll?.refresh()

@@ -1465,7 +1465,7 @@ object SequencerScreen {
                 val gate = PlaybackEngine.chordFrames(
                     set, level, PlaybackEngine.holdFrames(pattern.nextHit(ROW_CHORD, step) - step, chordTimbre.maxGateSteps, bpm, sampleRate), sampleRate,
                 )
-                val velocity = struck(chordTimbre, level, step).second
+                val velocity = PlaybackEngine.chordVelocity(set, level, struck(chordTimbre, level, step).second)
                 val voicing = voicingAt(plan, bar, step)
                 // 歪んだギターと EDM の和音は、まとめて 1 つの音にする。
                 val strums = gathersNow && mix.chordStyle == ChordStyle.BLOCK

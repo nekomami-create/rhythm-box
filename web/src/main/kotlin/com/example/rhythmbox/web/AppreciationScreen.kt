@@ -78,6 +78,14 @@ object AppreciationScreen {
         )
     }
 
+    /** 鑑賞モードの音色を、ジャンルごとの元の音に戻す。 */
+    fun resetSound() {
+        if (sound == ListeningSound()) return
+        changeSound(ListeningSound())
+        SoundDialog.refresh()
+        KnobScreen.redraw()
+    }
+
     /** FM 音源と弦のつまみは、開いている曲と同じ位置にする。 */
     fun applyKnobs() {
         graph?.fm?.knobs(SongStore.song)
@@ -204,6 +212,7 @@ object AppreciationScreen {
         NowPlaying.set(player, false)
         button.disabled = false
         Tools.redraw()
+        KnobScreen.redraw()
     }
 
     private fun outlet(ctx: dynamic): MixerGraph {

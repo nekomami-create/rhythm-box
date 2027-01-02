@@ -147,7 +147,7 @@ internal object RealtimeNotes {
                     val gate = PlaybackEngine.chordFrames(
                         set, level, PlaybackEngine.holdFrames(nextHit - step, chordTimbre.maxGateSteps, bpm, sampleRate), sampleRate,
                     )
-                    val velocity = struck(chordTimbre, level, step).second
+                    val velocity = PlaybackEngine.chordVelocity(set, level, struck(chordTimbre, level, step).second)
                     if (set.gathers) {
                         val strings = if (set.guitar) GuitarSound.strings(chord) else chord.voicing()
                         specs += NoteSpec(absoluteStep, Instrument.CHORD, strings[0], gate, chordTimbre, velocity, strings.map { it - strings[0] })

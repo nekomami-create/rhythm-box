@@ -295,13 +295,13 @@ class EdmVoice {
                 }.filter { it >= LOWEST }
                 val scale = 1 / sqrt((notes.size + extra.size).toDouble())
                 val layers = if (mode == Mode.WASH) 5 else 7
-                val detune = if (mode == Mode.PAD) 0.2 else if (mode == Mode.WASH) 0.18 else 0.16
+                val detune = if (mode == Mode.PAD) 0.2 else if (mode == Mode.WASH) 0.12 else 0.16
                 for (note in notes) saws(note, layers, detune, scale)
                 for (note in extra) saws(note, layers, detune, scale)
                 when (mode) {
                     Mode.WASH -> {
-                        envelope(0.08, seconds, 0.28)
-                        filter(1350.0, 950.0, seconds, 0.22)
+                        envelope(0.18, seconds, 0.35)
+                        filter(720.0, 1080.0, seconds, 0.18)
                     }
                     Mode.PAD -> {
                         envelope(0.03, seconds, 0.12)

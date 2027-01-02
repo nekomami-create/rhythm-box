@@ -525,7 +525,7 @@ class PlaybackEngine(
                 if (strums) voicing.take(1) else cfg.chordStyle.notesAt(voicing, chordHitIndex(plan, bar, step)),
                 chordFrames(cfg.soundSet, level, gateFrames(pattern.nextHit(ROW_CHORD, step) - step, timbre, cfg.bpm), sampleRate),
                 timbre,
-                strength,
+                chordVelocity(cfg.soundSet, level, strength),
                 arpeggio,
                 cfg.arpeggioSpeed.ticks,
             )
@@ -1248,6 +1248,8 @@ class PlaybackEngine(
         /** ハネの上限。1 ステップの半分までずらせる（0.67 あたりが三連）。 */
         private const val MAX_SWING_SHIFT = 0.5
         private const val PRESSED_SECONDS = 0.035
+        private const val CITY_OPEN_SECONDS = 0.14
+        private const val CITY_ACCENT_SECONDS = 0.24
 
         /** タイで伸ばせる上限（4 小節）。書き間違いで延々と鳴り続けないようにする。 */
         private const val MAX_LEAD_HOLD_STEPS = STEPS_PER_BAR * 4
@@ -1335,8 +1337,22 @@ class PlaybackEngine(
             return (limited * sampleRate * secondsPerStep(bpm) * GATE_RATIO).toLong()
         }
 
+        /** [level] の強さで弾いたコードの強さ。シティポップのギターは硬いアタックを避けるため弱める。 */
+        fun chordVelocity(set: SoundSet, level: Pattern.Level, default: Float): Float =
+            if (set == SoundSet.CITY) when (level) {
+                Pattern.Level.ACCENT -> 0.85f
+                Pattern.Level.NORMAL -> 0.82f
+                Pattern.Level.GHOST -> 0.40f
+            } else {
+                default
+            }
+
         /** [level] の強さで弾いたコードを伸ばすフレーム数。ふつうは [frames] のまま、弦を押さえる弾き方なら、すぐに止める。 */
-        fun chordFrames(set: SoundSet, level: Pattern.Level, frames: Long, sampleRate: Int): Long =
-            if (set.pressed(level)) minOf(frames, (PRESSED_SECONDS * sampleRate).toLong()) else frames
+        fun chordFrames(set: SoundSet, level: Pattern.Level, frames: Long, sampleRate: Int): Long = when {
+            set.pressed(level) -> minOf(frames, (PRESSED_SECONDS * sampleRate).toLong())
+            set == SoundSet.CITY && level == Pattern.Level.NORMAL -> minOf(frames, (CITY_OPEN_SECONDS * sampleRate).toLong())
+            set == SoundSet.CITY && level == Pattern.Level.ACCENT -> minOf(frames, (CITY_ACCENT_SECONDS * sampleRate).toLong())
+            else -> frames
+        }
     }
 }

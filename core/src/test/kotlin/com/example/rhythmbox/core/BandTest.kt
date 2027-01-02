@@ -229,8 +229,20 @@ class BandTest {
         assertTrue(PlaybackEngine.chordFrames(SoundSet.POP, Pattern.Level.GHOST, 9000, rate) < 2000)
         assertTrue(PlaybackEngine.chordFrames(SoundSet.CITY, Pattern.Level.GHOST, 9000, rate) < 2000)
         assertEquals(9000L, PlaybackEngine.chordFrames(SoundSet.POP, Pattern.Level.NORMAL, 9000, rate))
-        assertEquals(9000L, PlaybackEngine.chordFrames(SoundSet.CITY, Pattern.Level.NORMAL, 9000, rate))
+        assertTrue(PlaybackEngine.chordFrames(SoundSet.CITY, Pattern.Level.NORMAL, 9000, rate) < 9000)
+        assertTrue(PlaybackEngine.chordFrames(SoundSet.CITY, Pattern.Level.ACCENT, 40000, rate) < 15000)
+        assertTrue(PlaybackEngine.chordVelocity(SoundSet.CITY, Pattern.Level.ACCENT, 1.5f) < 1.0f)
         assertEquals(9000L, PlaybackEngine.chordFrames(SoundSet.STRINGS, Pattern.Level.GHOST, 9000, rate))
+    }
+
+    @Test
+    fun `シティポップのエレピは GM7 でも半音ぶつからない`() {
+        val gm7 = Chord(7, ChordQuality.MAJOR_SEVENTH).voicing()
+        val pattern = Pattern.empty("p").withRow(ROW_CHORD, 1).withLevel(ROW_CHORD, 0, Pattern.Level.ACCENT)
+        val epiano = Accompaniment.added(SoundSet.CITY, pattern, 0, gm7).filter { it.kind == AddedKind.EPIANO }
+        assertEquals(gm7, epiano.map { it.midi })
+        val sorted = epiano.map { it.midi }.sorted()
+        assertTrue(sorted.zipWithNext().all { (a, b) -> b - a > 1 })
     }
 
     @Test
