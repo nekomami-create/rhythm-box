@@ -41,8 +41,13 @@ object AppreciationScreen {
     /** 音の出口。使い回す。 */
     private var graph: MixerGraph? = null
 
+    /** はじめの音量・定位・ミュート・残響。楽器は左右に散らしておく。 */
+    val startMix = Song(id = "listening", name = "").let { song ->
+        song.copy(tracks = song.tracks.mapIndexed { track, setting -> setting.copy(pan = Appreciation.PANS[track]) })
+    }
+
     /** 音量・定位・ミュート・残響。ページを開き直すと、はじめに戻る。 */
-    var mix = Song(id = "listening", name = "")
+    var mix = startMix
         set(value) {
             field = value
             graph?.apply(value)

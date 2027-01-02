@@ -39,6 +39,11 @@ data class ListeningSound(
         )
     }
 
+    /** ひとりでに付く伴奏の音色。付かなければ null。 */
+    fun added(recipe: GenreRecipe, levels: Song): ToneSynth.Timbre? = with(ToneSynth) {
+        addedTimbre(toneSet(recipe))?.withHold(levels.track(Instrument.CHORD.trackIndex).hold)
+    }
+
     fun timbre(instrument: Instrument, recipe: GenreRecipe, levels: Song): ToneSynth.Timbre {
         // 曲調にまかせるときは、本家の鑑賞モードと同じ。コードとベースだけを選んであれば、リードもそろえる。
         val lead = lead(recipe, toneSet(recipe)).orStandard()

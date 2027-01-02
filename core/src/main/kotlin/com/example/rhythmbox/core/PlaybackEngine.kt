@@ -29,10 +29,10 @@ fun panLeft(pan: Float): Float {
  * 仕上げを掛ける音か。チップ音源は、実機らしい素の音のまま出す
  * （もともと輪郭が立っていて、足すと耳に刺さる）。歪んだギターと EDM も、音のほうで仕上げてある。
  */
-val SoundSet.polished: Boolean get() = this != SoundSet.CHIP && this != SoundSet.EDM && !guitar
+val SoundSet.polished: Boolean get() = this != SoundSet.CHIP && !synth && !guitar
 
 /** メロディを FM 音源で鳴らすのが基本の音か。 */
-val SoundSet.withFmLead: Boolean get() = this == SoundSet.FM || this == SoundSet.STRINGS
+val SoundSet.withFmLead: Boolean get() = family == SoundSet.FM || family == SoundSet.STRINGS
 
 /** 定位から右チャンネルの音量を出す。[panLeft] の裏返し。 */
 fun panRight(pan: Float): Float {
@@ -493,10 +493,11 @@ class PlaybackEngine(
         }
         val beat = secondsPerStep(cfg.bpm) * 4
         for (channel in channels) channel.follow(beat)
-        if (pattern.isOn(Voice.KICK.ordinal, step)) pump.kick(beat)
+        if (pattern.isOn(Voice.KICK.ordinal, step)) pump.kick(beat, cfg.soundSet.pump)
         val busy = EdmBand.busy(pattern)
         if (pattern.isOn(ROW_CHORD, step)) {
-            val (timbre, strength) = struck(cfg, Instrument.CHORD, pattern.levelAt(ROW_CHORD, step), bar, step, busy)
+            val level = pattern.levelAt(ROW_CHORD, step)
+            val (timbre, strength) = struck(cfg, Instrument.CHORD, level, bar, step, busy)
             val voicing = voicingFor(cfg, plan, bar, step, chord)
             // 高速アルペジオは 1 声部で鳴らし、構成音までの距離を渡して回してもらう。
             // 歪んだギターの和音も、弦をまとめて 1 つの音にする。
@@ -504,20 +505,22 @@ class PlaybackEngine(
             val arpeggio = if ((cfg.chordStyle.chipArpeggio || strums) && voicing.isNotEmpty()) offsetsOf(voicing) else null
             triggerChord(
                 if (strums) voicing.take(1) else cfg.chordStyle.notesAt(voicing, chordHitIndex(plan, bar, step)),
-                gateFrames(pattern.nextHit(ROW_CHORD, step) - step, timbre, cfg.bpm),
+                chordFrames(cfg.soundSet, level, gateFrames(pattern.nextHit(ROW_CHORD, step) - step, timbre, cfg.bpm), sampleRate),
                 timbre,
                 strength,
                 arpeggio,
                 cfg.arpeggioSpeed.ticks,
             )
         }
-        if (cfg.soundSet == SoundSet.EDM) EdmBand.arpeggio(pattern, step, voicingFor(cfg, plan, bar, step, chord))?.let { midi ->
-            val timbre = with(ToneSynth) { timbreOf(cfg, Instrument.CHORD).arpeggiated!! }
-            startTone(Instrument.CHORD, midi, gateFrames(1, timbre, cfg.bpm), timbre, 1f)
+        addedTimbreOf(cfg)?.let { timbre ->
+            for (note in Accompaniment.added(cfg.soundSet, pattern, step, voicingFor(cfg, plan, bar, step, chord))) {
+                startTone(Instrument.CHORD, note.midi, gateFrames(note.steps, timbre, cfg.bpm), timbre, note.velocity, added = true)
+            }
         }
         if (pattern.isOn(ROW_BASS, step)) {
             val timbre = timbreOf(cfg, Instrument.BASS)
             val nextHit = pattern.nextHit(ROW_BASS, step)
+            val (leap, strength) = Bassline.hit(cfg.soundSet, pattern.levelAt(ROW_BASS, step))
             // 向かう先は「次に和音が変わるところ」。小節の途中で変われば、
             // その手前の打点が入り口になる。
             triggerNote(
@@ -528,10 +531,10 @@ class PlaybackEngine(
                     hitIndex = plan.bassHitIndex(bar, step),
                     last = nextHit >= plan.nextChangeStepAt(bar, step),
                     style = cfg.bassStyle,
-                ),
+                ) + leap,
                 gateFrames(nextHit - step, timbre, cfg.bpm),
                 timbre,
-                pattern.levelAt(ROW_BASS, step).gain,
+                strength,
             )
         }
         val leadMidi = pattern.leadAt(leadBar, step)
@@ -553,6 +556,11 @@ class PlaybackEngine(
 
     private fun struck(cfg: EngineConfig, instrument: Instrument, level: Pattern.Level, bar: Int, step: Int, busy: Boolean) =
         with(ToneSynth) { timbreOf(cfg, instrument).struck(level, bar, step, busy) }
+
+    /** ひとりでに付く伴奏の音色。コードの「音の伸び」つまみも反映する。 */
+    private fun addedTimbreOf(cfg: EngineConfig): ToneSynth.Timbre? = with(ToneSynth) {
+        addedTimbre(cfg.soundSet, cfg.fm, cfg.edm)?.withHold(cfg.holds.getOrElse(Instrument.CHORD.trackIndex) { ToneSynth.DEFAULT_HOLD })
+    }
 
     private fun offsetsOf(voicing: List<Int>) = IntArray(voicing.size) { voicing[it] - voicing[0] }
 
@@ -669,7 +677,7 @@ class PlaybackEngine(
     /** 同じ楽器の音を離鍵する（切るのではなく減衰させるので音が途切れて聞こえない）。 */
     private fun releaseInstrument(instrument: Instrument) {
         for (voice in toneVoices) {
-            if (voice.instrument == instrument) voice.release()
+            if (voice.instrument == instrument && !voice.added) voice.release()
         }
     }
 
@@ -682,6 +690,8 @@ class PlaybackEngine(
         arpeggio: IntArray? = null,
         arpeggioTicks: Int = ToneSynth.ARPEGGIO_TICKS,
         order: Int = 0,
+        /** ひとりでに付いた伴奏の音。次のコードが鳴っても止めない。 */
+        added: Boolean = false,
     ) {
         var target: ToneVoice? = null
         var quietest: ToneVoice? = null
@@ -694,7 +704,7 @@ class PlaybackEngine(
         }
         (timbre.wave as? ToneSynth.Waveform.Guitar)?.let { pedals[it.sound.ordinal].set(it.knobs) }
         (timbre.wave as? ToneSynth.Waveform.Edm)?.let { channels[it.sound.ordinal].set(it.knobs) }
-        (target ?: quietest)
+        (target ?: quietest)?.also { it.added = added }
             ?.start(
                 instrument, midi, gate, sampleRate, timbre, velocity, arpeggio, arpeggioTicks,
                 clock = absoluteStep * secondsPerStep(config.bpm), order = order,
@@ -757,6 +767,9 @@ class PlaybackEngine(
     private class ToneVoice {
         var instrument: Instrument? = null
             private set
+
+        /** ひとりでに付いた伴奏の音か。 */
+        var added = false
 
         /** 今の音量（発音中の音を選ぶときに使う）。 */
         var level = 0f
@@ -1189,6 +1202,7 @@ class PlaybackEngine(
 
         /** ハネの上限。1 ステップの半分までずらせる（0.67 あたりが三連）。 */
         private const val MAX_SWING_SHIFT = 0.5
+        private const val PRESSED_SECONDS = 0.035
 
         /** タイで伸ばせる上限（4 小節）。書き間違いで延々と鳴り続けないようにする。 */
         private const val MAX_LEAD_HOLD_STEPS = STEPS_PER_BAR * 4
@@ -1275,5 +1289,9 @@ class PlaybackEngine(
             val limited = steps.coerceIn(1, maxSteps)
             return (limited * sampleRate * secondsPerStep(bpm) * GATE_RATIO).toLong()
         }
+
+        /** [level] の強さで弾いたコードを伸ばすフレーム数。ふつうは [frames] のまま、弦を押さえる弾き方なら、すぐに止める。 */
+        fun chordFrames(set: SoundSet, level: Pattern.Level, frames: Long, sampleRate: Int): Long =
+            if (set.pressed(level)) minOf(frames, (PRESSED_SECONDS * sampleRate).toLong()) else frames
     }
 }

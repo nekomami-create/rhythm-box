@@ -1,5 +1,6 @@
 package com.example.rhythmbox.web
 
+import com.example.rhythmbox.core.Accompaniment
 import com.example.rhythmbox.core.Bar
 import com.example.rhythmbox.core.Bassline
 import com.example.rhythmbox.core.CHORD_SLOTS
@@ -1306,8 +1307,8 @@ object SequencerScreen {
         val chord: Map<Int, List<ToneNote>>,
         val bass: Map<Int, ToneNote>,
         val lead: Map<Int, ToneNote>,
-        /** 強く弾いた和音の上で回る、分散和音。 */
-        val arpeggio: Map<Int, ToneNote>,
+        /** ひとりでに付く伴奏（[Accompaniment]）。 */
+        val added: Map<Int, List<FmNote>>,
     )
 
     /**
@@ -1449,18 +1450,21 @@ object SequencerScreen {
         val leadNotes = mutableMapOf<Int, ToneNote>()
         val leadBar = plan.patternBarAt(bar)
         val busy = EdmBand.busy(pattern)
-        val arpeggios = mutableMapOf<Int, ToneNote>()
+        val set = mix.soundSet.orStandard()
+        val addedTimbre = with(ToneSynth) { addedTimbre(set, mix.fm, mix.edm)?.withHold(mix.track(Instrument.CHORD.trackIndex).hold) }
+        val addedNotes = mutableMapOf<Int, List<FmNote>>()
         fun struck(timbre: ToneSynth.Timbre, level: Pattern.Level, step: Int) = with(ToneSynth) { timbre.struck(level, bar, step, busy) }
         for (step in 0 until STEPS_PER_BAR) {
-            if (mix.soundSet.orStandard() == SoundSet.EDM) EdmBand.arpeggio(pattern, step, voicingAt(plan, bar, step))?.let { midi ->
-                val timbre = with(ToneSynth) { chordTimbre.arpeggiated!! }
-                arpeggios[step] = player.note(Instrument.CHORD, midi, timbre, PlaybackEngine.holdFrames(1, 1, bpm, sampleRate), 1f)
+            if (addedTimbre != null) addedNotes[step] = Accompaniment.added(set, pattern, step, voicingAt(plan, bar, step)).mapNotNull {
+                val seconds = PlaybackEngine.holdFrames(it.steps, addedTimbre.maxGateSteps, bpm, sampleRate).toDouble() / sampleRate
+                addedTimbre.fmNote(it.midi, seconds, it.velocity, added = true)
             }
             if (pattern.isOn(ROW_CHORD, step)) {
-                val gate = PlaybackEngine.holdFrames(
-                    pattern.nextHit(ROW_CHORD, step) - step, chordTimbre.maxGateSteps, bpm, sampleRate,
+                val level = pattern.levelAt(ROW_CHORD, step)
+                val gate = PlaybackEngine.chordFrames(
+                    set, level, PlaybackEngine.holdFrames(pattern.nextHit(ROW_CHORD, step) - step, chordTimbre.maxGateSteps, bpm, sampleRate), sampleRate,
                 )
-                val velocity = struck(chordTimbre, pattern.levelAt(ROW_CHORD, step), step).second
+                val velocity = struck(chordTimbre, level, step).second
                 val voicing = voicingAt(plan, bar, step)
                 // 歪んだギターと EDM の和音は、まとめて 1 つの音にする。
                 val strums = gathersNow && mix.chordStyle == ChordStyle.BLOCK
@@ -1473,6 +1477,7 @@ object SequencerScreen {
             }
             if (pattern.isOn(ROW_BASS, step)) {
                 val nextHit = pattern.nextHit(ROW_BASS, step)
+                val (leap, strength) = Bassline.hit(set, pattern.levelAt(ROW_BASS, step))
                 val midi = Bassline.noteAt(
                     chord = plan.chordAt(bar, step),
                     next = plan.nextChordAt(bar, step),
@@ -1482,7 +1487,7 @@ object SequencerScreen {
                 )
                 val gate = PlaybackEngine.holdFrames(nextHit - step, bassTimbre.maxGateSteps, bpm, sampleRate)
                 bassNotes[step] =
-                    player.note(Instrument.BASS, midi, bassTimbre, gate, pattern.levelAt(ROW_BASS, step).gain)
+                    player.note(Instrument.BASS, midi + leap, bassTimbre, gate, strength)
             }
             val leadMidi = pattern.leadAt(leadBar, step)
             if (Pattern.isNote(leadMidi)) {
@@ -1491,7 +1496,7 @@ object SequencerScreen {
                 leadNotes[step] = player.note(Instrument.LEAD, leadMidi, timbre, gate, velocity)
             }
         }
-        return BarNotes(pattern, chordNotes, bassNotes, leadNotes, arpeggios)
+        return BarNotes(pattern, chordNotes, bassNotes, leadNotes, addedNotes)
     }
 
     /** コードを、まとめて 1 つの音として鳴らす曲か。 */
@@ -1660,9 +1665,9 @@ object SequencerScreen {
                 }
                 val quarter = secondsPerStep(bpm) * 4
                 mixer.fm?.tempo(quarter)
-                if (now.grid.isOn(Voice.KICK.ordinal, playStep)) mixer.fm?.kick(time, quarter)
+                if (now.grid.isOn(Voice.KICK.ordinal, playStep)) mixer.fm?.kick(time, quarter, SongStore.song.soundSet.orStandard().pump)
                 now.chord[playStep]?.let { if (fresh(ROW_CHORD)) playNotes(Instrument.CHORD, it, time, chordOut) }
-                now.arpeggio[playStep]?.fm?.let { mixer.fm?.play(Instrument.CHORD.ordinal, listOf(it), time, choke = false) }
+                now.added[playStep]?.let { mixer.fm?.play(Instrument.CHORD.ordinal, it, time, choke = false) }
                 now.bass[playStep]?.let { if (fresh(ROW_BASS)) playNotes(Instrument.BASS, listOf(it), time, bassOut) }
                 now.lead[playStep]?.let { playNotes(Instrument.LEAD, listOf(it), time, leadOut) }
                 if (pads.metronome && playStep % 4 == 0) playClick(time)

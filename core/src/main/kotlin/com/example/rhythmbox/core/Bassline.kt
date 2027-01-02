@@ -45,6 +45,19 @@ object Bassline {
         return if (hitIndex % 2 == 0) chord.bassMidi() else pitch(root + fifthOf(chord))
     }
 
+    /**
+     * [set] の音で、[level] の強さの打点を弾くときに、上げる高さ（半音）と強さ。
+     * 打ち込みと J-POP では、強い音は大きさではなく、1 オクターブ上へ跳ねる合図になる。
+     */
+    fun hit(set: SoundSet, level: Pattern.Level): Pair<Int, Float> {
+        if (set != SoundSet.DIGITAL && set != SoundSet.POP) return 0 to level.gain
+        // 弦のベースは、ギターとピアノに埋もれないよう、ふつうの音も強めに弾く。
+        val full = if (set == SoundSet.POP) STRONG else 1f
+        return if (level == Pattern.Level.ACCENT) 12 to full else 0 to level.gain * full
+    }
+
+    private const val STRONG = 1.35f
+
     /** 和音が減 5 度や増 5 度なら、ベースもそちらを弾く。完全 5 度だと半音でぶつかる。 */
     private fun fifthOf(chord: Chord): Int = when {
         chord.bass != null -> 7

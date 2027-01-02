@@ -1,5 +1,6 @@
 package com.example.rhythmbox.web
 
+import com.example.rhythmbox.core.Accompaniment
 import com.example.rhythmbox.core.Appreciation
 import com.example.rhythmbox.core.BassStyle
 import com.example.rhythmbox.core.Bassline
@@ -119,6 +120,8 @@ internal object RealtimeNotes {
         sampleRate: Int,
         band: Boolean,
         set: SoundSet,
+        /** ひとりでに付く伴奏の音色。 */
+        addedTimbre: ToneSynth.Timbre?,
     ): List<NoteSpec> {
         val specs = mutableListOf<NoteSpec>()
         val chordTimbre = timbreOf(Instrument.CHORD)
@@ -139,8 +142,11 @@ internal object RealtimeNotes {
                 if (pattern.isOn(ROW_CHORD, step)) {
                     val chord = plan.chordAt(bar, step)
                     val nextHit = pattern.nextHit(ROW_CHORD, step)
-                    val gate = PlaybackEngine.holdFrames(nextHit - step, chordTimbre.maxGateSteps, bpm, sampleRate)
-                    val velocity = struck(chordTimbre, pattern.levelAt(ROW_CHORD, step), step).second
+                    val level = if (band) pattern.levelAt(ROW_CHORD, step) else Pattern.Level.NORMAL
+                    val gate = PlaybackEngine.chordFrames(
+                        set, level, PlaybackEngine.holdFrames(nextHit - step, chordTimbre.maxGateSteps, bpm, sampleRate), sampleRate,
+                    )
+                    val velocity = struck(chordTimbre, level, step).second
                     if (set.gathers) {
                         val strings = if (set.guitar) GuitarSound.strings(chord) else chord.voicing()
                         specs += NoteSpec(absoluteStep, Instrument.CHORD, strings[0], gate, chordTimbre, velocity, strings.map { it - strings[0] })
@@ -149,9 +155,9 @@ internal object RealtimeNotes {
                     }
                 }
 
-                if (band && set == SoundSet.EDM) EdmBand.arpeggio(pattern, step, plan.chordAt(bar, step).voicing())?.let { midi ->
-                    val timbre = with(ToneSynth) { chordTimbre.arpeggiated!! }
-                    specs += NoteSpec(absoluteStep, Instrument.CHORD, midi, PlaybackEngine.holdFrames(1, 1, bpm, sampleRate), timbre, added = true)
+                if (band && addedTimbre != null) for (note in Accompaniment.added(set, pattern, step, plan.chordAt(bar, step).voicing())) {
+                    val gate = PlaybackEngine.holdFrames(note.steps, addedTimbre.maxGateSteps, bpm, sampleRate)
+                    specs += NoteSpec(absoluteStep, Instrument.CHORD, note.midi, gate, addedTimbre, note.velocity, added = true)
                 }
 
                 if (pattern.isOn(ROW_BASS, step)) {
@@ -164,8 +170,9 @@ internal object RealtimeNotes {
                         last = nextHit >= plan.nextChangeStepAt(bar, step),
                         style = bassStyle,
                     )
+                    val (leap, strength) = if (band && (set == SoundSet.DIGITAL || set == SoundSet.POP)) Bassline.hit(set, pattern.levelAt(ROW_BASS, step)) else 0 to 1f
                     val gate = PlaybackEngine.holdFrames(nextHit - step, bassTimbre.maxGateSteps, bpm, sampleRate)
-                    specs += NoteSpec(absoluteStep, Instrument.BASS, midi, gate, bassTimbre)
+                    specs += NoteSpec(absoluteStep, Instrument.BASS, midi + leap, gate, bassTimbre, strength)
                 }
 
                 val leadMidi = pattern.leadAt(patternBar, step)
@@ -173,7 +180,7 @@ internal object RealtimeNotes {
                     val gate = leadHoldFrames(plan, bar, step, leadTimbre, bpm, sampleRate)
                     // ほかの音のメロディは、これまでどおり、いつも同じ強さで弾く。
                     val (timbre, velocity) =
-                        if (leadTimbre.wave is ToneSynth.Waveform.Edm) struck(leadTimbre, pattern.leadLevelAt(patternBar, step), step) else leadTimbre to 1f
+                        if (leadTimbre.wave is ToneSynth.Waveform.Edm || band) struck(leadTimbre, pattern.leadLevelAt(patternBar, step), step) else leadTimbre to 1f
                     specs += NoteSpec(absoluteStep, Instrument.LEAD, leadMidi, gate, timbre, velocity)
                 }
             }
@@ -538,6 +545,7 @@ class LiveAppreciation internal constructor(
             sampleRate,
             band = status.recipe.band != null,
             set = sound.toneSet(status.recipe),
+            addedTimbre = sound.added(status.recipe, levels),
         )
     }
 
@@ -750,7 +758,7 @@ class LiveAppreciation internal constructor(
         val beat = secondsPerStep(bpm) * 4
         mixer!!.fm?.tempo(beat)
         val seen = block.seen
-        if (seen.drums[at % BLOCK_STEPS] shr Voice.KICK.ordinal and 1 == 1) mixer!!.fm?.kick(time, beat)
+        if (seen.drums[at % BLOCK_STEPS] shr Voice.KICK.ordinal and 1 == 1) mixer!!.fm?.kick(time, beat, soundNow().first.toneSet(seen.status.recipe).pump)
         val fmNotes = block.fmNotes.remove(at % BLOCK_STEPS)
         if (fmNotes != null) for ((part, notes) in fmNotes.groupBy({ it.first }, { it.second })) mixer!!.fm?.play(part, notes, time, choke = false)
 

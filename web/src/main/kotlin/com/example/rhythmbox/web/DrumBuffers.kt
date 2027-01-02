@@ -11,7 +11,8 @@ import com.example.rhythmbox.core.stage
 /**
  * ドラムの波形。パターン画面と鑑賞モードで、同じものを使う。
  *
- * 生ドラムと EDM（[com.example.rhythmbox.core.StageKit]）は行より音の数が多く、左右もある。計算も重いので、少しずつ作れるようにしてある。
+ * 生ドラムと EDM（[com.example.rhythmbox.core.StageKit]）は行より音の数が多く、左右もある。
+ * 鳴らしながら用意しても音が途切れないよう、重い計算は少しずつ進める。
  */
 internal object DrumBuffers {
     private val sampleRate = PlaybackEngine.DEFAULT_SAMPLE_RATE
@@ -41,13 +42,11 @@ internal object DrumBuffers {
 
     private fun work(ctx: dynamic, kit: DrumKit, index: Int) {
         val stage = kit.stage
-        if (stage == null) {
-            buffers(kit)[index] = toAudioBuffer(ctx, DrumSynth.render(Voice.entries[index], sampleRate, kit), sampleRate, channels = 1)
-            return
-        }
-        val samples = making.getOrPut(kit to index) { stage.making(index, sampleRate).iterator() }.next() ?: return
+        val samples = making.getOrPut(kit to index) {
+            (stage?.making(index, sampleRate) ?: DrumSynth.making(Voice.entries[index], sampleRate, kit)).iterator()
+        }.next() ?: return
         making.remove(kit to index)
-        buffers(kit)[index] = toAudioBuffer(ctx, samples, sampleRate, channels = 2)
+        buffers(kit)[index] = toAudioBuffer(ctx, samples, sampleRate, channels = if (stage == null) 1 else 2)
     }
 
     /** [bar] 小節目の [step] で、[voice] の行を [level] の強さで打ったときの音の番号と大きさ。 */

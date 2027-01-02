@@ -272,8 +272,8 @@ class RockTest {
         assertEquals(ToneSynth.LeadVoice.ROCK_GUITAR, rock.leadVoice)
         assertEquals(SoundSet.HEAVY, song(Genre.HARD_ROCK).soundSet)
         // ほかのジャンルに替えたら、ふつうの音に戻る。
-        val next = SongEditor.withGenreSound(rock, Genre.JPOP.recipe())
-        assertEquals(Triple(SoundSet.FM, DrumKit.NORMAL, Genre.JPOP.recipe().fmLead), Triple(next.soundSet, next.drumKit, next.leadVoice))
+        val next = SongEditor.withGenreSound(rock, Genre.CITY_POP.recipe())
+        assertEquals(Triple(SoundSet.FM, DrumKit.NORMAL, Genre.CITY_POP.recipe().fmLead), Triple(next.soundSet, next.drumKit, next.leadVoice))
         // 音を変えずにリズムだけ当てたときは、弱い刻みが並ばない。
         val quiet = SongEditor.withGenre(Song.newSong("s", "t", 0L), 0, Genre.ROCK.recipe(), GenreOptions(sound = false), MusicKey(0, Scale.MAJOR), Random(1))
         assertTrue((0 until STEPS_PER_BAR).none { quiet.pattern(0).levelAt(ROW_CHORD, it) == Pattern.Level.GHOST })

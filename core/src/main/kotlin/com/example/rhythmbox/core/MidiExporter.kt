@@ -46,6 +46,8 @@ object MidiExporter {
     /** 歪んだギターの曲の、GM の音色番号。 */
     private const val DISTORTION_GUITAR = 30
     private const val PICKED_BASS = 34
+    private const val CLEAN_GUITAR = 27
+    private const val FINGER_BASS = 33
     private const val SAW_LEAD = 81
 
     private fun programOf(song: Song, instrument: Instrument): Int = when {
@@ -53,7 +55,9 @@ object MidiExporter {
         instrument == Instrument.CHORD && song.soundSet.guitar -> DISTORTION_GUITAR
         instrument == Instrument.BASS && song.soundSet.guitar -> PICKED_BASS
         instrument == Instrument.LEAD && song.leadVoice.wave is ToneSynth.Waveform.Edm -> SAW_LEAD
-        instrument == Instrument.CHORD && song.soundSet == SoundSet.EDM -> SAW_LEAD
+        instrument == Instrument.CHORD && song.soundSet.synth -> SAW_LEAD
+        instrument == Instrument.CHORD && song.soundSet == SoundSet.POP -> CLEAN_GUITAR
+        instrument == Instrument.BASS && song.soundSet == SoundSet.POP -> FINGER_BASS
         else -> PROGRAMS.getValue(instrument).second
     }
 
@@ -101,8 +105,10 @@ object MidiExporter {
                 }
 
                 if (pattern.isOn(ROW_CHORD, step)) {
-                    val length = spanTicks(starts, at, pattern.nextHit(ROW_CHORD, step) - step, bar, plan.barCount)
-                    val velocity = velocityOf(pattern.levelAt(ROW_CHORD, step))
+                    val level = pattern.levelAt(ROW_CHORD, step)
+                    val span = spanTicks(starts, at, pattern.nextHit(ROW_CHORD, step) - step, bar, plan.barCount)
+                    val length = if (song.soundSet.pressed(level)) minOf(span, TICKS_PER_STEP / 4) else span
+                    val velocity = velocityOf(level)
                     val index = pattern.hitIndex(ROW_CHORD, step)
                     // 書き出す音は、アプリで鳴っているものと同じにする。
                     // 繋がりを解いた結果はプランが持っているので、そこから取る。
@@ -120,17 +126,19 @@ object MidiExporter {
                     }
                 }
 
-                // 強く弾いた和音の上で回る、分散和音。
-                if (song.soundSet == SoundSet.EDM) {
+                // ひとりでに付く分散和音。J-POP のピアノは、ギターと同じ音を重ねるだけなので書かない。
+                if (song.soundSet.synth) {
                     val voicing = if (song.chordVoicing.smooth) plan.voicingAt(bar, step) else chord.voicing()
-                    EdmBand.arpeggio(pattern, step, voicing)?.let {
-                        parts.getValue(Instrument.CHORD) += Note(start, TICKS_PER_STEP / 2, it, velocityOf(Pattern.Level.GHOST))
+                    for (note in Accompaniment.added(song.soundSet, pattern, step, voicing)) {
+                        parts.getValue(Instrument.CHORD) += Note(start, TICKS_PER_STEP / 2, note.midi, velocityOf(Pattern.Level.GHOST))
                     }
                 }
 
                 if (pattern.isOn(ROW_BASS, step)) {
                     val nextHit = pattern.nextHit(ROW_BASS, step)
                     val steps = minOf(nextHit - step, BASS_MAX_STEPS)
+                    val level = pattern.levelAt(ROW_BASS, step)
+                    val leap = Bassline.hit(song.soundSet, level).first
                     // 向かう先は「次に和音が変わるところ」。再生と同じ規則にする。
                     parts.getValue(Instrument.BASS) += Note(
                         start = start,
@@ -141,8 +149,8 @@ object MidiExporter {
                             hitIndex = plan.bassHitIndex(bar, step),
                             last = nextHit >= plan.nextChangeStepAt(bar, step),
                             style = song.bassStyle,
-                        ),
-                        velocity = velocityOf(pattern.levelAt(ROW_BASS, step)),
+                        ) + leap,
+                        velocity = velocityOf(if (leap > 0) Pattern.Level.NORMAL else level),
                     )
                 }
 

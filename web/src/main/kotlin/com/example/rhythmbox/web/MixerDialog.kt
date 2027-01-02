@@ -71,7 +71,7 @@ object MixerDialog {
         byId<HTMLButtonElement>("mix-unmute").onclick = { levels(allTracks { it.copy(muted = false) }) }
         byId<HTMLButtonElement>("mix-centre").onclick = { levels(allTracks { it.copy(pan = 0f) }) }
         reset = ResetButton(
-            byId("mix-reset"), "すべて標準にリセット", mixOf(Song(id = "", name = "")), { mixOf(song) },
+            byId("mix-reset"), "すべて標準にリセット", { mixOf(if (listening) AppreciationScreen.startMix else Song(id = "", name = "")) }, { mixOf(song) },
             write = { mix ->
                 val tracks = mix.tracks.mapIndexed { track, it -> it.copy(hold = song.track(track).hold) }
                 levels(song.copy(tracks = tracks, reverb = mix.reverb, roomSize = mix.room))

@@ -15,11 +15,6 @@ object EdmBand {
 
     /** 盛り上がりの、和音とベースとメロディがそろって弾くリズム（1・3 小節目と、2・4 小節目）。 */
     private val HOOKS = listOf(listOf(0, 3, 6, 8, 11, 14), listOf(0, 3, 6, 10, 12, 14))
-    private val BEATS = mask(0, 4, 8, 12)
-    private val BACK = mask(4, 12)
-    private val OFFS = mask(2, 6, 10, 14)
-    private const val ALL = 0xFFFF
-    private const val EIGHTHS = 0x5555
 
     /** 溜めの最後の 1 拍は、何も鳴らさない。直後のひと落としが大きく聞こえる。 */
     private const val GAP = 12
@@ -39,10 +34,6 @@ object EdmBand {
     private const val PAD_SPAN = 0.15f
     private const val RISE_SPAN = 0.35f
 
-    private fun mask(vararg steps: Int): Int = steps.fold(0) { bits, step -> bits or (1 shl step) }
-
-    private fun mask(steps: List<Int>): Int = mask(*steps.toIntArray())
-
     private fun stageOf(section: SongBuilder.Section): Stage = when (section) {
         SongBuilder.Section.A_MELODY -> Stage.BREAK
         SongBuilder.Section.B_MELODY -> Stage.BUILD
@@ -61,11 +52,11 @@ object EdmBand {
             val changes = now.chords.fold(1) { bits, placed -> bits or (1 shl placed.step) }
             val next = when (stage) {
                 Stage.BREAK -> clean.put(ROW_CHORD, changes, Pattern.Level.GHOST)
-                    .put(Voice.CLOSED_HAT.ordinal, OFFS)
-                    .put(Voice.CLAP.ordinal, if (at >= 2) BACK else 0, Pattern.Level.GHOST)
+                    .put(Voice.CLOSED_HAT.ordinal, OFFBEATS)
+                    .put(Voice.CLAP.ordinal, if (at >= 2) BACKBEATS else 0, Pattern.Level.GHOST)
                     .put(Voice.TOM.ordinal, if (last) mask(8) else 0, Pattern.Level.GHOST)
                 Stage.BUILD -> {
-                    val until = if (last) (1 shl GAP) - 1 else ALL
+                    val until = if (last) (1 shl GAP) - 1 else ALL_STEPS
                     val roll = (0 until STEPS_PER_BAR step ROLLS[at]).toList()
                     clean.put(ROW_CHORD, EIGHTHS and until, Pattern.Level.GHOST)
                         .put(Voice.SNARE.ordinal, mask(roll) and until, Pattern.Level.GHOST)
@@ -78,20 +69,15 @@ object EdmBand {
                     clean.put(ROW_CHORD, hook, if (stage == Stage.PEAK) Pattern.Level.ACCENT else Pattern.Level.NORMAL)
                         .put(ROW_BASS, hook)
                         .put(Voice.KICK.ordinal, BEATS)
-                        .put(Voice.CLAP.ordinal, BACK)
-                        .withRow(Voice.OPEN_HAT.ordinal, OFFS or crash).withLevels(Voice.OPEN_HAT.ordinal, crash, 0)
-                        .withRow(Voice.CLOSED_HAT.ordinal, ALL and OFFS.inv()).withLevels(Voice.CLOSED_HAT.ordinal, 0, ALL and EIGHTHS.inv())
+                        .put(Voice.CLAP.ordinal, BACKBEATS)
+                        .withRow(Voice.OPEN_HAT.ordinal, OFFBEATS or crash).withLevels(Voice.OPEN_HAT.ordinal, crash, 0)
+                        .withRow(Voice.CLOSED_HAT.ordinal, ALL_STEPS and OFFBEATS.inv()).withLevels(Voice.CLOSED_HAT.ordinal, 0, ALL_STEPS and EIGHTHS.inv())
                         .put(Voice.SNARE.ordinal, if (last) mask(13, 14, 15) else 0, Pattern.Level.GHOST)
                 }
             }
             whole.withGrid(bar, next.gridAt(0))
         }
     }
-
-    private fun Pattern.put(row: Int, steps: Int, level: Pattern.Level = Pattern.Level.NORMAL): Pattern =
-        withRow(row, steps).withLevels(
-            row, if (level == Pattern.Level.ACCENT) steps else 0, if (level == Pattern.Level.GHOST) steps else 0,
-        )
 
     /**
      * [pattern] のメロディを、[section] の弾き方にする。静かなところでは、はじく音で弾き、
@@ -138,7 +124,7 @@ object EdmBand {
         val changes = going.chords.fold(BEATS) { bits, placed -> bits or (1 shl placed.step) }
         val first = (0 until STEP_ROW_COUNT).fold(going) { next, row -> next.withRow(row, 0) }
             .put(ROW_CHORD, changes).put(ROW_BASS, changes)
-            .put(Voice.KICK.ordinal, BEATS).put(Voice.CLAP.ordinal, BACK).put(Voice.OPEN_HAT.ordinal, OFFS)
+            .put(Voice.KICK.ordinal, BEATS).put(Voice.CLAP.ordinal, BACKBEATS).put(Voice.OPEN_HAT.ordinal, OFFBEATS)
         return first to held.put(Voice.OPEN_HAT.ordinal, 1, Pattern.Level.ACCENT)
     }
 

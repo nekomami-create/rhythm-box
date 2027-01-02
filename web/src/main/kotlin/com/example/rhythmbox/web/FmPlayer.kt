@@ -27,12 +27,14 @@ internal class FmNote(
     /** 高速アルペジオで回す高さ（[midi] からの半音）と、進む速さ。ギターでは、一緒に弾く弦。 */
     val arpeggio: IntArray? = null,
     val ticks: Int = ToneSynth.ARPEGGIO_TICKS,
+    /** ひとりでに付いた伴奏の音。次のコードが鳴っても止めない。 */
+    val added: Boolean = false,
 )
 
 /** その場で計算する音なら、[midi] を鳴らす 1 音。[strings] は、一緒に弾く弦。 */
-internal fun ToneSynth.Timbre.fmNote(midi: Int, gateSeconds: Double, velocity: Float, strings: IntArray? = null): FmNote? {
+internal fun ToneSynth.Timbre.fmNote(midi: Int, gateSeconds: Double, velocity: Float, strings: IntArray? = null, added: Boolean = false): FmNote? {
     val live = wave as? ToneSynth.Waveform.Live ?: return null
-    return FmNote(live.patch, midi, gateSeconds, velocity, live.stretch, modulation.vibratoDepth, strings)
+    return FmNote(live.patch, midi, gateSeconds, velocity, live.stretch, modulation.vibratoDepth, strings, added = added)
 }
 
 /** FM 音源と弦を読み込めなかったときは、標準の音で代わりに鳴らす。 */
@@ -71,6 +73,7 @@ internal class FmPlayer private constructor(private val ctx: dynamic, private va
         message.part = part
         message.time = time
         message.choke = choke
+        message.added = note.added
         message.held = held
         message.sound = note.patch
         message.order = order
@@ -96,11 +99,12 @@ internal class FmPlayer private constructor(private val ctx: dynamic, private va
         node.port.postMessage(message)
     }
 
-    /** [time] にキックが鳴る。EDM の音は、そのたびに引っ込む。 */
-    fun kick(time: Double, beat: Double) {
+    /** [time] にキックが鳴る。EDM の音は、そのたびに [depth] の深さで引っ込む。 */
+    fun kick(time: Double, beat: Double, depth: Float = 1f) {
         val message: dynamic = js("({ type: 'kick' })")
         message.time = time
         message.beat = beat
+        message.depth = depth
         node.port.postMessage(message)
     }
 

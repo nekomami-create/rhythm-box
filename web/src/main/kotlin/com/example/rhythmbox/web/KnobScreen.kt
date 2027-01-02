@@ -6,6 +6,7 @@ import com.example.rhythmbox.core.STEPS_PER_BAR
 import com.example.rhythmbox.core.Song
 import com.example.rhythmbox.core.SoundSet
 import com.example.rhythmbox.core.ToneSynth
+import com.example.rhythmbox.core.withFmLead
 import com.example.rhythmbox.core.secondsPerStep
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -55,7 +56,7 @@ internal abstract class Bank(
     abstract fun write(song: Song, patch: Int, values: List<Float>): Song
 
     /** [now] の音源で鳴っている曲で、[patch] 番めの音色を使うときの音源。 */
-    open fun setFor(patch: Int, now: SoundSet?): SoundSet = set
+    open fun setFor(patch: Int, now: SoundSet?): SoundSet = now?.takeIf { it.family == set } ?: set
 
     /** [set] の曲で、はじめに選んでおく音色。 */
     open fun patchFor(set: SoundSet): Int = 0
@@ -140,13 +141,13 @@ internal object KnobScreen {
         part<HTMLButtonElement>("play").onclick = { if (playing) stop() else play() }
         part<HTMLButtonElement>("standard").onclick = { use(SoundSet.NORMAL) }
         part<HTMLButtonElement>("fm").onclick = { use(SoundSet.FM) }
-        part<HTMLButtonElement>("strings").onclick = { use(SoundSet.STRINGS) }
-        part<HTMLButtonElement>("rock").onclick = { if (mainSound(heard)?.guitar != true) use(SoundSet.GUITAR) }
-        part<HTMLButtonElement>("edm").onclick = { use(SoundSet.EDM) }
+        part<HTMLButtonElement>("strings").onclick = { useFamily(SoundSet.STRINGS) }
+        part<HTMLButtonElement>("rock").onclick = { useFamily(SoundSet.GUITAR) }
+        part<HTMLButtonElement>("edm").onclick = { useFamily(SoundSet.EDM) }
         part<HTMLButtonElement>("reset").onclick = { store(patch.start) }
         resetAll = ResetButton(
             part("reset-all"), "全部の音色のつまみを標準にリセット",
-            standard = banks.flatMap { bank -> bank.patches.map { it.start } },
+            standard = { banks.flatMap { bank -> bank.patches.map { it.start } } },
             current = { banks.flatMap { bank -> bank.patches.indices.map { bank.read(song, it) } } },
             write = ::storeAll,
             owner = { song.id },
@@ -183,13 +184,18 @@ internal object KnobScreen {
 
     private fun pick(set: SoundSet?) {
         if (set == null) return
-        val next = banks.firstOrNull { it.set == set || it.set.guitar && set.guitar } ?: return
+        val next = banks.firstOrNull { it.set == set.family } ?: return
         if (next === bank && next.setFor(chosen, set) == set) return
         bank = next
         chosen = next.patchFor(set)
     }
 
     // --- 曲の音 ---------------------------------------------------------------
+
+    /** 開いている曲が [family] の仲間の音なら、そのままにする。 */
+    private fun useFamily(family: SoundSet) {
+        if (mainSound(heard)?.family != family) use(family)
+    }
 
     /** 開いている曲の音を [next] にそろえる。[patch] を渡すと、その音色を選んだままにする。 */
     private fun use(next: SoundSet, patch: Int? = null) {
@@ -216,7 +222,7 @@ internal object KnobScreen {
     }
 
     /** メロディの音色を、そのまま使い回せる音源どうしは、同じ番号。 */
-    private fun familyOf(set: SoundSet): Int = if (set.guitar) 1 else if (set == SoundSet.EDM) 2 else 0
+    private fun familyOf(set: SoundSet): Int = if (set.guitar) 1 else if (set.synth) 2 else 0
 
     /** 曲の音源とメロディの音色を [next] と同じにする。鑑賞モードを流していれば、流れている音も。 */
     private fun changeSound(next: Song) {
@@ -251,10 +257,9 @@ internal object KnobScreen {
             button.querySelector("span")!!.textContent = partsOf(each)
         }
         val now = mainSound(heard)
-        for ((name, each) in listOf("standard" to SoundSet.NORMAL, "fm" to SoundSet.FM, "strings" to SoundSet.STRINGS, "edm" to SoundSet.EDM)) {
-            part<HTMLElement>(name).setAttribute("aria-pressed", (each == now).toString())
+        for ((name, each) in listOf("standard" to SoundSet.NORMAL, "fm" to SoundSet.FM, "strings" to SoundSet.STRINGS, "rock" to SoundSet.GUITAR, "edm" to SoundSet.EDM)) {
+            part<HTMLElement>(name).setAttribute("aria-pressed", (each == now?.family).toString())
         }
-        part<HTMLElement>("rock").setAttribute("aria-pressed", (now?.guitar == true).toString())
         part<HTMLElement>("knobs").classList.toggle("off", !live)
         dials.forEachIndexed(::draw)
         part<HTMLButtonElement>("reset").disabled = !live || values == patch.start
@@ -633,8 +638,8 @@ internal object KnobScreen {
     private val former = mutableMapOf<SoundSet, Triple<String, SoundSet, ToneSynth.LeadVoice>>()
 
     /** [song] をおもに鳴らしている音源。チップ音源なら null。 */
-    private fun mainSound(song: Song): SoundSet? = when (song.soundSet) {
-        SoundSet.FM, SoundSet.STRINGS, SoundSet.GUITAR, SoundSet.HEAVY, SoundSet.EDM -> song.soundSet
+    private fun mainSound(song: Song): SoundSet? = when {
+        song.soundSet.withFmLead || song.soundSet.gathers -> song.soundSet
         else -> if (song.usesFm) SoundSet.FM else SoundSet.NORMAL.takeIf { it == song.soundSet }
     }
 

@@ -519,18 +519,18 @@ object ToneSynth {
     ): Timbre = when (instrument) {
         Instrument.CHORD -> when (set) {
             SoundSet.FM -> CHORD.fm(FmSound.EPIANO, fm)
-            SoundSet.STRINGS -> CHORD.strings(StringSound.GUITAR, strings)
+            SoundSet.STRINGS, SoundSet.POP -> CHORD.strings(StringSound.GUITAR, strings)
             SoundSet.GUITAR -> CHORD.guitar(GuitarSound.POWER, guitars)
             SoundSet.HEAVY -> CHORD.guitar(GuitarSound.HEAVY, guitars)
-            SoundSet.EDM -> CHORD.edm(EdmSound.CHORD, edm)
+            SoundSet.EDM, SoundSet.DIGITAL -> CHORD.edm(EdmSound.CHORD, edm)
             SoundSet.NORMAL -> CHORD
             SoundSet.CHIP -> CHIP_CHORD
         }
         Instrument.BASS -> when (set) {
             SoundSet.FM -> BASS.fm(FmSound.BASS, fm)
-            SoundSet.STRINGS -> BASS.strings(StringSound.BASS, strings)
+            SoundSet.STRINGS, SoundSet.POP -> BASS.strings(StringSound.BASS, strings)
             SoundSet.GUITAR, SoundSet.HEAVY -> BASS.copy(wave = Waveform.Guitar(GuitarSound.BASS, fm.of(FmSound.BASS), guitars.of(GuitarSound.BASS)))
-            SoundSet.EDM -> BASS.edm(EdmSound.BASS, edm)
+            SoundSet.EDM, SoundSet.DIGITAL -> BASS.edm(EdmSound.BASS, edm)
             SoundSet.NORMAL -> BASS
             SoundSet.CHIP -> CHIP_BASS
         }
@@ -609,8 +609,12 @@ object ToneSynth {
         }
     }
 
-    /** 和音の上で回る分散和音の音色。EDM の音でなければ null。 */
-    val Timbre.arpeggiated: Timbre? get() = (wave as? Waveform.Edm)?.takeIf { it.sound == EdmSound.CHORD }?.let { plucked(it) }
+    /** ひとりでに付く伴奏（[Accompaniment]）の音色。付かない音なら null。 */
+    fun addedTimbre(set: SoundSet, fm: Map<FmSound, FmKnobs> = emptyMap(), edm: Map<EdmSound, EdmKnobs> = emptyMap()): Timbre? = when {
+        set.synth -> CHORD.edm(EdmSound.PLUCK, edm)
+        set == SoundSet.POP -> CHORD.fm(FmSound.EPIANO, fm)
+        else -> null
+    }
 
     private fun Timbre.plucked(edm: Waveform.Edm): Timbre = copy(wave = Waveform.Edm(EdmSound.PLUCK, edm.pluck, edm.pluck, edm.stretch))
 

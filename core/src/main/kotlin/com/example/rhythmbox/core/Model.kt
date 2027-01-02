@@ -108,6 +108,12 @@ enum class SoundSet(val label: String) {
     /** EDM。コードもベースも、重ねたノコギリ波。キックのたびに引っ込む。 */
     EDM("EDM"),
 
+    /** 打ち込み。EDM の楽器に、左右に飛び回る光る音を足したもの（[Accompaniment]）。 */
+    DIGITAL("デジタル"),
+
+    /** J-POP。弦のギターとベースに、ピアノを重ねたもの（[Accompaniment]）。 */
+    POP("ポップ"),
+
     /** 加算合成（今までの音）。 */
     NORMAL("標準"),
 
@@ -119,7 +125,25 @@ enum class SoundSet(val label: String) {
     val guitar: Boolean get() = this == GUITAR || this == HEAVY
 
     /** 和音を、まとめて 1 つの音として鳴らすか。 */
-    val gathers: Boolean get() = guitar || this == EDM
+    val gathers: Boolean get() = guitar || synth
+
+    /** EDM の楽器（[EdmSound]）で鳴らすか。 */
+    val synth: Boolean get() = this == EDM || this == DIGITAL
+
+    /** つまみが同じ音源を、1 つにまとめたもの。 */
+    val family: SoundSet
+        get() = when (this) {
+            HEAVY -> GUITAR
+            DIGITAL -> EDM
+            POP -> STRINGS
+            else -> this
+        }
+
+    /** キックのたびに、EDM の楽器がどれだけ引っ込むか。 */
+    val pump: Float get() = if (this == DIGITAL) 0.35f else 1f
+
+    /** [level] で弾くコードが、弦を押さえた「チャッ」という短い音になるか。 */
+    fun pressed(level: Pattern.Level): Boolean = this == POP && level == Pattern.Level.GHOST
 }
 
 /** 音程を持つ楽器。ミキサー上ではドラム 8 音色の後ろに並ぶ。 */
@@ -1070,9 +1094,9 @@ data class Song(
         soundSet = set,
         leadVoice = when (set) {
             SoundSet.FM -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Fm } ?: ToneSynth.LeadVoice.FM_EPIANO
-            SoundSet.STRINGS -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Fm || it.wave is ToneSynth.Waveform.Strings } ?: ToneSynth.LeadVoice.FM_EPIANO
+            SoundSet.STRINGS, SoundSet.POP -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Fm || it.wave is ToneSynth.Waveform.Strings } ?: ToneSynth.LeadVoice.FM_EPIANO
             SoundSet.GUITAR, SoundSet.HEAVY -> ToneSynth.LeadVoice.ROCK_GUITAR
-            SoundSet.EDM -> ToneSynth.LeadVoice.EDM_LEAD
+            SoundSet.EDM, SoundSet.DIGITAL -> ToneSynth.LeadVoice.EDM_LEAD
             SoundSet.NORMAL -> ToneSynth.LeadVoice.SQUARE
             SoundSet.CHIP -> ToneSynth.LeadVoice.PULSE_25
         },

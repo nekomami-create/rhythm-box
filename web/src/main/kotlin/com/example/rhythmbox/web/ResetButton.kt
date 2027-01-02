@@ -11,7 +11,7 @@ import org.w3c.dom.HTMLButtonElement
 internal class ResetButton<T : Any>(
     private val button: HTMLButtonElement,
     private val label: String,
-    private val standard: T,
+    private val standard: () -> T,
     private val current: () -> T,
     private val write: (T) -> Unit,
     /** 設定の持ち主（曲）。 */
@@ -29,14 +29,14 @@ internal class ResetButton<T : Any>(
                 write(last)
             } else {
                 before = owner() to current()
-                write(standard)
+                write(standard())
             }
             refresh()
         }
     }
 
     fun refresh() {
-        val clean = current() == standard
+        val clean = current() == standard()
         if (!clean || undoable == null) before = null
         button.textContent = if (before == null) label else "リセットを取り消す"
         button.disabled = clean && before == null

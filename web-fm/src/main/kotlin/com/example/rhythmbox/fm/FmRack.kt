@@ -43,6 +43,9 @@ class FmRack(private val sampleRate: Int) {
         private val edm = EdmVoice()
         var part = 0
 
+        /** ひとりでに付いた伴奏の音か。 */
+        var added = false
+
         /** 音色の通し番号（FM 音源、弦、ギター、EDM の順。core の Waveform.Live と同じ）。 */
         var sound = 0
         private val plucked: Boolean get() = sound >= FM_SOUNDS
@@ -228,7 +231,7 @@ class FmRack(private val sampleRate: Int) {
     }
 
     private fun begin(message: dynamic) {
-        if (message.type == "kick") return pump.kick(message.beat as Double)
+        if (message.type == "kick") return pump.kick(message.beat as Double, message.depth as Float)
         if (message.type == "cut") {
             for (item in voices) if (item.sounding) item.release(message.fade as Double)
             for (channel in shapes.channels) channel.hush()
@@ -236,10 +239,11 @@ class FmRack(private val sampleRate: Int) {
         }
         val part = message.part as Int
         // 同じ楽器の前の音は、離してから鳴らす（本家と同じ）。押している鍵盤はそのまま。
-        if (message.choke == true) for (item in voices) if (item.sounding && item.part == part && item.held < 0) item.release()
+        if (message.choke == true) for (item in voices) if (item.sounding && item.part == part && item.held < 0 && !item.added) item.release()
         val item = voices.firstOrNull { !it.sounding } ?: voices.minBy { it.level }
         item.part = part
         item.sound = message.sound as Int
+        item.added = message.added == true
         if (item.edmSound >= 0) edmParts[item.edmSound] = part
         item.held = if (message.held == true) message.midi as Int else -1
         val gate = if (message.held == true) Int.MAX_VALUE else ((message.gate as Double) * sampleRate).toInt()

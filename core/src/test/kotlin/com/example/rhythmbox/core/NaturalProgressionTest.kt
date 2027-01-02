@@ -33,13 +33,22 @@ class NaturalProgressionTest {
         }
     }
 
+    /** 曲の中の、サビのパターンの番号。 */
+    private val CHORUS = 2
+
+    private fun Chord.down(semitones: Int) = copy(root = (root - semitones).mod(12), bass = bass?.let { (it - semitones).mod(12) })
+
     @Test
     fun `a built song never jumps to another key`() {
         for (genre in Genre.entries) for (seed in 0 until 40) {
             val key = MusicKey(seed % 12, if (seed % 2 == 0) Scale.MAJOR else Scale.NATURAL_MINOR)
             val random = Random(seed)
-            val song = SongBuilder.build(Song.newSong("s", "x", 0L), SongEditor.recipeFor(genre, null, random), key, 32, random)
-            assertStays("$genre $seed", key, PlaybackPlan.arrangement(song).changes.map { it.chord })
+            val recipe = SongEditor.recipeFor(genre, null, random)
+            val song = SongBuilder.build(Song.newSong("s", "x", 0L), recipe, key, 32, random)
+            val plan = PlaybackPlan.arrangement(song)
+            // サビだけ調を上げるジャンルは、上げたぶんを戻して見る。
+            val chords = plan.changes.map { if (plan.bars[it.bar].patternIndex == CHORUS) it.chord.down(recipe.lift) else it.chord }
+            assertStays("$genre $seed", key, chords)
         }
     }
 

@@ -9,8 +9,6 @@ import kotlin.random.Random
  * ふつうに弾くと「ジャーン」と鳴る（[GuitarVoice]）。Aメロは押さえて刻み、Bメロは伸ばし、サビは鳴らしきる。
  */
 object RockBand {
-    private val EIGHTHS = mask(0, 2, 4, 6, 8, 10, 12, 14)
-
     /** 刻みの中で、押さえずに鳴らすところ（1〜4 小節目）。 */
     private val RIFFS = listOf(
         listOf(mask(0), mask(0, 6), mask(0), mask(0, 6, 12, 14)),
@@ -25,8 +23,6 @@ object RockBand {
         EIGHTHS or mask(3, 11),
         EIGHTHS,
     )
-
-    private fun mask(vararg steps: Int): Int = steps.fold(0) { bits, step -> bits or (1 shl step) }
 
     /** [pattern] の全小節を、[section] の弾き方にする。コードの変わり目は、必ず鳴らす。 */
     fun arrange(pattern: Pattern, section: SongBuilder.Section, hard: Boolean, random: Random): Pattern {

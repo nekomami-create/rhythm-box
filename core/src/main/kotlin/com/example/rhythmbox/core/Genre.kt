@@ -548,14 +548,16 @@ data class GenreRecipe(
     val bassStyle: BassStyle = BassStyle.ROOT,
     /** FM 音源で鳴らすときのリードの音色。 */
     val fmLead: ToneSynth.LeadVoice = ToneSynth.LeadVoice.FM_EPIANO,
-    /** 専用の音と弾き方があるジャンルなら、その音。リズムも専用の弾き方にする（[RockBand]・[EdmBand]）。 */
+    /** 専用の音と弾き方があるジャンルなら、その音。リズムも専用の弾き方にする（[RockBand]・[EdmBand]・[DigitalBand]・[PopBand]）。 */
     val band: SoundSet? = null,
+    /** サビだけ、調を何半音上げるか。 */
+    val lift: Int = 0,
 ) {
     /** [set] で鳴らすときの、このジャンルに合うリードの音色。 */
     fun leadFor(set: SoundSet): ToneSynth.LeadVoice = when (set) {
-        SoundSet.FM, SoundSet.STRINGS -> fmLead
+        SoundSet.FM, SoundSet.STRINGS, SoundSet.POP -> fmLead
         SoundSet.GUITAR, SoundSet.HEAVY -> ToneSynth.LeadVoice.ROCK_GUITAR
-        SoundSet.EDM -> ToneSynth.LeadVoice.EDM_LEAD
+        SoundSet.EDM, SoundSet.DIGITAL -> ToneSynth.LeadVoice.EDM_LEAD
         SoundSet.NORMAL -> ToneSynth.LeadVoice.SQUARE
         SoundSet.CHIP -> leadVoice
     }
@@ -567,7 +569,7 @@ data class GenreRecipe(
         get() = when {
             chip -> DrumKit.CHIP
             band == null -> DrumKit.NORMAL
-            band == SoundSet.EDM -> DrumKit.EDM
+            band.synth -> DrumKit.EDM
             else -> DrumKit.LIVE
         }
 
@@ -578,17 +580,24 @@ data class GenreRecipe(
     fun arranged(pattern: Pattern, section: SongBuilder.Section, random: Random): Pattern = when (band) {
         null -> pattern
         SoundSet.EDM -> EdmBand.arrange(pattern, section)
+        SoundSet.DIGITAL -> DigitalBand.arrange(pattern, section, random)
+        SoundSet.POP -> PopBand.arrange(pattern, section, random)
         else -> RockBand.arrange(pattern, section, hard = band == SoundSet.HEAVY, random = random)
     }
 
     /** [arranged] の、メロディのほう。 */
     fun sung(pattern: Pattern, section: SongBuilder.Section): Pattern =
-        if (band == SoundSet.EDM) EdmBand.sing(pattern, section) else pattern
+        when (band) {
+            SoundSet.EDM -> EdmBand.sing(pattern, section)
+            SoundSet.POP -> PopBand.sing(pattern)
+            else -> pattern
+        }
 
     /** 曲を終わらせる 2 小節を、専用の弾き方にする。 */
     fun finished(going: Pattern, held: Pattern): Pair<Pattern, Pattern> = when (band) {
         null -> going to held
-        SoundSet.EDM -> EdmBand.finish(going, held)
+        SoundSet.EDM, SoundSet.DIGITAL -> EdmBand.finish(going, held)
+        SoundSet.POP -> PopBand.finish(going, held)
         else -> RockBand.finish(going, held)
     }
 
@@ -764,8 +773,8 @@ enum class Genre(
     ),
     JPOP(
         "J-POP",
-        "王道進行・小室進行に、近ごろのヒット曲の形も",
-        118..138,
+        "4 つ打ちに、切れのよいギターと動くベース",
+        112..142,
         listOf(RhythmStyle.EIGHT_BEAT),
         listOf(
             ProgressionTemplate.ROYAL_ROAD,
@@ -790,7 +799,7 @@ enum class Genre(
         ),
         MelodyDensity.NORMAL,
         seventhChance = 0.25,
-        bassStyle = BassStyle.FIFTH,
+        bassStyle = BassStyle.WALK,
     ),
     BALLAD(
         "バラード",
@@ -858,7 +867,7 @@ enum class Genre(
     ),
     DIGITAL(
         "打ち込み",
-        "16 分のシンセベース・速い",
+        "きらめく音と 16 分のベース・速い",
         150..172,
         listOf(RhythmStyle.DIGITAL),
         listOf(
@@ -880,8 +889,8 @@ enum class Genre(
         MelodyDensity.BUSY,
         // 少しだけ色を付ける。素の三和音だと、速さのわりに平たく聞こえる。
         seventhChance = 0.30,
-        // ルートと 5 度の交互。16 分で刻むと、これがそのまま推進力になる。
-        bassStyle = BassStyle.FIFTH,
+        // ルートだけを刻み、1 オクターブの跳ね上がり（[DigitalBand]）で動かす。
+        bassStyle = BassStyle.ROOT,
     ),
     GAME(
         "ゲーム",
@@ -951,8 +960,12 @@ enum class Genre(
             ROCK -> SoundSet.GUITAR
             HARD_ROCK -> SoundSet.HEAVY
             DANCE -> SoundSet.EDM
+            DIGITAL -> SoundSet.DIGITAL
+            JPOP -> SoundSet.POP
             else -> null
         },
+        // 短 3 度上げると、明るくなったように聞こえ、次の幕で元の調へも自然に戻れる。
+        lift = if (this == DIGITAL) 3 else 0,
     )
 
     fun pickBpm(random: Random = Random.Default): Int =

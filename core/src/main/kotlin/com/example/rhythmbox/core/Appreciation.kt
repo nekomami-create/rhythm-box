@@ -65,6 +65,28 @@ object Appreciation {
         SongBuilder.Section.C_MELODY, // 結
     )
 
+    /**
+     * 楽器を左右に散らした、はじめの置き方（-1 が左端、1 が右端）。並びは [Song.tracks] と同じ。
+     * 低い音と拍の芯は真ん中に残す。端に寄せると、片側だけが重く聞こえる。
+     */
+    val PANS: List<Float> = Voice.entries.map {
+        when (it) {
+            Voice.KICK, Voice.SNARE -> 0f
+            Voice.CLOSED_HAT -> 0.5f
+            Voice.OPEN_HAT -> 0.4f
+            Voice.CLAP -> -0.35f
+            Voice.RIM -> 0.6f
+            Voice.TOM -> -0.6f
+            Voice.WOODBLOCK -> -0.7f
+        }
+    } + Instrument.entries.map {
+        when (it) {
+            Instrument.CHORD -> -0.45f
+            Instrument.BASS -> 0f
+            Instrument.LEAD -> 0.35f
+        }
+    }
+
     /** [Stream.ending] の小節数。主和音へ向かう 1 小節と、主和音を伸ばす 1 小節。 */
     const val ENDING_BARS = 2
 
@@ -296,7 +318,7 @@ object Appreciation {
             // 12 小節のブルースのような長い型は、転でも離れずに、そのまま回り続ける。
             val long = era.mainProgression.long
             val turns = phraseBlock == TURN_BLOCK && !long
-            val key = if (turns) modulationKeyFor(era.key) else era.key
+            val key = if (!turns) era.key else if (recipe.lift > 0) era.key.lifted(recipe.lift) else modulationKeyFor(era.key)
             val progression = if (turns) era.turnProgression else era.mainProgression
             latest = progression
             val soundingKey = progression.keyFor(key)

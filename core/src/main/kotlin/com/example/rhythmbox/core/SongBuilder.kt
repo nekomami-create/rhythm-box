@@ -173,8 +173,9 @@ object SongBuilder {
                 if (slot.patternIndex in chordsByPattern) continue
                 val progression =
                     if (chordsByPattern.isEmpty()) first else recipe.progressions.filterNot { it.long }.random(random)
-                val melodyKey = progression.keyFor(key)
-                val dressed = Harmony.dress(progression, key, recipe.seventhChance, random)
+                val home = if (slot.section == Section.CHORUS) key.lifted(recipe.lift) else key
+                val melodyKey = progression.keyFor(home)
+                val dressed = Harmony.dress(progression, home, recipe.seventhChance, random)
                 lay(slot.patternIndex, dressed, Harmony.startsOf(dressed.chords, melodyKey, BLOCK, dressed.changes).random(random), melodyKey)
             }
             // I7 のように次の行き先が決まっている和音で終わる幕は、次の幕がそこから

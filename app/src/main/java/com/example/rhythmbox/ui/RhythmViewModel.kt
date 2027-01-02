@@ -539,6 +539,7 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
             soundSet = recipe.soundSet,
             bassStyle = recipe.bassStyle,
             polish = recipe.soundSet.polished,
+            trackPans = Appreciation.PANS,
             loop = false, // 終わらせない。尽きる前に伸ばし続けるので、いつまでも切り替わらない
         )
     }

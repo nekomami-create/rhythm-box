@@ -44,11 +44,17 @@ object DrumSynth {
                 .let { both -> FloatArray(both.size / CHANNELS) { (both[it * CHANNELS] + both[it * CHANNELS + 1]) / 2 } }
         }
 
+    /** 左右のないキットの音を、短い仕事に分けて作る。途中は null を、最後にできた音を返す。できる音は [render] と同じ。 */
+    fun making(voice: Voice, sampleRate: Int, kit: DrumKit): Sequence<FloatArray?> =
+        if (kit == DrumKit.NORMAL && voice == Voice.OPEN_HAT) openHat(sampleRate) else sequence { yield(render(voice, sampleRate, kit)) }
+
+    private fun openHat(sampleRate: Int) = hat(sampleRate, decay = 0.42, tone = 0.8f)
+
     private fun renderNormal(voice: Voice, sampleRate: Int): FloatArray = when (voice) {
         Voice.KICK -> kick(sampleRate)
         Voice.SNARE -> snare(sampleRate)
-        Voice.CLOSED_HAT -> hat(sampleRate, decay = 0.055, tone = 0.9f)
-        Voice.OPEN_HAT -> hat(sampleRate, decay = 0.42, tone = 0.8f)
+        Voice.CLOSED_HAT -> hat(sampleRate, decay = 0.055, tone = 0.9f).last()!!
+        Voice.OPEN_HAT -> openHat(sampleRate).last()!!
         Voice.CLAP -> clap(sampleRate)
         Voice.RIM -> rim(sampleRate)
         Voice.TOM -> tom(sampleRate)
@@ -229,8 +235,10 @@ object DrumSynth {
      * 実機と同じく、重ねた矩形波の「高いところだけ」を通して金属的な音にする。
      * フィルタが緩いと発振器の基音（260〜700Hz）が残り、
      * シャッという音ではなくブーッという中域の濁りになってしまう。
+     *
+     * 重ねる音が多く計算が重いので、[HAT_CHUNK] フレームごとに区切る（[making]）。
      */
-    private fun hat(sampleRate: Int, decay: Double, tone: Float): FloatArray {
+    private fun hat(sampleRate: Int, decay: Double, tone: Float): Sequence<FloatArray?> = sequence {
         val out = FloatArray(frames(sampleRate, decay * 3.2 + 0.02))
         val ratios = doubleArrayOf(1.0, 1.4471, 1.6170, 1.9265, 2.5028, 2.6637)
         val base = 263.0
@@ -257,8 +265,9 @@ object DrumSynth {
             value = lowPass.process(value)
             val env = exp(-t / (decay / 3.0)) * (1 - exp(-t / 0.0008))
             out[i] = softClip(value * env * tone * 2.2)
+            if (i % HAT_CHUNK == HAT_CHUNK - 1) yield(null)
         }
-        return normalize(out, 0.7f)
+        yield(normalize(out, 0.7f))
     }
 
     /** 短いノイズバーストを 3 連発 + 残響でクラップらしさを出す。 */
@@ -335,6 +344,9 @@ object DrumSynth {
     // --- ユーティリティ --------------------------------------------------
 
     private fun frames(sampleRate: Int, seconds: Double): Int = (sampleRate * seconds).toInt()
+
+    /** ハイハットを、いちどに作るフレーム数。 */
+    private const val HAT_CHUNK = 4_096
 
     /** ハイハットで 6kHz 以下を落とすときのカットオフ。 */
     private const val HAT_HIGH_PASS_HZ = 6_000.0

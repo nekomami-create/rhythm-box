@@ -221,7 +221,7 @@ object SongEditor {
         )
         // 専用の音があるジャンルは、ドラムも合わせて替える。ほかのジャンルにしたら、ふつうの音に戻す。
         recipe.band != null -> song.copy(soundSet = recipe.soundSet, drumKit = recipe.drumKit, leadVoice = recipe.leadFor(recipe.soundSet))
-        song.soundSet.guitar || song.soundSet == SoundSet.EDM -> song.copy(
+        song.soundSet.gathers || song.soundSet == SoundSet.POP -> song.copy(
             soundSet = Song.DEFAULT_SOUND,
             drumKit = if (song.drumKit.stage != null) DrumKit.NORMAL else song.drumKit,
             leadVoice = if (song.leadVoice.wave.let { it is ToneSynth.Waveform.Guitar || it is ToneSynth.Waveform.Edm }) recipe.fmLead else song.leadVoice,
@@ -294,9 +294,9 @@ object SongEditor {
         return next
     }
 
-    /** パターン 1 つだけを作るときの弾き方。EDM は、いちばんそれらしい、盛り上がりのところにする。 */
+    /** パターン 1 つだけを作るときの弾き方。場面で大きく変わるジャンルは、いちばんそれらしい、盛り上がりのところにする。 */
     private fun sectionOf(recipe: GenreRecipe): SongBuilder.Section =
-        if (recipe.band == SoundSet.EDM) SongBuilder.Section.CHORUS else SongBuilder.Section.A_MELODY
+        if (recipe.band == null || recipe.band.guitar) SongBuilder.Section.A_MELODY else SongBuilder.Section.CHORUS
 
     /**
      * [progression] の、小節の途中で変わる和音を置いた曲。

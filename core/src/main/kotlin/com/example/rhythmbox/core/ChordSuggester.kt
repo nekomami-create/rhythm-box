@@ -16,6 +16,9 @@ data class MusicKey(val tonic: Int, val scale: Scale = Scale.MAJOR) {
     constructor(tonic: Int, minor: Boolean) :
         this(tonic, if (minor) Scale.NATURAL_MINOR else Scale.MAJOR)
 
+    /** [semitones] 半音上げた調。 */
+    fun lifted(semitones: Int): MusicKey = copy(tonic = (tonic + semitones).mod(12))
+
     /** 短調寄りか。 */
     val minor: Boolean get() = scale.minorish
 

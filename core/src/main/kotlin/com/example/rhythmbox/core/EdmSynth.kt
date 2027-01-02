@@ -6,6 +6,7 @@ import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tanh
@@ -113,10 +114,12 @@ class EdmPump(private val sampleRate: Int) {
     private var at = Int.MAX_VALUE
     private var length = 1
     private var now = 0f
+    private var depth = 1f
     private val near = (1 - exp(-1.0 / (0.0012 * sampleRate))).toFloat()
 
-    /** キックが鳴った。[beat] は 1 拍の秒数。 */
-    fun kick(beat: Double) {
+    /** キックが鳴った。[beat] は 1 拍の秒数、[depth] は引っ込む深さ（[SoundSet.pump]）。 */
+    fun kick(beat: Double, depth: Float = 1f) {
+        this.depth = depth
         at = 0
         length = max(1, (beat * RECOVERY * sampleRate).toInt())
     }
@@ -129,7 +132,7 @@ class EdmPump(private val sampleRate: Int) {
     fun advance(count: Int) {
         if (duck.size < count) duck = FloatArray(count)
         for (k in 0 until count) {
-            val target = if (at < length) CURVE[at * (CURVE.size - 1) / length] else 0f
+            val target = if (at < length) CURVE[at * (CURVE.size - 1) / length] * depth else 0f
             if (at < length) at++
             now += near * (target - now)
             duck[k] = now
@@ -192,9 +195,10 @@ class EdmChannel(sampleRate: Int) {
  *
  * 強さ（velocity）は、大きさではなく弾き方を表す（[EdmBand.strength]）。ふつうに弾けば
  * フィルターの開いた音、弱く弾けば、静かなところの伸ばす音か、だんだん開いていく刻みになる。
+ * はじく音は、強さが 1 を超えると、ガラスの鈴のように光る音になる（[Accompaniment]）。
  */
 class EdmVoice {
-    private enum class Mode { PAD, RISE, STAB, HELD, LEAD, PLUCK, BASS }
+    private enum class Mode { PAD, RISE, STAB, HELD, LEAD, PLUCK, GLASS, BASS }
 
     var sounding = false
         private set
@@ -317,7 +321,19 @@ class EdmVoice {
                 envelope(0.004, seconds * GATE, 0.07)
                 filter(8500.0, 3800.0, 0.2, 1.0)
             }
-            EdmSound.PLUCK -> {
+            EdmSound.PLUCK -> if (velocity > GLASS_FROM) {
+                mode = Mode.GLASS
+                deep = 0.0
+                deepStep = ToneSynth.frequency(midi) / rate
+                // 左右の大きさだけを使う。
+                count = 1
+                pitch[0] = 0.0
+                left[0] = 1.0
+                right[0] = 1.0
+                lean(if ((velocity * 100).roundToInt() % 2 == 0) GLASS_SIDE else -GLASS_SIDE)
+                strength = (velocity - 1) * 2.0
+                envelope(0.001, 0.012, 0.13)
+            } else {
                 mode = Mode.PLUCK
                 saws(midi, 3, 0.08, 1.0)
                 envelope(0.002, 0.04, 0.09)
@@ -331,6 +347,8 @@ class EdmVoice {
                 var low = midi
                 while (low > DEEPEST + 11) low -= 12
                 while (low < DEEPEST) low += 12
+                // 1 オクターブ跳ねる音は、跳ねたまま残す。
+                if (midi >= Chord.BASS_BASE_MIDI + 12) low += 12
                 deep = 0.0
                 deepStep = ToneSynth.frequency(low) / rate
                 saws(low + 12, 2, 0.06, 1.0)
@@ -388,7 +406,7 @@ class EdmVoice {
     /** 音を離す。[hurry] 秒を渡すと、その速さで消す。 */
     fun release(hurry: Double = 0.0) {
         // はじいた音は、離しても余韻が変わらない。
-        if (mode == Mode.PLUCK && hurry <= 0.0) return
+        if ((mode == Mode.PLUCK || mode == Mode.GLASS) && hurry <= 0.0) return
         if (hold > at) hold = at
         this.hurry = hurry
     }
@@ -422,7 +440,7 @@ class EdmVoice {
         val bend = if (modulation.vibratoDepth > 0.0) ToneSynth.semitoneOffset(modulation, (t * ToneSynth.TICKS_PER_SECOND).toInt()) else 0.0
         lineLeft.fill(0.0)
         lineRight.fill(0.0)
-        for (i in 0 until count) {
+        if (mode != Mode.GLASS) for (i in 0 until count) {
             step[i] = pitch[i] * 2.0.pow((spread[i] * shape.wide + bend) / 12)
             if (step[i] < 0.45) saw(i)
         }
@@ -432,6 +450,8 @@ class EdmVoice {
         val limit = rate * 0.45
         if (mode == Mode.BASS) {
             bass(t)
+        } else if (mode == Mode.GLASS) {
+            glass(t)
         } else {
             val thin = if (mode == Mode.PAD) 220.0 else 180.0
             for (channel in 0..1) {
@@ -449,7 +469,7 @@ class EdmVoice {
 
         // 大きさの動き。つまみの「長さ」は、押さえている長さと、離したあとの両方に効く。
         val last = (hold * (if (hold > rate * 20) 1.0 else shape.hold)).toInt()
-        val seconds = if (hurry > 0.0) hurry else tail * shape.tail * (if (mode == Mode.PLUCK) shape.hold else 1.0)
+        val seconds = if (hurry > 0.0) hurry else tail * shape.tail * (if (mode == Mode.PLUCK || mode == Mode.GLASS) shape.hold else 1.0)
         val end = at + CONTROL
         if (end > last) fade *= exp(-min(CONTROL, end - last) / (seconds * rate))
         val target = min(1.0, end / (attack * rate)) * fade * strength * GAINS[sound.ordinal]
@@ -486,6 +506,21 @@ class EdmVoice {
         phase[i] = p
     }
 
+    /** 光る音。整数倍の高さだけで揺らすので、和音とぶつからない。叩いた瞬間だけ、硬い響きが混じる。 */
+    private fun glass(t: Double) {
+        // 高い音ほど倍音を減らし、折り返しの雑音を出さない。
+        val edge = exp(-t / 0.045) * min(1.0, 0.03 / deepStep) * shape.bright.coerceAtMost(2.0)
+        val halo = 0.34 * exp(-t / 0.09)
+        for (k in 0 until CONTROL) {
+            val p = 2 * PI * deep
+            val x = (sin(p + 1.3 * edge * sin(3 * p)) + halo * sin(4 * p + 0.7 * edge * sin(7 * p))) * 0.4
+            lineLeft[k] = x * left[0]
+            lineRight[k] = x * right[0]
+            deep += deepStep
+            if (deep >= 1) deep -= 1.0
+        }
+    }
+
     private fun bass(t: Double) {
         val wah = 0.45 + 0.55 * exp(-t / closing)
         val body = filters[0][0].lowPass(min(900 * shape.bright, rate * 0.45), 0.7, rate.toDouble())
@@ -517,6 +552,10 @@ class EdmVoice {
         const val DEEPEST = 28
         const val LOWEST = 40
         const val SILENT = 0.0004
+
+        /** はじく音の強さがこれを超えたら、光る音。[GLASS_SIDE] は左右に振り分ける幅。 */
+        const val GLASS_FROM = 1.05f
+        const val GLASS_SIDE = 0.8
 
         /** 楽器ごとの大きさ。[EdmSound] の並び。 */
         val GAINS = doubleArrayOf(1.06, 0.62, 0.64, 0.58)
