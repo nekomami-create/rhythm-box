@@ -1,6 +1,7 @@
 package com.example.rhythmbox.core
 
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.random.Random
 
 /**
@@ -176,6 +177,8 @@ object Appreciation {
         val scene: GameScene? = null,
         /** このブロックの終わりの [ENDING_BARS] 小節で、曲が終わるか。次のブロックからジャンルが替わる。 */
         val ending: Boolean = false,
+        /** この場面が続く予定のブロック数（起承転結のまとまり単位）。 */
+        val eraBlocks: Int = 16,
     ) {
         /** 画面に出す、曲調の名前。「ゲーム（街）」のように、場面まで入れる。 */
         val label: String get() = if (scene == null) genre.label else "${genre.label}（${scene.label}）"
@@ -189,6 +192,8 @@ object Appreciation {
         val bpm: Int,
         /** 次の場面まで、あと何ブロックか。0 になったら引き直す。 */
         var blocksLeft: Int,
+        /** 場面が続く予定のブロック数。 */
+        val plannedBlocks: Int,
         /** 起・承・結で使う進行。 */
         val mainProgression: ProgressionTemplate,
         /** 転だけで使う、対になる進行。 */
@@ -267,6 +272,15 @@ object Appreciation {
                 progression = latest,
                 scene = era.scene,
                 ending = wander && era.closed,
+                eraBlocks = when {
+                    era.closed -> era.blocksPlayed
+                    wander -> {
+                        val phraseSeconds = BLOCK * STEPS_PER_BAR * secondsPerStep(bpmOverride ?: era.bpm) * PHRASE_BLOCKS
+                        val phrases = ceil(WANDER_SECONDS / phraseSeconds - 0.5).toInt().coerceAtLeast(1)
+                        maxOf(era.blocksPlayed, phrases * PHRASE_BLOCKS)
+                    }
+                    else -> maxOf(era.blocksPlayed, era.plannedBlocks)
+                },
             )
 
         init {
@@ -544,13 +558,15 @@ object Appreciation {
             val main = recipe.pickProgression(random)
             // 転は別の型を選ぶ。候補が 1 つしか無いジャンルは仕方なく同じになる。
             val turn = recipe.progressions.filter { it != main && !it.long }.randomOrNull(random) ?: main
+            val drift = DRIFT_BLOCKS.random(random)
             return Era(
                 resolvedGenre,
                 // おまかせの調は、進行の中心の音で呼ぶ。選んだ調の名前は変えない（鳴る音は同じ）。
                 if (key == null) main.keyFor(drawnKey) else drawnKey,
                 recipe,
                 recipe.pickBpm(random),
-                DRIFT_BLOCKS.random(random),
+                blocksLeft = drift,
+                plannedBlocks = ((drift + PHRASE_BLOCKS - 1) / PHRASE_BLOCKS) * PHRASE_BLOCKS,
                 mainProgression = main,
                 turnProgression = turn,
                 scene = resolvedScene,

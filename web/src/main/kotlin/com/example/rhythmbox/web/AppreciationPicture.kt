@@ -547,31 +547,70 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         )
     }
 
-    /** 手前の丘に立つ木。場所と背の高さは番号から決まるので、流れても形が変わらない。 */
+    /**
+     * [step] の位置で、次の場面・ジャンルまでの進み具合（0〜1）と、
+     * 切り替わり直前のひらけた草原（[clearing]）かどうか。
+     */
+    private fun floraStage(live: LiveAppreciation?, at: Double, step: Double): Pair<Double, Boolean> {
+        if (live == null) return 0.45 to false
+        if (step < 0.0) return 0.0 to false
+        val block = live.seenAt(floor(step).toInt()) ?: live.seenAt(floor(at).toInt()) ?: return 0.45 to false
+        val blockSteps = Appreciation.BLOCK * STEPS_PER_BAR
+        val endingStep = block.status.ending && (step - block.startStep) >= (Appreciation.BLOCK - Appreciation.ENDING_BARS) * STEPS_PER_BAR
+        val closingStep = block.status.progression == Appreciation.ENDING
+        val into = (block.status.blocksIntoEra - 1) + ((step - block.startStep) / blockSteps).coerceIn(0.0, 1.0)
+        val progress = (into / block.status.eraBlocks.coerceAtLeast(1)).coerceIn(0.0, 1.0)
+        return progress to (endingStep || closingStep)
+    }
+
+    /** 手前の丘に立つ木と草。場所と形は番号から決まり、進み具合に合わせて草原から森へ移る。 */
     private fun paintTrees(live: LiveAppreciation?, at: Double) {
         val unit = stepWidth()
-        val first = floor((at - nowX() / unit) / TREE_STEPS).toInt() - 1
-        val last = ceil((at + (width - nowX()) / unit) / TREE_STEPS).toInt() + 1
+        val first = floor((at - nowX() / unit) / FLORA_STEPS).toInt() - 1
+        val last = ceil((at + (width - nowX()) / unit) / FLORA_STEPS).toInt() + 1
+        ctx.beginPath()
         for (index in first..last) {
             val dice = Random(index * 7919 + 11)
-            if (dice.nextDouble() < 0.3) continue
-            val step = (index + dice.nextDouble() * 0.8) * TREE_STEPS
+            val step = (index + dice.nextDouble() * 0.75) * FLORA_STEPS
             val x = nowX() + (step - at) * unit
-            val foot = ground(live, step) + 4
-            val tall = height * (0.045 + 0.055 * dice.nextDouble())
-            val half = tall * 0.24
-            val lean = if (calm) 0.0 else sin(clock * 0.9 + index) * tall * 0.02
-            ctx.beginPath()
-            for (tier in 0..2) {
-                val bottom = foot - tall * (0.08 + tier * 0.26)
-                val spread = half * (1 - tier * 0.26)
-                ctx.moveTo(x - spread, bottom)
-                ctx.lineTo(x + lean * (tier + 1), bottom - tall * 0.42)
-                ctx.lineTo(x + spread, bottom)
+            val (progress, clearing) = floraStage(live, at, step)
+            val treeChance = if (clearing) 0.0 else 0.06 + 0.74 * (progress * 0.65 + progress * progress * 0.35)
+            val roll = dice.nextDouble()
+            if (roll < treeChance) {
+                val foot = ground(live, step) + 4
+                val growth = 0.65 + 0.50 * progress
+                val tall = height * (0.042 + 0.052 * dice.nextDouble()) * growth
+                val half = tall * 0.24
+                val lean = if (calm) 0.0 else sin(clock * 0.9 + index) * tall * 0.02
+                for (tier in 0..2) {
+                    val bottom = foot - tall * (0.08 + tier * 0.26)
+                    val spread = half * (1 - tier * 0.26)
+                    ctx.moveTo(x - spread, bottom)
+                    ctx.lineTo(x + lean * (tier + 1), bottom - tall * 0.42)
+                    ctx.lineTo(x + spread, bottom)
+                }
+                ctx.rect(x - tall * 0.03, foot - tall * 0.1, tall * 0.06, tall * 0.12)
+            } else {
+                val grassChance = if (clearing) 0.80 else (0.72 - 0.35 * progress)
+                if (dice.nextDouble() < grassChance) {
+                    val foot = ground(live, step) + 3
+                    val blades = 3 + dice.nextInt(3)
+                    val bladeWidth = (unit * 0.11).coerceIn(1.2, 2.4)
+                    val spread = unit * 0.55
+                    for (blade in 0 until blades) {
+                        val frac = if (blades <= 1) 0.0 else blade.toDouble() / (blades - 1) * 2 - 1
+                        val baseX = x + frac * spread * 0.45
+                        val bladeTall = height * (0.015 + 0.018 * dice.nextDouble())
+                        val sway = if (calm) 0.0 else sin(clock * 1.6 + index + blade) * bladeTall * 0.18
+                        val tipX = baseX + frac * spread + sway
+                        ctx.moveTo(baseX - bladeWidth, foot)
+                        ctx.lineTo(tipX, foot - bladeTall)
+                        ctx.lineTo(baseX + bladeWidth, foot)
+                    }
+                }
             }
-            ctx.rect(x - tall * 0.03, foot - tall * 0.1, tall * 0.06, tall * 0.12)
-            ctx.fill()
         }
+        ctx.fill()
     }
 
     /** 上の縁が [top] の山を塗り、縁の高さを返す。 */
@@ -845,8 +884,8 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
 
         const val MIDDLE_HUE = 250.0
         const val HUE_SWING = 78.0
-        /** 木の間隔の目安（ステップ）。 */
-        const val TREE_STEPS = 4.5
+        /** 木や草の間隔の目安（ステップ）。 */
+        const val FLORA_STEPS = 2.4
 
         val STILL_CHORD = setOf(0, 4, 7)
     }

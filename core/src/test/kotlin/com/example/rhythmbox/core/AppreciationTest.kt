@@ -509,4 +509,27 @@ class AppreciationTest {
         assertTrue("$seen", seen.size > 1 && null !in seen)
         assertEquals("ロック", Appreciation.Stream(Genre.ROCK, null, random = Random(1)).status.label)
     }
+
+    @Test
+    fun `eraBlocks is a multiple of BLOCK and matches blocksIntoEra when the era ends`() {
+        for (wander in listOf(false, true)) {
+            for (seed in 0 until 6) {
+                val stream = Appreciation.Stream(if (wander) null else Genre.JPOP, null, random = Random(seed), wander = wander)
+                var prev = stream.status
+                var checked = 0
+                repeat(80) {
+                    assertTrue("wander=$wander seed=$seed eraBlocks=${prev.eraBlocks}", prev.eraBlocks > 0 && prev.eraBlocks % Appreciation.BLOCK == 0)
+                    stream.grow()
+                    val now = stream.status
+                    val eraEnded = if (wander) prev.ending else now.blocksIntoEra == 1
+                    if (eraEnded) {
+                        assertEquals("wander=$wander seed=$seed", prev.blocksIntoEra, prev.eraBlocks)
+                        checked++
+                    }
+                    prev = now
+                }
+                assertTrue("wander=$wander seed=$seed saw no era end", checked > 0)
+            }
+        }
+    }
 }
