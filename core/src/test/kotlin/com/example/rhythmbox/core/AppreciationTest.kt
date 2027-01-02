@@ -532,4 +532,68 @@ class AppreciationTest {
             }
         }
     }
+
+    @Test
+    fun `nameIn and displayName spell flat keys and tritone substitutes with flats`() {
+        val cMajor = MusicKey(0, Scale.MAJOR)
+        assertEquals("C", cMajor.displayName)
+        assertEquals("D♭7", Chord(1, ChordQuality.SEVENTH).nameIn(cMajor))
+        assertEquals("B♭7", Chord(10, ChordQuality.SEVENTH).nameIn(cMajor))
+        assertEquals("F#dim", Chord(6, ChordQuality.DIMINISHED).nameIn(cMajor))
+        assertEquals("C#", Chord(1, ChordQuality.SEVENTH).name.take(2))
+
+        val fMajor = MusicKey(5, Scale.MAJOR)
+        assertEquals("F", fMajor.displayName)
+        assertEquals("B♭", Chord(10, ChordQuality.MAJOR).nameIn(fMajor))
+
+        val bbMajor = MusicKey(10, Scale.MAJOR)
+        assertEquals("B♭", bbMajor.displayName)
+        assertEquals("E♭M7", Chord(3, ChordQuality.MAJOR_SEVENTH).nameIn(bbMajor))
+
+        val gMinor = MusicKey(7, Scale.NATURAL_MINOR)
+        assertEquals("Gm", gMinor.displayName)
+        assertEquals("E♭", Chord(3, ChordQuality.MAJOR).nameIn(gMinor))
+        assertEquals("D/F#", Chord(2, ChordQuality.MAJOR, bass = 6).nameIn(gMinor))
+
+        val dMajor = MusicKey(2, Scale.MAJOR)
+        assertEquals("D", dMajor.displayName)
+        assertEquals("F#m", Chord(6, ChordQuality.MINOR).nameIn(dMajor))
+
+        val aMajor = MusicKey(9, Scale.MAJOR)
+        assertEquals("A", aMajor.displayName)
+        assertEquals("C#m", Chord(1, ChordQuality.MINOR).nameIn(aMajor))
+    }
+
+    @Test
+    fun `the final chorus of a multi-phrase era lifts one extra semitone`() {
+        var checked = 0
+        for (seed in 0 until 20) {
+            val stream = Appreciation.Stream(Genre.DIGITAL, MusicKey(0, Scale.MAJOR), random = Random(seed))
+            val eraKey = stream.status.key
+            val lift = stream.status.recipe.lift
+            val statuses = mutableListOf(stream.status)
+            while (statuses.size < 40) {
+                stream.grow()
+                val now = stream.status
+                if (now.blocksIntoEra == 1 && statuses.size >= 8) break
+                statuses += now
+            }
+            if (statuses.size >= 8 && statuses.last().section == SongBuilder.Section.C_MELODY) {
+                // 最後の句の 転（サビ）は、直前のブロック（end - 1）
+                val finalChorusIdx = statuses.lastIndex - 1
+                assertEquals(SongBuilder.Section.CHORUS, statuses[finalChorusIdx].section)
+                val plan = stream.plan()
+                val chorusFirst = plan.chordAt(finalChorusIdx * Appreciation.BLOCK, 0)
+                val expectedKey = statuses[finalChorusIdx].progression.keyFor(eraKey.lifted(lift + 1))
+                // 進行の先頭のルートが +1 半音上がった調に一致する
+                assertTrue(
+                    "seed=$seed chorus=$chorusFirst expectedKey=$expectedKey",
+                    expectedKey.degreeOf(chorusFirst) != null ||
+                        chorusFirst == Chord((expectedKey.tonic + 6).mod(12), ChordQuality.DIMINISHED),
+                )
+                checked++
+            }
+        }
+        assertTrue("一度も最後のサビを確認できなかった", checked > 0)
+    }
 }

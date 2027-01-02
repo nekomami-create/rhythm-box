@@ -268,6 +268,20 @@ data class Chord(
     val name: String get() = ROOT_NAMES[root.mod(12)] + quality.suffix +
         (bass?.let { "/" + ROOT_NAMES[it.mod(12)] } ?: "")
 
+    /** 調に合わせて ♯ / ♭ を使い分けた表示名。保存や識別には [name] を使う。 */
+    fun nameIn(key: MusicKey): String {
+        val r = root.mod(12)
+        val rel = (r - key.tonic).mod(12)
+        val flatRoot = key.usesFlats || (r !in key.scalePitches() && rel in setOf(1, 3, 8, 10))
+        val rootLabel = (if (flatRoot) FLAT_ROOT_NAMES else ROOT_NAMES)[r]
+        val bassLabel = bass?.let {
+            val b = it.mod(12)
+            val sharpThird = (b - r).mod(12) == 4 && r in setOf(2, 4, 9, 11)
+            (if (sharpThird) ROOT_NAMES else if (key.usesFlats) FLAT_ROOT_NAMES else ROOT_NAMES)[b]
+        }
+        return rootLabel + quality.suffix + (bassLabel?.let { "/$it" } ?: "")
+    }
+
     /**
      * 実際に鳴らす構成音（MIDI ノート番号）。
      * ルートが高いコードは 1 オクターブ下げて、コードが変わっても
@@ -290,6 +304,7 @@ data class Chord(
 
     companion object {
         val ROOT_NAMES = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+        val FLAT_ROOT_NAMES = listOf("C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B")
 
         /** コードの基準（C4）。 */
         const val CHORD_BASE_MIDI = 60

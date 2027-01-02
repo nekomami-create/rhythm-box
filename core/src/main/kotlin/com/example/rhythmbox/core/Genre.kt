@@ -328,7 +328,7 @@ data class ProgressionTemplate(
 
         // ここから下は、小節の途中でも和音が変わる形。
 
-        /** vi V - IV - V - I。TM NETWORK「Get Wild」のサビの形。 */
+        /** vi V - IV - V - I。1 小節目の裏で V を挟み、IV-V-I へ駆け抜ける形。 */
         val GET_WILD = ProgressionTemplate(
             "GW進行",
             listOf(5, 3, 4, 0),
@@ -337,7 +337,7 @@ data class ProgressionTemplate(
         )
 
         /**
-         * i ♭VII - ♭VI v - iv v ♭VI ♭VII - i。「雪幻 -winter dust-」の前奏の形。
+         * i ♭VII - ♭VI v - iv v ♭VI ♭VII - i。
          * 2 拍ずつ下りてきて、3 小節目だけ 1 拍ずつ上がって帰る。
          */
         val YUKI_INTRO = ProgressionTemplate(
@@ -347,7 +347,7 @@ data class ProgressionTemplate(
             passing = listOf(Passing(0, 8, 6), Passing(1, 8, 4), Passing(2, 4, 4), Passing(2, 8, 5), Passing(2, 12, 6)),
         )
 
-        /** IV V - vi - IV V - I。同じ曲のサビの形。同じ上がり方で、暗いほうと明るいほうへ着く。 */
+        /** IV V - vi - IV V - I。同じ上がり方で、暗いほうと明るいほうへ着く。 */
         val YUKI_CHORUS = ProgressionTemplate(
             "SG進行（サビ）",
             listOf(3, 5, 3, 0),
@@ -356,7 +356,7 @@ data class ProgressionTemplate(
         )
 
         /**
-         * ♭VI - ♭VII - ♭III - V - ♭VI - ♭VII - i - ♭VII。X JAPAN「Rusty Nail」のサビの形。
+         * ♭VI - ♭VII - ♭III - V - ♭VI - ♭VII - i - ♭VII。
          * V から i へ落ちると見せて ♭VI へ戻り、2 周目で i に着く。
          */
         val RUSTY_NAIL = ProgressionTemplate(
@@ -367,7 +367,7 @@ data class ProgressionTemplate(
         )
 
         /**
-         * iv7 - ♭VII - V - i。緑黄色社会「花になって」のサビの頭の形。
+         * iv7 - ♭VII - V - i。
          * 明るいほうへ開きそうな iv-♭VII から、V を挟んで i へ落ちる。
          */
         val HANA = ProgressionTemplate(
@@ -379,7 +379,7 @@ data class ProgressionTemplate(
 
         /**
          * i7 isus2 - ♭VIIsus2 ♭VI - i7 isus2 - iv i。ベースは主音のまま動かない。
-         * 「シーモアバトル」で回り続ける形。上の和音だけが入れ替わって、張り詰めたままになる。
+         * 上の和音だけが入れ替わり続け、張り詰めたままになる形。
          */
         val SEYMOUR_LOOP = ProgressionTemplate(
             "SB進行（ループ）",
@@ -392,7 +392,7 @@ data class ProgressionTemplate(
             pedal = true,
         )
 
-        /** i7 ♭VII - ♭VI6 ♭VI - iv v - ♭VI ♭VII。同じ曲の展開の形。ベースが動きだして、頭の i へ駆け上がる。 */
+        /** i7 ♭VII - ♭VI6 ♭VI - iv v - ♭VI ♭VII。ベースが動きだして、頭の i へ駆け上がる展開の形。 */
         val SEYMOUR_BREAK = ProgressionTemplate(
             "SB進行（展開）",
             listOf(0, 5, 3, 5),
@@ -401,7 +401,7 @@ data class ProgressionTemplate(
             passing = listOf(Passing(0, 8, 6), Passing(1, 8, 5), Passing(2, 8, 4), Passing(3, 8, 6)),
         )
 
-        /** i - ♭VI - iv - V7。「イニシエノウタ」の基本の形。静かに沈んで、V7 だけが頭へ引き戻す。 */
+        /** i - ♭VI - iv - V7。静かに沈んで、V7 だけが頭へ引き戻す形。 */
         val ANCIENTS_LOOP = ProgressionTemplate(
             "IU進行（ループ）",
             listOf(0, 5, 3, 4),
@@ -410,7 +410,7 @@ data class ProgressionTemplate(
         )
 
         /**
-         * i - V7 - ♭IIIM7 - I7 - iv - ♭III - ii - V7。同じ曲の展開の形。
+         * i - V7 - ♭IIIM7 - I7 - iv - ♭III - ii - V7。展開の形。
          * ♭III で明るくなりかけ、I7 から iv へ落ちて、長いほうの 6 度を含む ii を通って帰る。
          */
         val ANCIENTS_BREAK = ProgressionTemplate(
@@ -453,7 +453,7 @@ data class ProgressionTemplate(
         )
 
         /**
-         * iv7 - ♭VII7 - ♭IIIM7 - ♭VIM7 - iiø - V7 - i - i。「枯葉」の形。
+         * iv7 - ♭VII7 - ♭IIIM7 - ♭VIM7 - iiø - V7 - i - i。
          * 5 度ずつ下り続けて、8 小節かけて短調へ着く。
          */
         val AUTUMN_LEAVES = ProgressionTemplate(

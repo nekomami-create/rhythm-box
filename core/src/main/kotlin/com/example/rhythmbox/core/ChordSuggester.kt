@@ -28,6 +28,20 @@ data class MusicKey(val tonic: Int, val scale: Scale = Scale.MAJOR) {
         else -> " ${scale.label}"
     }
 
+    /** フラット表記（♭）が自然な調か。 */
+    val usesFlats: Boolean get() {
+        val majorTonic = (tonic + scale.relativeMajorOffset).mod(12)
+        return majorTonic in setOf(1, 3, 5, 8, 10) || (majorTonic == 6 && minor)
+    }
+
+    /** 画面に出す調の名前。フラット系の調は ♭ で書く。 */
+    val displayName: String get() =
+        (if (usesFlats) Chord.FLAT_ROOT_NAMES else Chord.ROOT_NAMES)[tonic.mod(12)] + when (scale) {
+            Scale.MAJOR -> ""
+            Scale.NATURAL_MINOR -> "m"
+            else -> " ${scale.label}"
+        }
+
     /** この調の音階上のコード（I, ii, iii, ...）。 */
     fun diatonicChords(): List<Chord> = degrees().map { (offset, quality) ->
         Chord((tonic + offset).mod(12), quality)

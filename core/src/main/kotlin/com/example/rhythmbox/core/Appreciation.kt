@@ -321,10 +321,13 @@ object Appreciation {
             }
             // 場面の最後の結かどうか。ここだけは進行の終わりに関係なく、
             // しっかり主和音へ着地させる（下の cadence）。
-            era.seconds += BLOCK * STEPS_PER_BAR * secondsPerStep(bpmOverride ?: era.bpm)
+            val blockSec = BLOCK * STEPS_PER_BAR * secondsPerStep(bpmOverride ?: era.bpm)
+            era.seconds += blockSec
             // もう 1 句足すより、いま終えるほうが目安の長さに近い。
             val phrase = era.seconds / (era.blocksPlayed + 1) * PHRASE_BLOCKS
             val due = if (wander) era.seconds + phrase / 2 >= WANDER_SECONDS else era.blocksLeft <= 1
+            val finalPhrase = if (wander) era.seconds + blockSec + phrase / 2 >= WANDER_SECONDS else era.blocksLeft <= 2
+            val finalChorus = phraseBlock == TURN_BLOCK && !era.mainProgression.long && era.blocksPlayed >= PHRASE_BLOCKS && finalPhrase
             val endsEra = phraseBlock == CODA_BLOCK && due
             era.closed = endsEra
             era.blocksLeft--
@@ -336,7 +339,7 @@ object Appreciation {
             // 12 小節のブルースのような長い型は、転でも離れずに、そのまま回り続ける。
             val long = era.mainProgression.long
             val turns = phraseBlock == TURN_BLOCK && !long
-            val key = if (!turns) era.key else if (recipe.lift > 0) era.key.lifted(recipe.lift) else modulationKeyFor(era.key)
+            val key = if (!turns) era.key else if (finalChorus) era.key.lifted(recipe.lift + 1) else if (recipe.lift > 0) era.key.lifted(recipe.lift) else modulationKeyFor(era.key)
             val progression = if (turns) era.turnProgression else era.mainProgression
             latest = progression
             val soundingKey = progression.keyFor(key)

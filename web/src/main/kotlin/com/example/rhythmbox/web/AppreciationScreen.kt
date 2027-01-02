@@ -265,12 +265,14 @@ object AppreciationScreen {
     private fun showInfo(live: LiveAppreciation, step: Int) {
         val block = live.seenAt(step) ?: return
         val status = block.status
+        val bpmText = "${status.bpm} BPM"
         showInfo(
             listOf(
-                block.chords[step - block.startStep].name,
+                block.chords[step - block.startStep].nameIn(status.key),
                 status.section.label,
-                "${status.label} ・ ${status.key.name} ・ ${status.bpm} BPM",
+                "${status.label} ・ ${status.key.displayName} ・ $bpmText",
             ),
+            bpmText = bpmText,
         )
         // 次の進行は、始まる 1 小節前から見せる。
         val next = live.seenAt(step + STEPS_PER_BAR)?.takeIf { it !== block && it.status.progression.name != status.progression.name }
@@ -304,13 +306,24 @@ object AppreciationScreen {
         card.querySelector("b")!!.textContent = block.status.progression.name
         val bars = card.querySelector(".appr-bars") as HTMLElement
         bars.innerHTML = ""
+        var carryFrom: Int? = null
         for (start in block.chords.indices step STEPS_PER_BAR) {
             val bar = document.createElement("span") as HTMLElement
-            for (step in start until start + STEPS_PER_BAR) {
+            val barEnd = minOf(start + STEPS_PER_BAR, block.chords.size)
+            for (step in start until barEnd) {
                 if (step > start && block.chords[step] == block.chords[step - 1]) continue
+                val heldToBarEnd = (step + 1 until barEnd).all { block.chords[it] == block.chords[step] }
+                val anticipatesNextBar = step > start && heldToBarEnd && barEnd < block.chords.size &&
+                    block.chords[step] == block.chords[barEnd]
+                if (anticipatesNextBar) {
+                    carryFrom = step
+                    continue
+                }
                 val chord = document.createElement("i") as HTMLElement
-                chord.textContent = block.chords[step].name
-                chord.setAttribute("data-from", step.toString())
+                chord.textContent = block.chords[step].nameIn(block.status.key)
+                val from = if (step == start && carryFrom != null) carryFrom else step
+                if (step == start) carryFrom = null
+                chord.setAttribute("data-from", from.toString())
                 bar.appendChild(chord)
             }
             bars.appendChild(bar)
@@ -334,11 +347,23 @@ object AppreciationScreen {
     private const val LONG_NAME = 5
 
     /** 和音・場所・ジャンルと調とテンポ（本家と同じ中身）。変わったときだけ書き換える。 */
-    private fun showInfo(texts: List<String>?) {
+    private fun showInfo(texts: List<String>?, bpmText: String? = null) {
         if (texts != null && texts == shown) return
         shown = texts
-        listOf("appr-chord", "appr-section", "appr-scene").forEachIndexed { index, id ->
-            byId<HTMLElement>(id).textContent = texts?.get(index) ?: ""
+        byId<HTMLElement>("appr-chord").textContent = texts?.get(0) ?: ""
+        byId<HTMLElement>("appr-section").textContent = texts?.get(1) ?: ""
+        val scene = byId<HTMLElement>("appr-scene")
+        val sceneText = texts?.get(2)
+        if (sceneText == null) {
+            scene.textContent = ""
+        } else if (bpmText != null && sceneText.endsWith(bpmText)) {
+            scene.textContent = sceneText.removeSuffix(bpmText)
+            val bpmSpan = document.createElement("span") as HTMLElement
+            bpmSpan.className = "bpm-now"
+            bpmSpan.textContent = bpmText
+            scene.appendChild(bpmSpan)
+        } else {
+            scene.textContent = sceneText
         }
         byId<HTMLElement>("appr-chord").classList.toggle("long", (texts?.first()?.length ?: 0) >= LONG_NAME)
     }
