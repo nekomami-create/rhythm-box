@@ -168,7 +168,7 @@ object SongScreen {
             }.also { row.appendChild(it) }
         }
         if (look.overridden) {
-            view.appendChild(element("small", "", "パターン $name は、「パターン」画面の「コード名」の段に置いたコードで鳴ります。すぐ上に並ぶコードは、段が空いている位置だけで使います。"))
+            view.appendChild(element("small", "", "パターン $name は、「パターン」画面の「コード名」の段に置いたコードで鳴ります。すぐ上に並ぶコードは、コード名が空いている小節だけで使います。"))
         }
         return Block(look, view, chords)
     }

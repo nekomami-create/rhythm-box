@@ -74,7 +74,7 @@ object Words {
     fun about(genre: Genre): String = when (genre) {
         Genre.ROCK -> "歪んだギターと生ドラムの、まっすぐな曲"
         Genre.HARD_ROCK -> "もっと重いギターの、速くて暗めの曲"
-        Genre.JPOP -> "ヒット曲でおなじみのコード進行"
+        Genre.JPOP -> "歯切れのよいギターとピアノ、動き回るベースの曲"
         Genre.BALLAD -> "ピアノから始まり、ベースと生ドラム・ストリングスが広がる曲"
         Genre.CITY_POP -> "カッティングギターと跳ねるベース、エレピの曲"
         Genre.DANCE -> "静かに始まり、だんだん溜めて、一気に盛り上がる曲"

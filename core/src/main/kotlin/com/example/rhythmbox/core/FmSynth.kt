@@ -15,7 +15,7 @@ enum class FmKnob(val label: String) {
     METAL("金属感"),
     ATTACK("アタック"),
     RING("余韻"),
-    WOBBLE("ゆれ"),
+    WOBBLE("揺れ"),
     ROUGH("荒さ"),
 }
 

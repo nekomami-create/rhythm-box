@@ -63,7 +63,7 @@ object KeepDialog {
         val tooLong = LENGTHS.filter { it > now.bars }
         byId<HTMLElement>("keep-note").textContent =
             "「曲を保存」を押したときに流れていた「${now.status.label}」の、直前の $bars 小節を保存します。メロディの切れ目に合わせて、${Appreciation.BLOCK} 小節ごとに区切ります。" +
-                if (tooLong.isEmpty()) "" else "曲が始まったばかりなので、${tooLong.joinToString("と ") { "$it 小節" }}は、まだ選べません。"
+                if (tooLong.isEmpty()) "" else "曲が始まったばかりなので、${tooLong.joinToString("と") { "$it 小節" }}は、まだ選べません。"
         byId<HTMLElement>("keep-save").classList.toggle("hidden", kept != null)
         byId<HTMLElement>("keep-open").classList.toggle("hidden", kept == null)
     }

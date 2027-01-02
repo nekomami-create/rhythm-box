@@ -27,7 +27,7 @@ enum class GuitarSound(
     POWER("ギター", 11.0, 2.5, 0.21),
 
     /** ハードロック向け。歪みが深く、低いほうが太い。 */
-    HEAVY("重いギター", 26.0, 5.0, 0.2),
+    HEAVY("ヘヴィ", 26.0, 5.0, 0.2),
 
     /** メロディを弾くギター。長く伸び、後ろにこだまが付く（[GuitarPedals]）。 */
     LEAD("リード", 26.0, 0.0, 0.138, GuitarKnobs(echo = GuitarPedals.LEAD_ECHO)),

@@ -105,7 +105,7 @@ internal object KnobScreen {
     /** つまみの無い音源の呼び名。 */
     private val plainName: String
         get() = when {
-            heard.soundSet.vocal -> heard.soundSet.label
+            heard.soundSet.vocal -> "「${heard.soundSet.label}」"
             mainSound(heard) == null -> "ゲーム機の音"
             else -> "標準の音"
         }
