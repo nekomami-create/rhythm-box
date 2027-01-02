@@ -157,9 +157,12 @@ internal class FmPlayer private constructor(private val ctx: dynamic, private va
             }
             window.setTimeout({ finish(false) }, LOAD_LIMIT_MS)
             try {
+                val version = kotlinx.browser.document.getElementById("home-version")?.textContent?.trim()
+                    ?.takeIf { it.isNotEmpty() && it != "@version@" }
+                val query = version?.let { "?v=${js("encodeURIComponent")(it)}" } ?: ""
                 val worklet = ctx.audioWorklet
-                worklet.addModule("fm-voices.js")
-                    .then({ worklet.addModule("fm-processor.js") })
+                worklet.addModule("fm-voices.js$query")
+                    .then({ worklet.addModule("fm-processor.js$query") })
                     .then({ finish(true) }, { finish(false) })
             } catch (e: Throwable) {
                 finish(false)

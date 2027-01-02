@@ -1605,8 +1605,13 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
     /** 曲のファイルを読み込んで、ライブラリに足す（今の曲は上書きしない）。 */
     fun importSongFile(source: Uri) {
         val message = runCatching {
-            val song = SongCodec.decodeSong(container.fileExporter.readText(source))
-                ?: error("Tanuki-boX の曲ファイルではないようです")
+            val text = container.fileExporter.readText(source)
+            val song = SongCodec.decodeSong(text)
+                ?: if (SongCodec.isFromNewerVersion(text)) {
+                    error("新しい版の Tanuki-boX で作られたファイルです。アプリを更新してから読み込んでください")
+                } else {
+                    error("Tanuki-boX の曲ファイルではないようです")
+                }
             stop()
             clearUndo()
             repository.addSong(song)
@@ -1641,8 +1646,13 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
      */
     fun importLibraryFile(source: Uri) {
         val message = runCatching {
-            val library = SongCodec.decode(container.fileExporter.readText(source))
-                ?: error("Tanuki-boX のファイルではないようです")
+            val text = container.fileExporter.readText(source)
+            val library = SongCodec.decode(text)
+                ?: if (SongCodec.isFromNewerVersion(text)) {
+                    error("新しい版の Tanuki-boX で作られたファイルです。アプリを更新してから読み込んでください")
+                } else {
+                    error("Tanuki-boX のファイルではないようです")
+                }
             require(library.songs.isNotEmpty()) { "曲が入っていません" }
             stop()
             clearUndo()

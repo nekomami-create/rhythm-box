@@ -17,7 +17,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
 <link rel="stylesheet" href="style.css?v=@version@" />
 <!-- 最初の音で待たせないよう、FM 音源と弦の束は先に取っておく（FmPlayer.kt）。 -->
-<link rel="preload" href="fm-voices.js" as="fetch" crossorigin="anonymous" />
+<link rel="preload" href="fm-voices.js?v=@version@" as="fetch" crossorigin="anonymous" />
 </head>
 <body>
 <header>
@@ -45,6 +45,7 @@
     <div><button id="guide-next" class="secondary" type="button"></button><button id="guide-quit" class="secondary" type="button">やめる</button></div>
   </div>
   <div id="tip" class="tip hidden"><p id="tip-text"></p><button id="tip-close" class="secondary" type="button">OK</button></div>
+  <div id="update-notice" class="tip hidden" role="status"><p>新しい版の Tanuki-boX があります。</p><div><button id="update-reload" class="secondary" type="button">再読み込み</button><button id="update-dismiss" class="secondary" type="button">あとで</button></div></div>
   <section id="screen-home" class="screen active">
     <div class="home-top">
       <h2>何をしますか？</h2>

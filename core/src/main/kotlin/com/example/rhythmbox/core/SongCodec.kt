@@ -1,6 +1,9 @@
 package com.example.rhythmbox.core
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /** 曲データ（ライブラリ）と JSON テキストの相互変換。 */
 object SongCodec {
@@ -28,6 +31,15 @@ object SongCodec {
     fun decode(text: String): SongLibrary? = runCatching {
         json.decodeFromString(SongLibrary.serializer(), text)
     }.getOrNull()?.let(::sanitize)
+
+    /** JSON 内の保存データ版数を先読みする。無ければ null。 */
+    fun peekSchemaVersion(text: String): Int? = runCatching {
+        json.parseToJsonElement(text).jsonObject["schemaVersion"]?.jsonPrimitive?.intOrNull
+    }.getOrNull()
+
+    /** いまのアプリより新しい版で書かれたデータか。 */
+    fun isFromNewerVersion(text: String): Boolean =
+        (peekSchemaVersion(text) ?: 0) > SongLibrary.CURRENT_SCHEMA_VERSION
 
     /**
      * 想定外の値（トラック数不足・範囲外の BPM など）を安全な形に整える。

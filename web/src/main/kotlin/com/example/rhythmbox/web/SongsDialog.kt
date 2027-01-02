@@ -104,7 +104,12 @@ object SongsDialog {
     private fun importSong(text: String) {
         val library = SongStore.read(text)
         if (library == null) {
-            message("読み込めませんでした。Tanuki-boX で書き出した曲のファイルを選んでください。", error = true)
+            val hint = if (SongCodec.isFromNewerVersion(text)) {
+                "読み込めませんでした。新しい版の Tanuki-boX で作られたファイルです。ページを再読み込みして最新版にしてから試してください。"
+            } else {
+                "読み込めませんでした。Tanuki-boX で書き出した曲のファイルを選んでください。"
+            }
+            message(hint, error = true)
             return
         }
         if (library.songs.size > 1) {
@@ -119,7 +124,12 @@ object SongsDialog {
     private fun restore(text: String) {
         val library = SongStore.read(text)
         if (library == null) {
-            message("読み込めませんでした。Tanuki-boX のバックアップのファイルを選んでください。", error = true)
+            val hint = if (SongCodec.isFromNewerVersion(text)) {
+                "読み込めませんでした。新しい版の Tanuki-boX で作られたファイルです。ページを再読み込みして最新版にしてから試してください。"
+            } else {
+                "読み込めませんでした。Tanuki-boX のバックアップのファイルを選んでください。"
+            }
+            message(hint, error = true)
             return
         }
         val here = SongStore.library.songs.map { it.id }.toSet()

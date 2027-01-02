@@ -1245,7 +1245,12 @@ data class Song(
 data class SongLibrary(
     val songs: List<Song> = emptyList(),
     val currentId: String? = null,
+    val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
 ) {
+    companion object {
+        const val CURRENT_SCHEMA_VERSION = 1
+    }
+
     fun current(): Song? = songs.firstOrNull { it.id == currentId } ?: songs.firstOrNull()
 
     fun replace(song: Song): SongLibrary {

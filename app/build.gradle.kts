@@ -12,15 +12,15 @@ android {
         applicationId = "com.example.rhythmbox"
         minSdk = 26
         targetSdk = 35
-        versionCode = 80
-        versionName = "1.80"
-
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
         // どの APK を入れたのかが分かるように、CI のビルド番号を埋め込む。
         // versionName は手で上げるので忘れると古いまま出る（実際に一度そうなった）。
         // こちらは CI が毎回入れるので、少なくとも「いつのビルドか」は必ず合う。
         val build = (project.findProperty("buildNumber") as String?)?.takeIf { it.isNotBlank() }
+        versionCode = 80 + (build?.toIntOrNull() ?: 0)
+        versionName = "1.80"
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
         buildConfigField("String", "BUILD_LABEL", "\"${build ?: "手元ビルド"}\"")
     }
 

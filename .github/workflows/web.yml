@@ -37,6 +37,9 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x ./gradlew
 
+      - name: Run core unit tests
+        run: ./gradlew :core:test --no-daemon
+
       # :web は core の Kotlin ソースをそのまま使う（core/build.gradle.kts は
       # 変えていないので :app の Android ビルドには影響しない）。
       - name: Build the web bundle

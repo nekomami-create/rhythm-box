@@ -39,6 +39,7 @@ fun main() {
         SoundMonitor.init()
         Tips.init()
         Tutorial.init()
+        UpdateNotice.init()
         HelpContent.render()
         MoonFace.prepare { if (currentScreen == "appreciate") AppreciationScreen.show() }
         // 鳴らしながら開く画面。

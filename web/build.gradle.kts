@@ -50,7 +50,7 @@ tasks.named<Copy>("jsProcessResources") {
     val version = providers.environmentVariable("APP_VERSION").orElse("開発版").get()
     inputs.property("appVersion", version)
     filteringCharset = "UTF-8"
-    filesMatching("index.html") { filter<ReplaceTokens>("tokens" to mapOf("version" to version)) }
+    filesMatching(listOf("index.html", "version.txt")) { filter<ReplaceTokens>("tokens" to mapOf("version" to version)) }
     from(project(":web-fm").tasks.named("jsBrowserDistribution")) {
         include("fm-voices.js", "fm-processor.js")
     }

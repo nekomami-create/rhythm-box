@@ -158,4 +158,21 @@ class SongCodecTest {
         assertNull(SongCodec.decodeSong("{\"これは\": \"曲ではない\""))
         assertNull(SongCodec.decodeSong(""))
     }
+
+    @Test
+    fun `schemaVersion defaults to 1 and detects files from newer versions`() {
+        val encoded = SongCodec.encode(library)
+        assertTrue(encoded.contains("\"schemaVersion\": ${SongLibrary.CURRENT_SCHEMA_VERSION}"))
+        assertEquals(SongLibrary.CURRENT_SCHEMA_VERSION, SongCodec.peekSchemaVersion(encoded))
+        assertTrue(!SongCodec.isFromNewerVersion(encoded))
+
+        val legacyJson = """{"songs":[{"id":"old","name":"旧形式"}],"currentId":"old"}"""
+        assertEquals(SongLibrary.CURRENT_SCHEMA_VERSION, SongCodec.decode(legacyJson)?.schemaVersion)
+        assertTrue(!SongCodec.isFromNewerVersion(legacyJson))
+
+        val newerJson = """{"schemaVersion":99,"songs":[{"id":"f","name":"未来","soundSet":"FUTURE_SYNTH"}]}"""
+        assertNull(SongCodec.decode(newerJson))
+        assertTrue(SongCodec.isFromNewerVersion(newerJson))
+        assertTrue(!SongCodec.isFromNewerVersion("{broken"))
+    }
 }
