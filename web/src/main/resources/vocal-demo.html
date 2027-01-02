@@ -1,0 +1,816 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>ボーカル / ハミング / コーラス 試作サンプル</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #141218;
+      --card: #1f1b24;
+      --border: #332c3d;
+      --text: #f3edf7;
+      --muted: #b6abbf;
+      --accent: #e9a16d;
+      --accent-dark: #2a180d;
+      --playing: #5ec29f;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px 16px 48px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      -webkit-tap-highlight-color: transparent;
+    }
+    main {
+      max-width: 560px;
+      margin: 0 auto;
+    }
+    h1 {
+      font-size: 20px;
+      margin: 0 0 6px;
+    }
+    .lead {
+      color: var(--muted);
+      font-size: 13px;
+      margin: 0 0 20px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 12px;
+    }
+    .card.playing {
+      border-color: var(--playing);
+    }
+    .card h2 {
+      font-size: 16px;
+      margin: 0 0 4px;
+      color: var(--accent);
+    }
+    .card.playing h2 {
+      color: var(--playing);
+    }
+    .card p {
+      font-size: 13px;
+      color: var(--muted);
+      margin: 0 0 12px;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    button.play-btn {
+      flex: 0 0 104px;
+      height: 44px;
+      border: none;
+      border-radius: 10px;
+      background: var(--accent);
+      color: var(--accent-dark);
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    button.play-btn:active {
+      opacity: 0.85;
+    }
+    button.play-btn.stop {
+      background: var(--playing);
+      color: #0e1e18;
+    }
+    .bar-wrap {
+      flex: 1;
+      height: 8px;
+      border-radius: 99px;
+      background: #2f2938;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.08s linear;
+    }
+    .card.playing .bar-fill {
+      background: var(--playing);
+    }
+    .status {
+      flex: 0 0 42px;
+      text-align: right;
+      font-size: 12px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .note {
+      margin-top: 20px;
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>ボーカル / ハミング / コーラス 試作サンプル</h1>
+    <p class="lead">録音なし・計算合成（フォルマント＋息ノイズ＋ゆらぎ）で作った 5 つの試作音です。ボタンを押すとその場で合成して再生します（FM7 → Em7 → Dm7 → CM7 / BPM 96 / 約 11.8 秒）。</p>
+    <div id="list"></div>
+    <p class="note">iPhone では消音モード（サイレントスイッチ）を解除してお試しください。一時的な試聴用ページです。</p>
+  </main>
+
+  <script>
+  (() => {
+    "use strict";
+
+    const BPM = 96.0;
+    const BEAT = 60.0 / BPM;
+    const BAR = BEAT * 4.0;
+    const TOTAL_SEC = BAR * 4.0 + 1.8;
+
+    const CHORDS = [
+      [53, 57, 60, 64], // FM7
+      [52, 55, 59, 62], // Em7
+      [50, 53, 57, 60], // Dm7
+      [48, 52, 55, 59], // CM7
+    ];
+
+    const midiHz = m => 440.0 * Math.pow(2.0, (m - 69) / 12.0);
+    const clamp = (x, lo, hi) => x < lo ? lo : (x > hi ? hi : x);
+
+    function makeRng(seed) {
+      let s = (seed | 0) || 1;
+      return () => {
+        s = (Math.imul(s, 1103515245) + 12345) | 0;
+        return ((s >>> 8) & 0xFFFFFF) / 16777216.0;
+      };
+    }
+
+    class Biquad {
+      constructor() {
+        this.b0 = 1; this.b1 = 0; this.b2 = 0; this.a1 = 0; this.a2 = 0;
+        this.x1 = 0; this.x2 = 0; this.y1 = 0; this.y2 = 0;
+      }
+      clear() { this.x1 = 0; this.x2 = 0; this.y1 = 0; this.y2 = 0; return this; }
+      next(x) {
+        const y = this.b0 * x + this.b1 * this.x1 + this.b2 * this.x2 - this.a1 * this.y1 - this.a2 * this.y2;
+        this.x2 = this.x1; this.x1 = x;
+        this.y2 = this.y1; this.y1 = y;
+        return y;
+      }
+      set(b0, b1, b2, a0, a1, a2) {
+        this.b0 = b0 / a0; this.b1 = b1 / a0; this.b2 = b2 / a0;
+        this.a1 = a1 / a0; this.a2 = a2 / a0;
+        return this;
+      }
+      bandPass(hz, q, rate) {
+        const w = 2 * Math.PI * Math.min(hz, rate * 0.45) / rate;
+        const c = Math.cos(w), alpha = Math.sin(w) / (2 * q);
+        return this.set(alpha, 0, -alpha, 1 + alpha, -2 * c, 1 - alpha);
+      }
+      lowPass(hz, q, rate) {
+        const w = 2 * Math.PI * Math.min(hz, rate * 0.45) / rate;
+        const c = Math.cos(w), alpha = Math.sin(w) / (2 * q);
+        return this.set((1 - c) / 2, 1 - c, (1 - c) / 2, 1 + alpha, -2 * c, 1 - alpha);
+      }
+      highPass(hz, q, rate) {
+        const w = 2 * Math.PI * Math.min(hz, rate * 0.45) / rate;
+        const c = Math.cos(w), alpha = Math.sin(w) / (2 * q);
+        return this.set((1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + alpha, -2 * c, 1 - alpha);
+      }
+    }
+
+    const PRESETS = {
+      HUM: {
+        formants: [260, 1020, 2250, 3200],
+        qs: [6.0, 8.0, 10.0, 12.0],
+        formantGains: [1.65, 0.52, 0.32, 0.14],
+        sineMix: 0.42,
+        glottalTiltHz: 420.0,
+        breath: 0.025,
+        breathAttack: 0.04,
+        chestGain: 0.35,
+        singers: 1,
+        formantSpread: 0.0,
+        detune: 0.0,
+        vibRate: 5.1,
+        vibDelay: 0.22,
+        vibDepth: 0.18,
+        attack: 0.085,
+        release: 0.28,
+        panWidth: 0.0,
+        reverbSend: 0.42,
+        chorusSend: 0.0,
+        scoopSemitones: 0.42,
+        glideSeconds: 0.048,
+      },
+      WHISPER_OOH: {
+        formants: [325, 810, 2480, 3450],
+        qs: [6.0, 8.5, 11.0, 12.0],
+        formantGains: [1.55, 0.78, 0.42, 0.20],
+        sineMix: 0.22,
+        glottalTiltHz: 620.0,
+        breath: 0.095,
+        breathAttack: 0.16,
+        chestGain: 0.18,
+        singers: 2,
+        formantSpread: 0.03,
+        detune: 0.04,
+        vibRate: 5.3,
+        vibDelay: 0.20,
+        vibDepth: 0.16,
+        attack: 0.09,
+        release: 0.32,
+        panWidth: 0.28,
+        reverbSend: 0.52,
+        chorusSend: 0.14,
+        scoopSemitones: 0.35,
+        glideSeconds: 0.045,
+      },
+      CHORUS_OOH: {
+        formants: [385, 840, 2520, 3450],
+        qs: [6.5, 9.0, 12.0, 12.0],
+        formantGains: [1.45, 0.85, 0.48, 0.22],
+        sineMix: 0.18,
+        glottalTiltHz: 720.0,
+        breath: 0.06,
+        breathAttack: 0.07,
+        chestGain: 0.20,
+        singers: 4,
+        formantSpread: 0.07,
+        detune: 0.10,
+        vibRate: 4.9,
+        vibDelay: 0.28,
+        vibDepth: 0.14,
+        attack: 0.26,
+        release: 0.65,
+        panWidth: 0.78,
+        reverbSend: 0.62,
+        chorusSend: 0.22,
+        scoopSemitones: 0.0,
+        glideSeconds: 0.04,
+      },
+      CHOIR_AAH: {
+        formants: [690, 1190, 2720, 3580],
+        qs: [7.0, 9.0, 12.0, 12.0],
+        formantGains: [1.30, 1.05, 0.55, 0.26],
+        sineMix: 0.10,
+        glottalTiltHz: 950.0,
+        breath: 0.05,
+        breathAttack: 0.06,
+        chestGain: 0.34,
+        singers: 4,
+        formantSpread: 0.08,
+        detune: 0.11,
+        vibRate: 4.8,
+        vibDelay: 0.30,
+        vibDepth: 0.15,
+        attack: 0.28,
+        release: 0.75,
+        panWidth: 0.82,
+        reverbSend: 0.68,
+        chorusSend: 0.24,
+        scoopSemitones: 0.0,
+        glideSeconds: 0.04,
+      },
+    };
+
+    class Singer {
+      constructor() {
+        this.f = [new Biquad(), new Biquad(), new Biquad(), new Biquad()];
+        this.breathFilter = new Biquad();
+        this.chestFilter = new Biquad();
+        this.hpFilter = new Biquad();
+        this.phase = 0;
+        this.glottal = 0;
+        this.driftPhase = 0;
+        this.driftRate = 0.3;
+        this.vibPhase = 0;
+        this.vibRate = 5.0;
+        this.detuneSemis = 0;
+        this.pan = 0;
+        this.currentHz = 220;
+        this.startHz = 220;
+        this.targetHz = 220;
+        this.noteTime = 0;
+        this.noteDur = 1;
+        this.isLegato = false;
+        this.rng = makeRng(1);
+      }
+
+      configure(preset, index, total, seed, rate) {
+        this.rng = makeRng(seed + index * 97 + 13);
+        const norm = total <= 1 ? 0.0 : (index / (total - 1)) * 2.0 - 1.0;
+        const formantScale = 1.0 + norm * preset.formantSpread + (this.rng() - 0.5) * preset.formantSpread * 0.35;
+        this.detuneSemis = norm * preset.detune + (this.rng() - 0.5) * preset.detune * 0.4;
+        this.pan = norm * preset.panWidth;
+        this.vibRate = preset.vibRate + (this.rng() - 0.5) * 0.9;
+        this.vibPhase = this.rng();
+        this.driftRate = 0.22 + this.rng() * 0.25;
+        this.driftPhase = this.rng();
+        this.phase = this.rng();
+        this.glottal = 0;
+
+        for (let k = 0; k < 4; k++) {
+          this.f[k].bandPass(preset.formants[k] * formantScale, preset.qs[k], rate).clear();
+        }
+        this.breathFilter.bandPass(2100.0 * (0.9 + 0.2 * this.rng()), 1.0, rate).clear();
+        this.chestFilter.lowPass(250.0, 0.85, rate).clear();
+        this.hpFilter.highPass(90.0, 0.707, rate).clear();
+      }
+
+      startNote(hz, dur, legato, preset) {
+        this.targetHz = hz;
+        this.isLegato = legato;
+        this.startHz = legato ? this.currentHz : hz * Math.pow(2.0, -preset.scoopSemitones / 12.0);
+        this.noteTime = 0.0;
+        this.noteDur = dur;
+      }
+
+      render(preset, L, R, startFrame, frames, gain, rate, isFirstOnset, isLastRelease) {
+        const left = gain * Math.sqrt(0.5 * (1.0 - this.pan));
+        const right = gain * Math.sqrt(0.5 * (1.0 + this.pan));
+        const tiltAlpha = 1.0 - Math.exp(-2.0 * Math.PI * preset.glottalTiltHz / rate);
+        const dt = 1.0 / rate;
+        const glideTime = this.isLegato ? preset.glideSeconds : Math.max(0.055, preset.glideSeconds * 1.4);
+        const attackTime = (this.isLegato && !isFirstOnset) ? Math.min(preset.attack, 0.045) : preset.attack;
+        const releaseTime = isLastRelease ? preset.release : Math.min(preset.release, 0.09);
+        const end = Math.min(L.length, startFrame + frames);
+        const fg = preset.formantGains;
+        const f0 = this.f[0], f1 = this.f[1], f2 = this.f[2], f3 = this.f[3];
+        const bf = this.breathFilter, cf = this.chestFilter, hf = this.hpFilter;
+        const rng = this.rng;
+        const sineMix = preset.sineMix, oneMinusSine = 1.0 - sineMix;
+        const chestGain = preset.chestGain;
+        const breath = preset.breath, breathAttack = preset.breathAttack;
+        const vibDelay = preset.vibDelay, vibDepth = preset.vibDepth;
+        const relTau = Math.max(0.01, releaseTime * 0.35);
+
+        let phase = this.phase;
+        let glottal = this.glottal;
+        let vibPhase = this.vibPhase;
+        let driftPhase = this.driftPhase;
+        let t = this.noteTime;
+        let currentHz = this.currentHz;
+
+        for (let idx = startFrame; idx < end; idx++) {
+          const gp = clamp(t / glideTime, 0.0, 1.0);
+          const sg = gp * gp * (3.0 - 2.0 * gp);
+          const baseHz = this.startHz + (this.targetHz - this.startHz) * sg;
+          currentHz = baseHz;
+
+          const vibRamp = clamp((t - vibDelay) / 0.24, 0.0, 1.0);
+          const vib = vibDepth * vibRamp * Math.sin(2.0 * Math.PI * vibPhase);
+          vibPhase += this.vibRate * dt;
+          if (vibPhase >= 1.0) vibPhase -= 1.0;
+
+          const drift = 0.03 * Math.sin(2.0 * Math.PI * driftPhase);
+          driftPhase += this.driftRate * dt;
+          if (driftPhase >= 1.0) driftPhase -= 1.0;
+
+          const hz = baseHz * Math.pow(2.0, (this.detuneSemis + vib + drift) / 12.0);
+          const step = clamp(hz / rate, 1e-5, 0.45);
+
+          let saw = 2.0 * phase - 1.0;
+          if (phase < step) {
+            const z = phase / step;
+            saw += z + z - z * z - 1.0;
+          } else if (phase > 1.0 - step) {
+            const z = (phase - 1.0) / step;
+            saw += z * z + z + z + 1.0;
+          }
+          const sine = Math.sin(2.0 * Math.PI * phase);
+          phase += step;
+          if (phase >= 1.0) phase -= 1.0;
+
+          glottal += tiltAlpha * (saw - glottal);
+          const voiced = glottal * oneMinusSine + sine * sineMix;
+
+          const airEnv = breath + breathAttack * Math.exp(-t / 0.09);
+          const air = bf.next(rng() * 2.0 - 1.0) * airEnv;
+          const src = voiced + air;
+
+          let y = f0.next(src) * fg[0] - f1.next(src) * fg[1] + f2.next(src) * fg[2] - f3.next(src) * fg[3];
+          if (chestGain > 0.0) y += cf.next(voiced) * chestGain;
+          y = hf.next(y);
+
+          const atk = attackTime > 0.0 ? clamp(t / attackTime, 0.0, 1.0) : 1.0;
+          const env = (atk * atk * (3.0 - 2.0 * atk)) * (t > this.noteDur ? Math.exp(-(t - this.noteDur) / relTau) : 1.0);
+          const sample = y * env;
+          L[idx] += sample * left;
+          R[idx] += sample * right;
+
+          t += dt;
+        }
+
+        this.phase = phase;
+        this.glottal = glottal;
+        this.vibPhase = vibPhase;
+        this.driftPhase = driftPhase;
+        this.noteTime = t;
+        this.currentHz = currentHz;
+      }
+    }
+
+    function applyHall(inL, inR, rate, chorusAmt, roomAmt) {
+      const n = inL.length;
+      const outL = new Float32Array(n);
+      const outR = new Float32Array(n);
+
+      // Gentle stereo chorus
+      const cLen = Math.max(128, Math.floor(rate * 0.05));
+      const cBufL = new Float32Array(cLen);
+      const cBufR = new Float32Array(cLen);
+      let cw = 0;
+
+      // 8-line FDN reverb inspired by GuitarPedals / LiveKit Room
+      const baseDelays = [887, 1051, 1213, 1427, 1613, 1811, 2003, 2269];
+      const rt60 = 0.8 + roomAmt * 2.2;
+      const lines = baseDelays.map(d => new Float32Array(Math.max(1, Math.floor(d * rate / 44100))));
+      const gains = lines.map(l => Math.pow(10, -3.0 * l.length / (rate * rt60)));
+      const heads = new Int32Array(lines.length);
+      const dark = new Float64Array(lines.length);
+      const now = new Float64Array(lines.length);
+      const damp = 0.42;
+      const wet = roomAmt * 0.42;
+      const dryGain = 1.0;
+
+      const hp = new Biquad().highPass(180, 0.7, rate);
+
+      for (let i = 0; i < n; i++) {
+        let dl = inL[i], dr = inR[i];
+        if (chorusAmt > 0) {
+          cBufL[cw] = dl;
+          cBufR[cw] = dr;
+          const t = i / rate;
+          const dL = rate * (0.014 + 0.004 * Math.sin(2 * Math.PI * 0.75 * t));
+          const dR = rate * (0.016 + 0.004 * Math.cos(2 * Math.PI * 0.62 * t));
+          const idxL = (cw - dL + cLen * 2) % cLen;
+          const idxR = (cw - dR + cLen * 2) % cLen;
+          const i0L = Math.floor(idxL), fL = idxL - i0L;
+          const i0R = Math.floor(idxR), fR = idxR - i0R;
+          const sL = cBufL[i0L] * (1 - fL) + cBufL[(i0L + 1) % cLen] * fL;
+          const sR = cBufR[i0R] * (1 - fR) + cBufR[(i0R + 1) % cLen] * fR;
+          dl = dl * (1 - chorusAmt * 0.35) + sL * (chorusAmt * 0.45);
+          dr = dr * (1 - chorusAmt * 0.35) + sR * (chorusAmt * 0.45);
+          cw = (cw + 1) % cLen;
+        }
+
+        const fed = hp.next(0.5 * (dl + dr));
+        let sum = 0;
+        for (let k = 0; k < 8; k++) {
+          const v = lines[k][heads[k]];
+          now[k] = v;
+          sum += v;
+        }
+        const mix = sum * 0.25;
+        for (let k = 0; k < 8; k++) {
+          dark[k] += damp * (now[k] - mix - dark[k]);
+          lines[k][heads[k]] = fed * (k % 2 === 0 ? 0.5 : -0.5) + dark[k] * gains[k];
+          heads[k] = (heads[k] + 1) % lines[k].length;
+        }
+        const revL = now[0] + now[2] - now[4] + now[6];
+        const revR = now[1] - now[3] + now[5] + now[7];
+        outL[i] = dl * dryGain + revL * wet;
+        outR[i] = dr * dryGain + revR * wet;
+      }
+      return [outL, outR];
+    }
+
+    function normalizeStereo(L, R, targetPeak = 0.78) {
+      let peak = 0;
+      for (let i = 0; i < L.length; i++) {
+        const a = Math.abs(L[i]);
+        const b = Math.abs(R[i]);
+        if (a > peak) peak = a;
+        if (b > peak) peak = b;
+      }
+      const g = peak > 1e-6 ? targetPeak / peak : 1.0;
+      for (let i = 0; i < L.length; i++) {
+        L[i] = clamp(L[i] * g, -1, 1);
+        R[i] = clamp(R[i] * g, -1, 1);
+      }
+      return peak * g;
+    }
+
+    function melodyEvents() {
+      const b = BEAT;
+      const raw = [
+        [69, 0.0, 0.95 * b],
+        [72, 1.0 * b, 0.95 * b],
+        [76, 2.0 * b, 1.40 * b],
+        [72, 3.5 * b, 0.45 * b],
+        [74, BAR + 0.0, 1.45 * b],
+        [71, BAR + 1.5 * b, 0.95 * b],
+        [67, BAR + 2.5 * b, 1.35 * b],
+        [69, 2 * BAR + 0.0, 0.95 * b],
+        [65, 2 * BAR + 1.0 * b, 0.95 * b],
+        [69, 2 * BAR + 2.0 * b, 0.95 * b],
+        [72, 2 * BAR + 3.0 * b, 0.95 * b],
+        [71, 3 * BAR + 0.0, 0.95 * b],
+        [67, 3 * BAR + 1.0 * b, 0.95 * b],
+        [64, 3 * BAR + 2.0 * b, 2.20 * b],
+      ];
+      return raw.map(([midi, start, dur], idx) => ({
+        midi, start, dur, legato: idx > 0 && idx !== 4 && idx !== 7 && idx !== 11,
+      }));
+    }
+
+    function renderMelody(preset, totalFrames, rate, seed) {
+      const L = new Float32Array(totalFrames);
+      const R = new Float32Array(totalFrames);
+      const events = melodyEvents();
+      const singers = [];
+      for (let s = 0; s < preset.singers; s++) {
+        const sg = new Singer();
+        sg.configure(preset, s, preset.singers, seed, rate);
+        singers.push(sg);
+      }
+      const g = 1.0 / Math.sqrt(preset.singers);
+      for (let eIdx = 0; eIdx < events.length; eIdx++) {
+        const ev = events[eIdx];
+        const hz = midiHz(ev.midi);
+        const startFrame = Math.floor(ev.start * rate);
+        const tailSec = eIdx === events.length - 1 ? preset.release * 1.8 : 0.14;
+        const durFrames = Math.min(totalFrames - startFrame, Math.floor((ev.dur + tailSec) * rate));
+        if (durFrames <= 0) continue;
+        for (const sg of singers) {
+          sg.startNote(hz, ev.dur, ev.legato, preset);
+          sg.render(preset, L, R, startFrame, durFrames, g, rate, eIdx === 0, eIdx === events.length - 1);
+        }
+      }
+      return applyHall(L, R, rate, preset.chorusSend, preset.reverbSend);
+    }
+
+    function renderChords(preset, totalFrames, rate, seed) {
+      const L = new Float32Array(totalFrames);
+      const R = new Float32Array(totalFrames);
+      const scale = 1.0 / Math.sqrt(4.0 * preset.singers);
+      for (let barIdx = 0; barIdx < CHORDS.length; barIdx++) {
+        const chord = CHORDS[barIdx];
+        const startFrame = Math.floor(barIdx * BAR * rate);
+        const durSec = BAR * 0.96;
+        const durFrames = Math.min(totalFrames - startFrame, Math.floor((durSec + preset.release * 2.0) * rate));
+        if (durFrames <= 0) continue;
+        for (let vIdx = 0; vIdx < chord.length; vIdx++) {
+          const hz = midiHz(chord[vIdx]);
+          for (let sIdx = 0; sIdx < preset.singers; sIdx++) {
+            const sg = new Singer();
+            sg.configure(preset, sIdx, preset.singers, seed + barIdx * 31 + vIdx * 11, rate);
+            sg.startNote(hz, durSec, false, preset);
+            sg.render(preset, L, R, startFrame, durFrames, scale, rate, true, true);
+          }
+        }
+      }
+      return applyHall(L, R, rate, preset.chorusSend, preset.reverbSend);
+    }
+
+    function renderFmBacking(totalFrames, rate) {
+      const L = new Float32Array(totalFrames);
+      const R = new Float32Array(totalFrames);
+      const dt = 1.0 / rate;
+      for (let barIdx = 0; barIdx < CHORDS.length; barIdx++) {
+        const chord = CHORDS[barIdx];
+        const startFrame = Math.floor(barIdx * BAR * rate);
+        const gateSec = BAR * 0.92;
+        const frames = Math.min(totalFrames - startFrame, Math.floor(BAR * 1.15 * rate));
+        // Soft FM electric piano chords
+        for (const midi of chord) {
+          const hz = midiHz(midi);
+          let p = 0;
+          const modHz = hz * 1.0;
+          let mp = 0;
+          for (let i = 0; i < frames; i++) {
+            const t = i * dt;
+            const atk = clamp(t / 0.008, 0, 1);
+            const dec = Math.exp(-t / 1.4);
+            const rel = t > gateSec ? Math.exp(-(t - gateSec) / 0.14) : 1.0;
+            const idx = (1.6 * Math.exp(-t / 0.45) + 0.25) * dec;
+            const val = Math.sin(2 * Math.PI * p + idx * Math.sin(2 * Math.PI * mp)) * atk * dec * rel * 0.16;
+            p += hz * dt; if (p >= 1) p -= 1;
+            mp += modHz * dt; if (mp >= 1) mp -= 1;
+            L[startFrame + i] += val;
+            R[startFrame + i] += val;
+          }
+        }
+        // Soft FM bass root
+        const bHz = midiHz(chord[0] - 12);
+        let bp = 0, bmp = 0;
+        for (let i = 0; i < frames; i++) {
+          const t = i * dt;
+          const atk = clamp(t / 0.006, 0, 1);
+          const dec = Math.exp(-t / 1.8);
+          const rel = t > gateSec ? Math.exp(-(t - gateSec) / 0.09) : 1.0;
+          const idx = 1.4 * Math.exp(-t / 0.22) + 0.35;
+          const val = Math.sin(2 * Math.PI * bp + idx * Math.sin(2 * Math.PI * bmp)) * atk * dec * rel * 0.28;
+          bp += bHz * dt; if (bp >= 1) bp -= 1;
+          bmp += bHz * dt; if (bmp >= 1) bmp -= 1;
+          L[startFrame + i] += val;
+          R[startFrame + i] += val;
+        }
+      }
+      return applyHall(L, R, rate, 0.08, 0.30);
+    }
+
+    const SAMPLES = [
+      {
+        id: "hum",
+        title: "1. ハミング・ソロ（んー）",
+        desc: "口を閉じた鼻歌っぽい柔らかいソロメロディ（1 人）。レガートと遅れて入るビブラート付き。",
+        render(rate) {
+          const n = Math.floor(TOTAL_SEC * rate);
+          const [L, R] = renderMelody(PRESETS.HUM, n, rate, 101);
+          normalizeStereo(L, R, 0.78);
+          return [L, R];
+        },
+      },
+      {
+        id: "whisper",
+        title: "2. ウィスパー「うー / ふー」ソロ",
+        desc: "息の混ざった「うー / ふー」系のメロディ（2 人をわずかにずらして厚みを追加）。",
+        render(rate) {
+          const n = Math.floor(TOTAL_SEC * rate);
+          const [L, R] = renderMelody(PRESETS.WHISPER_OOH, n, rate, 202);
+          normalizeStereo(L, R, 0.78);
+          return [L, R];
+        },
+      },
+      {
+        id: "ooh",
+        title: "3. コーラス「うー / おー」（和音）",
+        desc: "和音 1 音につき 4 人ぶんを重ねて左右に広げた、柔らかい背景コーラス。",
+        render(rate) {
+          const n = Math.floor(TOTAL_SEC * rate);
+          const [L, R] = renderChords(PRESETS.CHORUS_OOH, n, rate, 303);
+          normalizeStereo(L, R, 0.78);
+          return [L, R];
+        },
+      },
+      {
+        id: "aah",
+        title: "4. クワイア「あー」（和音）",
+        desc: "口を開けた「あー」の広がりのある合唱パッド。胸の響きと深めの残響付き。",
+        render(rate) {
+          const n = Math.floor(TOTAL_SEC * rate);
+          const [L, R] = renderChords(PRESETS.CHOIR_AAH, n, rate, 404);
+          normalizeStereo(L, R, 0.78);
+          return [L, R];
+        },
+      },
+      {
+        id: "mix",
+        title: "5. ミックスデモ（エレピ＋ベース＋コーラス＋メロディ）",
+        desc: "FM エレピとベースに、コーラス「うー」とウィスパー「うー」のメロディを重ねた例です。",
+        render(rate) {
+          const n = Math.floor(TOTAL_SEC * rate);
+          const [bL, bR] = renderFmBacking(n, rate);
+          const [pL, pR] = renderChords(PRESETS.CHORUS_OOH, n, rate, 505);
+          const [lL, lR] = renderMelody(PRESETS.WHISPER_OOH, n, rate, 606);
+          normalizeStereo(bL, bR, 0.55);
+          normalizeStereo(pL, pR, 0.36);
+          normalizeStereo(lL, lR, 0.62);
+          const L = new Float32Array(n);
+          const R = new Float32Array(n);
+          for (let i = 0; i < n; i++) {
+            L[i] = bL[i] * 0.72 + pL[i] * 0.62 + lL[i] * 0.88;
+            R[i] = bR[i] * 0.72 + pR[i] * 0.62 + lR[i] * 0.88;
+          }
+          normalizeStereo(L, R, 0.78);
+          return [L, R];
+        },
+      },
+    ];
+
+    let audioCtx = null;
+    const cache = new Map();
+    let current = null;
+    let rafId = 0;
+    const listEl = document.getElementById("list");
+    const uiMap = new Map();
+
+    function ensureContext() {
+      if (navigator.audioSession && navigator.audioSession.type !== "playback") {
+        try { navigator.audioSession.type = "playback"; } catch (_) {}
+      }
+      if (!audioCtx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioCtx();
+      }
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function stopCurrent() {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (!current) return;
+      const { id, src } = current;
+      current = null;
+      try { src.onended = null; src.stop(); } catch (_) {}
+      const ui = uiMap.get(id);
+      if (ui) {
+        ui.card.classList.remove("playing");
+        ui.btn.textContent = "再生";
+        ui.btn.classList.remove("stop");
+        ui.fill.style.width = "0%";
+        ui.status.textContent = "";
+      }
+    }
+
+    function getBuffer(sample, ctx) {
+      if (cache.has(sample.id)) return cache.get(sample.id);
+      const [L, R] = sample.render(ctx.sampleRate);
+      const buf = ctx.createBuffer(2, L.length, ctx.sampleRate);
+      buf.copyToChannel(L, 0);
+      buf.copyToChannel(R, 1);
+      cache.set(sample.id, buf);
+      return buf;
+    }
+
+    function playSample(sample) {
+      const ctx = ensureContext();
+      if (current && current.id === sample.id) {
+        stopCurrent();
+        return;
+      }
+      stopCurrent();
+      const ui = uiMap.get(sample.id);
+      if (!cache.has(sample.id)) ui.status.textContent = "生成中";
+      const buf = getBuffer(sample, ctx);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      const startAt = ctx.currentTime;
+      const duration = buf.duration;
+      current = { id: sample.id, src, startAt, duration };
+      ui.card.classList.add("playing");
+      ui.btn.textContent = "停止";
+      ui.btn.classList.add("stop");
+
+      src.onended = () => {
+        if (current && current.src === src) stopCurrent();
+      };
+      src.start(startAt);
+
+      const tick = () => {
+        if (!current || current.src !== src) return;
+        const elapsed = Math.max(0, ctx.currentTime - startAt);
+        const pct = Math.min(100, (elapsed / duration) * 100);
+        ui.fill.style.width = pct.toFixed(1) + "%";
+        ui.status.textContent = elapsed.toFixed(1) + "s";
+        rafId = requestAnimationFrame(tick);
+      };
+      rafId = requestAnimationFrame(tick);
+    }
+
+    for (const sample of SAMPLES) {
+      const card = document.createElement("section");
+      card.className = "card";
+      card.innerHTML =
+        `<h2>${sample.title}</h2>` +
+        `<p>${sample.desc}</p>` +
+        `<div class="controls">` +
+        `<button class="play-btn" type="button" id="btn-${sample.id}">再生</button>` +
+        `<div class="bar-wrap"><div class="bar-fill"></div></div>` +
+        `<span class="status"></span>` +
+        `</div>`;
+      const btn = card.querySelector("button");
+      const fill = card.querySelector(".bar-fill");
+      const status = card.querySelector(".status");
+      btn.addEventListener("click", () => playSample(sample));
+      uiMap.set(sample.id, { card, btn, fill, status });
+      listEl.appendChild(card);
+    }
+
+    // Expose hook for automated verification
+    window.__vocalDemo = {
+      samples: () => SAMPLES.map(s => s.id),
+      stats(id) {
+        const buf = cache.get(id);
+        if (!buf) return null;
+        const L = buf.getChannelData(0);
+        const R = buf.getChannelData(1);
+        let peak = 0, sumSq = 0, bad = 0;
+        for (let i = 0; i < L.length; i++) {
+          const l = L[i], r = R[i];
+          if (!Number.isFinite(l) || !Number.isFinite(r)) { bad++; continue; }
+          peak = Math.max(peak, Math.abs(l), Math.abs(r));
+          sumSq += l * l + r * r;
+        }
+        return { duration: +buf.duration.toFixed(2), rate: buf.sampleRate, peak: +peak.toFixed(3), rms: +Math.sqrt(sumSq / (L.length * 2)).toFixed(4), bad };
+      },
+    };
+  })();
+  </script>
+</body>
+</html>

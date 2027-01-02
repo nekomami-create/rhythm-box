@@ -274,4 +274,18 @@ class NaturalProgressionTest {
         assertEquals(listOf("Dm7", "G7", "Dm7", "G7"), labels(ProgressionTemplate.GROOVE, MusicKey(0)))
         assertEquals(listOf("Am7", "D7", "Am7", "D7"), labels(ProgressionTemplate.GROOVE, MusicKey(9, Scale.DORIAN)))
     }
+
+    @Test
+    fun `the PS progressions spell out their chords and slash bass`() {
+        val bbMajor = MusicKey(10, Scale.MAJOR)
+        val gMinor = MusicKey(7, Scale.NATURAL_MINOR)
+        for (key in listOf(bbMajor, gMinor)) {
+            assertEquals("D# | F6 | Gm | F6 | D# | F | Dm D/F# | Gm F", spelled(ProgressionTemplate.PS_INTRO, key))
+            assertEquals("D# | F | Gm | A#M7", spelled(ProgressionTemplate.PS_A, key))
+            assertEquals("Cm7 | Dm7 | D# | F | Cm7 | Dm7 | D# F | Dm7", spelled(ProgressionTemplate.PS_B, key))
+        }
+        val slash = ProgressionTemplate.PS_INTRO.changes(bbMajor)[6].single().chord
+        assertEquals("D/F#", slash.name)
+        assertEquals(6, Bassline.noteAt(slash, ProgressionTemplate.PS_INTRO.chords(bbMajor)[7], 0, true, BassStyle.ROOT).mod(12))
+    }
 }

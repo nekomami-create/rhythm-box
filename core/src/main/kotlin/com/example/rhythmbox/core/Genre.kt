@@ -30,8 +30,14 @@ data class ProgressionTemplate(
     /** どの和音でも、ベースは主音から動かない（D/E のような分数コードになる）。 */
     val pedal: Boolean = false,
 ) {
-    /** [bar] 小節目（0 始まり）の [step] から、[degree] 度の和音に変わる。[quality] が null なら音階どおりの響き。 */
-    data class Passing(val bar: Int, val step: Int, val degree: Int, val quality: ChordQuality? = null)
+    /** [bar] 小節目（0 始まり）の [step] から、[degree] 度の和音に変わる。[quality] が null なら音階どおりの響き。[bassOffset] はルートからの半音。 */
+    data class Passing(
+        val bar: Int,
+        val step: Int,
+        val degree: Int,
+        val quality: ChordQuality? = null,
+        val bassOffset: Int? = null,
+    )
 
     /**
      * 2 ブロックに収まらない、長い型か（12 小節のブルース）。途中で切ると別の進行に
@@ -65,7 +71,11 @@ data class ProgressionTemplate(
             passing.filter { it.bar == bar }.sortedBy { it.step }
                 .map {
                     val chord = diatonic[it.degree]
-                    MelodyGenerator.ChordChange(chord.copy(quality = it.quality ?: chord.quality).over(key), it.step)
+                    val built = chord.copy(
+                        quality = it.quality ?: chord.quality,
+                        bass = it.bassOffset?.let { offset -> (chord.root + offset).mod(12) },
+                    ).over(key)
+                    MelodyGenerator.ChordChange(built, it.step)
                 }
         }
     }
@@ -413,6 +423,35 @@ data class ProgressionTemplate(
             scale = Scale.NATURAL_MINOR,
         )
 
+        /** IV - V6 - vi - V6 - IV - V - iii III/♯V - vi V。分数コードの半音上行で切なさを出す導入の形。 */
+        val PS_INTRO = ProgressionTemplate(
+            "PS進行（前奏）",
+            listOf(3, 4, 5, 4, 3, 4, 2, 5),
+            listOf(null, ChordQuality.SIXTH, null, ChordQuality.SIXTH, null, null, null, null),
+            scale = Scale.MAJOR,
+            passing = listOf(Passing(6, 8, 2, ChordQuality.MAJOR, bassOffset = 4), Passing(7, 8, 4)),
+        )
+
+        /** IV - V - vi - IM7。前へ進みながら、終わりを IM7 で柔らかく受ける形。 */
+        val PS_A = ProgressionTemplate(
+            "PS進行（Aメロ）",
+            listOf(3, 4, 5, 0),
+            listOf(null, null, null, ChordQuality.MAJOR_SEVENTH),
+            scale = Scale.MAJOR,
+        )
+
+        /** ii7 - iii7 - IV - V - ii7 - iii7 - IV V - iii7。順次上行を繰り返して、最後に iii7 へ抜ける形。 */
+        val PS_B = ProgressionTemplate(
+            "PS進行（Bメロ）",
+            listOf(1, 2, 3, 4, 1, 2, 3, 2),
+            listOf(
+                ChordQuality.MINOR_SEVENTH, ChordQuality.MINOR_SEVENTH, null, null,
+                ChordQuality.MINOR_SEVENTH, ChordQuality.MINOR_SEVENTH, null, ChordQuality.MINOR_SEVENTH,
+            ),
+            scale = Scale.MAJOR,
+            passing = listOf(Passing(6, 8, 4)),
+        )
+
         /**
          * iv7 - ♭VII7 - ♭IIIM7 - ♭VIM7 - iiø - V7 - i - i。「枯葉」の形。
          * 5 度ずつ下り続けて、8 小節かけて短調へ着く。
@@ -750,6 +789,9 @@ enum class Genre(
             ProgressionTemplate.BLUES,
             ProgressionTemplate.SEYMOUR_BREAK,
             ProgressionTemplate.ANCIENTS_BREAK,
+            ProgressionTemplate.PS_INTRO,
+            ProgressionTemplate.PS_A,
+            ProgressionTemplate.PS_B,
         ),
         MelodyDensity.NORMAL,
         // ギターの下で、ルートを 8 分で弾き続ける。
@@ -805,6 +847,9 @@ enum class Genre(
             ProgressionTemplate.SEYMOUR_BREAK,
             ProgressionTemplate.ANCIENTS_LOOP,
             ProgressionTemplate.ANCIENTS_BREAK,
+            ProgressionTemplate.PS_INTRO,
+            ProgressionTemplate.PS_A,
+            ProgressionTemplate.PS_B,
         ),
         MelodyDensity.NORMAL,
         seventhChance = 0.25,
@@ -894,6 +939,8 @@ enum class Genre(
             ProgressionTemplate.SEYMOUR_LOOP,
             ProgressionTemplate.SEYMOUR_BREAK,
             ProgressionTemplate.ANCIENTS_LOOP,
+            ProgressionTemplate.PS_A,
+            ProgressionTemplate.PS_B,
         ),
         MelodyDensity.BUSY,
         // 少しだけ色を付ける。素の三和音だと、速さのわりに平たく聞こえる。
@@ -936,6 +983,9 @@ enum class Genre(
             ProgressionTemplate.SEYMOUR_BREAK,
             ProgressionTemplate.ANCIENTS_LOOP,
             ProgressionTemplate.ANCIENTS_BREAK,
+            ProgressionTemplate.PS_INTRO,
+            ProgressionTemplate.PS_A,
+            ProgressionTemplate.PS_B,
         ),
         MelodyDensity.BUSY,
         // 素の三和音だと速さに音の情報量が追いつかない。色を付けて密度を出す。
