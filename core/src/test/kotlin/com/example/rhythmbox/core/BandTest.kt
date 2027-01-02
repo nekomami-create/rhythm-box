@@ -33,15 +33,17 @@ class BandTest {
         val city = song(Genre.CITY_POP)
         assertEquals(Triple(SoundSet.CITY, DrumKit.LIVE, ToneSynth.LeadVoice.FM_EPIANO), Triple(city.soundSet, city.drumKit, city.leadVoice))
         val vocaloid = song(Genre.VOCALOID)
-        assertEquals(Triple(SoundSet.VOCALOID, DrumKit.LIVE, ToneSynth.LeadVoice.FM_BRASS), Triple(vocaloid.soundSet, vocaloid.drumKit, vocaloid.leadVoice))
+        assertEquals(Triple(SoundSet.VOCALOID, DrumKit.LIVE, ToneSynth.LeadVoice.VOCAL_SYNTH), Triple(vocaloid.soundSet, vocaloid.drumKit, vocaloid.leadVoice))
+        val danmaku = GameScene.DANMAKU.recipe().let { SongBuilder.build(SongEditor.withGenreSound(Song.newSong("s", "t", 0L), it), it, key, 64, Random(1)) }
+        assertEquals(Triple(SoundSet.DANMAKU, DrumKit.LIVE, ToneSynth.LeadVoice.FM_BRASS), Triple(danmaku.soundSet, danmaku.drumKit, danmaku.leadVoice))
         val ballad = song(Genre.BALLAD)
         assertEquals(Triple(SoundSet.BALLAD, DrumKit.LIVE, ToneSynth.LeadVoice.FM_EPIANO), Triple(ballad.soundSet, ballad.drumKit, ballad.leadVoice))
         val plain = Genre.BALLAD.recipe().copy(band = null)
-        for (old in listOf(digital, pop, city, vocaloid, ballad)) {
+        for (old in listOf(digital, pop, city, vocaloid, danmaku, ballad)) {
             val next = SongEditor.withGenreSound(old, plain)
             assertEquals(Triple(SoundSet.FM, DrumKit.NORMAL, plain.fmLead), Triple(next.soundSet, next.drumKit, next.leadVoice))
         }
-        for (old in listOf(digital, pop, city, vocaloid, ballad)) assertEquals(old, SongCodec.decodeSong(SongCodec.encodeSong(old)))
+        for (old in listOf(digital, pop, city, vocaloid, danmaku, ballad)) assertEquals(old, SongCodec.decodeSong(SongCodec.encodeSong(old)))
     }
 
     @Test
@@ -136,7 +138,7 @@ class BandTest {
     }
 
     @Test
-    fun `ボカロは歪んだギターと高速のピアノ、細かい生ドラムで鳴る`() {
+    fun `ボカロはシンセボイスと跳ねるピアノ、メリハリのある生ドラムで鳴る`() {
         assertTrue(SoundSet.VOCALOID.guitar && SoundSet.VOCALOID.leaps)
         for (seed in 0 until 15) {
             val made = song(Genre.VOCALOID, seed)
@@ -148,7 +150,30 @@ class BandTest {
                 assertTrue(chorus.count(0, ROW_BASS, Pattern.Level.ACCENT) >= 1)
                 assertTrue(chorus.count(0, Voice.KICK.ordinal) >= 5)
                 val extras = added(made, made.pattern(2), bar)
+                assertTrue("跳ねるピアノが十分入る", extras.sumOf { list -> list.count { it.kind == AddedKind.EPIANO } } >= 8)
+            }
+        }
+    }
+
+    @Test
+    fun `弾幕はブラスと歪んだギター、16 分の高速ピアノ、細かい生ドラムで鳴る`() {
+        assertTrue(SoundSet.DANMAKU.guitar && SoundSet.DANMAKU.leaps)
+        val drums = DrumSynth.renderAll(rate)
+        val recipe = GameScene.DANMAKU.recipe()
+        for (seed in 0 until 10) {
+            val made = SongBuilder.build(SongEditor.withGenreSound(Song.newSong("d", "t", 0L), recipe), recipe, key, 64, Random(seed))
+            assertTrue((0 until STEP_ROW_COUNT).all { row -> (14..15).none { made.pattern(1).at(3).isOn(row, it) } })
+            for (bar in 0 until SongBuilder.BLOCK) {
+                val chorus = made.pattern(2).at(bar)
+                assertTrue(chorus.count(0, ROW_CHORD, Pattern.Level.ACCENT) >= 2)
+                assertTrue(chorus.count(0, ROW_BASS, Pattern.Level.ACCENT) >= 1)
+                val extras = added(made, made.pattern(2), bar)
                 assertEquals(16, extras.sumOf { list -> list.count { it.kind == AddedKind.EPIANO } })
+            }
+            if (seed == 0) {
+                val x = OfflineRenderer.render(made, PlaybackPlan.arrangement(made), drums, rate)
+                assertTrue(x.all { it.isFinite() && abs(it) <= 1f })
+                assertTrue(MidiExporter.export(made, PlaybackPlan.arrangement(made)).size > 1000)
             }
         }
     }

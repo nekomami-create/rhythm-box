@@ -375,6 +375,11 @@ object ToneSynth {
             listOf(Partial(1, 1.0f), Partial(2, 0.55f), Partial(3, 0.25f)),
             wave = Waveform.Vocal(VocalSound.CHOIR),
         ),
+        VOCAL_SYNTH(
+            "シンセボイス",
+            listOf(Partial(1, 1.0f), Partial(2, 0.62f), Partial(3, 0.42f), Partial(4, 0.24f)),
+            wave = Waveform.Vocal(VocalSound.SYNTH_VOICE),
+        ),
         SQUARE(
             "スクエア",
             listOf(Partial(1, 1.0f), Partial(3, 0.33f), Partial(5, 0.20f), Partial(7, 0.13f)),
@@ -549,7 +554,7 @@ object ToneSynth {
         Instrument.CHORD -> when (set) {
             SoundSet.FM, SoundSet.BALLAD -> CHORD.fm(FmSound.EPIANO, fm)
             SoundSet.STRINGS, SoundSet.POP, SoundSet.CITY -> CHORD.strings(StringSound.GUITAR, strings)
-            SoundSet.GUITAR, SoundSet.VOCALOID -> CHORD.guitar(GuitarSound.POWER, guitars)
+            SoundSet.GUITAR, SoundSet.VOCALOID, SoundSet.DANMAKU -> CHORD.guitar(GuitarSound.POWER, guitars)
             SoundSet.HEAVY -> CHORD.guitar(GuitarSound.HEAVY, guitars)
             SoundSet.EDM, SoundSet.DIGITAL -> CHORD.edm(EdmSound.CHORD, edm)
             SoundSet.CHORUS -> CHORD.vocal(VocalSound.CHORUS)
@@ -560,7 +565,7 @@ object ToneSynth {
         Instrument.BASS -> when (set) {
             SoundSet.FM, SoundSet.CITY, SoundSet.BALLAD, SoundSet.CHORUS, SoundSet.CHOIR -> BASS.fm(FmSound.BASS, fm)
             SoundSet.STRINGS, SoundSet.POP -> BASS.strings(StringSound.BASS, strings)
-            SoundSet.GUITAR, SoundSet.HEAVY, SoundSet.VOCALOID -> BASS.copy(wave = Waveform.Guitar(GuitarSound.BASS, fm.of(FmSound.BASS), guitars.of(GuitarSound.BASS)))
+            SoundSet.GUITAR, SoundSet.HEAVY, SoundSet.VOCALOID, SoundSet.DANMAKU -> BASS.copy(wave = Waveform.Guitar(GuitarSound.BASS, fm.of(FmSound.BASS), guitars.of(GuitarSound.BASS)))
             SoundSet.EDM, SoundSet.DIGITAL -> BASS.edm(EdmSound.BASS, edm)
             SoundSet.NORMAL -> BASS
             SoundSet.CHIP -> CHIP_BASS

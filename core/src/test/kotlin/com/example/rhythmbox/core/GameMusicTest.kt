@@ -131,8 +131,13 @@ class GameMusicTest {
     @Test
     fun `every scene brings its own tempo, progressions and lead`() {
         // 場面ごとに速さも明暗もまるで違うので、1 つには畳めない。
+        val chipScenes = GameScene.entries - GameScene.DANMAKU
+        assertTrue("弾幕以外の場面はチップ音源", chipScenes.all { it.recipe().chip })
+        val danmaku = GameScene.DANMAKU.recipe()
+        assertEquals(SoundSet.DANMAKU, danmaku.soundSet)
+        assertEquals(DrumKit.LIVE, danmaku.drumKit)
+        assertEquals(ToneSynth.LeadVoice.FM_BRASS, danmaku.fmLead)
         val recipes = GameScene.entries.map { it.recipe() }
-        assertTrue("どの場面もチップ音源", recipes.all { it.chip })
         assertTrue("速さが場面ごとに違う", recipes.map { it.bpmRange }.distinct().size == recipes.size)
         assertTrue("進行が場面ごとに違う", recipes.map { it.progressions }.distinct().size == recipes.size)
         // 戦闘は歩く場面より速く、洞窟はいちばん遅い。
@@ -195,20 +200,21 @@ class GameMusicTest {
 
     @Test
     fun `every scene drives its rhythm with the chip pattern`() {
-        for (scene in GameScene.entries) {
+        for (scene in GameScene.entries - GameScene.DANMAKU) {
             assertEquals(listOf(RhythmStyle.CHIP_DRIVE), scene.recipe().rhythms)
         }
     }
 
     @Test
     fun `each scene picks a lead voice that suits it`() {
-        // どれもパルス波。細さで場面の軽さ・重さを付け分けている。
-        for (scene in GameScene.entries) {
+        // チップの場面はどれもパルス波。弾幕はブラスで駆け抜ける。
+        for (scene in GameScene.entries - GameScene.DANMAKU) {
             val wave = ToneSynth.timbre(Instrument.LEAD, scene.recipe().leadVoice).wave
             assertTrue("${scene.label} がパルス波でない", wave is ToneSynth.Waveform.Pulse)
         }
         assertEquals(ToneSynth.LeadVoice.PULSE_12, GameScene.TOWN.recipe().leadVoice)
         assertEquals(ToneSynth.LeadVoice.PULSE_50, GameScene.DUNGEON.recipe().leadVoice)
+        assertEquals(ToneSynth.LeadVoice.FM_BRASS, GameScene.DANMAKU.recipe().leadVoice)
     }
 
     @Test

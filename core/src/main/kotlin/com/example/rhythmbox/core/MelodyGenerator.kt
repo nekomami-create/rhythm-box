@@ -39,6 +39,13 @@ object MelodyGenerator {
             "x.x.x.x.x...x.x.",
             "x.xx..x.x.xx..x.",
         ),
+        MelodyDensity.VOCALOID to listOf(
+            "xxxx..x.xxxx..x.",
+            "x.xxx.x.x.xxx...",
+            "x..xx.xx..x.x.x.",
+            "xx.xxx.x..xxx...",
+            "x.x.xxxx.x..x...",
+        ),
     )
 
     /**
@@ -70,8 +77,9 @@ object MelodyGenerator {
         fun chordAt(step: Int): Chord = chordChanges.lastOrNull { it.atStep <= step }?.chord ?: chord
 
         val lead = MutableList(STEPS_PER_BAR) { Pattern.REST }
-        // 出だしは前の小節の最後の音の近くから。無ければ真ん中あたり。
-        var current = previous?.lastOrNull { Pattern.isNote(it) } ?: START_MIDI
+        // 出だしは前の小節の最後の音の近くから。無ければ真ん中あたり（ボカロは少し高め）。
+        var current = previous?.lastOrNull { Pattern.isNote(it) }
+            ?: if (density == MelodyDensity.VOCALOID) VOCALOID_START_MIDI else START_MIDI
         var sameCount = 0
 
         positions.forEachIndexed { index, step ->
@@ -80,7 +88,7 @@ object MelodyGenerator {
             // 拍の頭と終わりの音はコードの構成音に置いて、響きを外さないようにする。
             val sounding = chordAt(step)
             val pool = if (strongBeat || last) tonesOf(sounding) else passingTones(key, sounding)
-            val next = pickPitch(pool, current, sameCount, random)
+            val next = pickPitch(pool, current, sameCount, density, random)
             sameCount = if (next == current) sameCount + 1 else 0
             current = next
             lead[step] = next
@@ -189,19 +197,32 @@ object MelodyGenerator {
      * [pool]（使ってよい音名）の中から、[current] に近い音を選ぶ。
      * 距離が離れるほど選ばれにくく、同じ音が続きすぎたらずらす。
      */
-    private fun pickPitch(pool: Set<Int>, current: Int, sameCount: Int, random: Random): Int {
+    private fun pickPitch(pool: Set<Int>, current: Int, sameCount: Int, density: MelodyDensity, random: Random): Int {
         val candidates = (LOWEST_MIDI..HIGHEST_MIDI).filter { it.mod(12) in pool }
         if (candidates.isEmpty()) return current
         val weights = candidates.map { midi ->
             val distance = abs(midi - current)
-            when {
-                distance == 0 && sameCount >= 1 -> 0.05 // 同じ音の連打を避ける
-                distance == 0 -> 0.5
-                distance <= 2 -> 1.0 // 隣り合う音（順次進行）が旋律の基本
-                distance <= 4 -> 0.55
-                distance <= 7 -> 0.25
-                distance <= 12 -> 0.06
-                else -> 0.0 // 1 オクターブを超える跳躍はしない
+            if (density == MelodyDensity.VOCALOID) {
+                val base = when {
+                    distance == 0 && sameCount < 3 -> 0.90
+                    distance == 0 -> 0.15
+                    distance <= 2 -> 0.85
+                    distance <= 4 -> 0.65
+                    distance <= 7 -> 0.55
+                    distance <= 12 -> 0.42
+                    else -> 0.0
+                }
+                if (midi >= 67) base * 1.35 else base
+            } else {
+                when {
+                    distance == 0 && sameCount >= 1 -> 0.05 // 同じ音の連打を避ける
+                    distance == 0 -> 0.5
+                    distance <= 2 -> 1.0 // 隣り合う音（順次進行）が旋律の基本
+                    distance <= 4 -> 0.55
+                    distance <= 7 -> 0.25
+                    distance <= 12 -> 0.06
+                    else -> 0.0 // 1 オクターブを超える跳躍はしない
+                }
             }
         }
         val total = weights.sum()
@@ -219,6 +240,7 @@ object MelodyGenerator {
 
     /** 出だしの目安（C5）。 */
     private const val START_MIDI = 72
+    private const val VOCALOID_START_MIDI = 74
 
     /** 拍の頭以外の音を抜く確率。 */
     private const val REST_CHANCE = 0.25

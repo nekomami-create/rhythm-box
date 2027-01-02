@@ -41,10 +41,10 @@ class VocalSynthTest {
     }
 
     @Test
-    fun `ハミング・コーラス・クワイアが有限な音として鳴り、離鍵後に消える`() {
+    fun `ハミング・コーラス・クワイア・シンセボイスが有限な音として鳴り、離鍵後に消える`() {
         for (sound in VocalSound.entries) {
-            val offsets = if (sound == VocalSound.HUM) null else intArrayOf(0, 4, 7, 11)
-            val midi = if (sound == VocalSound.HUM) 69 else 60
+            val offsets = if (sound.singers == 1) null else intArrayOf(0, 4, 7, 11)
+            val midi = if (sound.singers == 1) 69 else 60
             val (voice, out) = render(sound, midi, offsets, gateSec = 0.9, totalSec = 3.2)
             assertTrue("$sound finite", out.all { it.isFinite() })
             val peak = out.maxOf { abs(it) }
@@ -82,6 +82,27 @@ class VocalSynthTest {
         val (_, hum) = render(VocalSound.HUM, 60, gateSec = 0.8, totalSec = 1.2)
         val (_, choir) = render(VocalSound.CHOIR, 60, gateSec = 0.8, totalSec = 1.2)
         assertTrue("choir=${highRatio(choir)} hum=${highRatio(hum)}", highRatio(choir) > highRatio(hum) * 1.5)
+    }
+
+    @Test
+    fun `シンセボイスはハミングより立ち上がりが速く、中高域が明るい`() {
+        val (_, hum) = render(VocalSound.HUM, 69, gateSec = 0.8, totalSec = 1.2)
+        val (_, synth) = render(VocalSound.SYNTH_VOICE, 69, gateSec = 0.8, totalSec = 1.2)
+        assertTrue("synth=${highRatio(synth)} hum=${highRatio(hum)}", highRatio(synth) > highRatio(hum) * 1.8)
+        val synthAttack = rms(synth, 0, (rate * 0.03).toInt()) / rms(synth, (rate * 0.15).toInt(), (rate * 0.45).toInt())
+        val humAttack = rms(hum, 0, (rate * 0.03).toInt()) / rms(hum, (rate * 0.15).toInt(), (rate * 0.45).toInt())
+        assertTrue("synthAttack=$synthAttack humAttack=$humAttack", synthAttack > humAttack * 1.5)
+
+        val drums = DrumSynth.renderAll(rate)
+        val song = Song.newSong("synth-voice", "t", 0L)
+            .copy(soundSet = SoundSet.VOCALOID, leadVoice = ToneSynth.LeadVoice.VOCAL_SYNTH)
+            .let { s -> s.withPattern(0, s.pattern(0).withRow(ROW_CHORD, 1).withLead(0, 0, 74).withLeadTie(0, 0, 4)) }
+        assertEquals(song, SongCodec.decodeSong(SongCodec.encodeSong(song)))
+        val plan = PlaybackPlan.arrangement(song)
+        val pcm = OfflineRenderer.render(song, plan, drums, rate)
+        assertTrue(pcm.all { it.isFinite() && abs(it) <= 1f })
+        assertTrue(rms(pcm) > 0.01)
+        assertTrue(MidiExporter.export(song, plan).size > 100)
     }
 
     @Test

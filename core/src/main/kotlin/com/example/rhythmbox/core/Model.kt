@@ -117,8 +117,11 @@ enum class SoundSet(val label: String) {
     /** シティポップ。16 分のカッティングギター、跳ねるベース、エレピ、後ろで薄く伸びるシンセ（[Accompaniment]）。 */
     CITY("シティ"),
 
-    /** ボカロ。歪んだギターと高速のピアノ、細かく刻む生ドラム（[Accompaniment]）。 */
+    /** ボカロ。歪んだギターと跳ねるピアノ、シンセボイス、メリハリのある生ドラム（[Accompaniment]）。 */
     VOCALOID("ボカロ"),
+
+    /** 弾幕。歪んだギターと高速の上下ピアノ、ブラス、細かく刻む生ドラム（[Accompaniment]）。 */
+    DANMAKU("弾幕"),
 
     /** バラード。エレピと FM ベースに、サビからストリングスが重なる（[Accompaniment]）。 */
     BALLAD("バラード"),
@@ -137,7 +140,7 @@ enum class SoundSet(val label: String) {
     ;
 
     /** 歪んだギターで弾く音か。コードは、3 度を抜いた 3 本の弦になる（[GuitarSound.strings]）。 */
-    val guitar: Boolean get() = this == GUITAR || this == HEAVY || this == VOCALOID
+    val guitar: Boolean get() = this == GUITAR || this == HEAVY || this == VOCALOID || this == DANMAKU
 
     /** 人の声・コーラスで鳴らす音か。 */
     val vocal: Boolean get() = this == CHORUS || this == CHOIR
@@ -151,7 +154,7 @@ enum class SoundSet(val label: String) {
     /** つまみが同じ音源を、1 つにまとめたもの。 */
     val family: SoundSet
         get() = when (this) {
-            HEAVY, VOCALOID -> GUITAR
+            HEAVY, VOCALOID, DANMAKU -> GUITAR
             DIGITAL -> EDM
             POP, CITY -> STRINGS
             BALLAD -> FM
@@ -167,7 +170,7 @@ enum class SoundSet(val label: String) {
         }
 
     /** ベースの「強」が、1 オクターブ上へ跳ねる合図になる音か。 */
-    val leaps: Boolean get() = this == DIGITAL || this == POP || this == CITY || this == VOCALOID
+    val leaps: Boolean get() = this == DIGITAL || this == POP || this == CITY || this == VOCALOID || this == DANMAKU
 
     /** [level] で弾くコードが、弦を押さえた「チャッ」という短い音になるか。 */
     fun pressed(level: Pattern.Level): Boolean = (this == POP || this == CITY) && level == Pattern.Level.GHOST
@@ -1136,7 +1139,8 @@ data class Song(
         soundSet = set,
         leadVoice = when (set) {
             SoundSet.FM, SoundSet.BALLAD -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Fm } ?: ToneSynth.LeadVoice.FM_EPIANO
-            SoundSet.VOCALOID -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Fm } ?: ToneSynth.LeadVoice.FM_BRASS
+            SoundSet.VOCALOID -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Vocal } ?: ToneSynth.LeadVoice.VOCAL_SYNTH
+            SoundSet.DANMAKU -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Fm } ?: ToneSynth.LeadVoice.FM_BRASS
             SoundSet.STRINGS, SoundSet.POP, SoundSet.CITY -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Fm || it.wave is ToneSynth.Waveform.Strings } ?: ToneSynth.LeadVoice.FM_EPIANO
             SoundSet.GUITAR, SoundSet.HEAVY -> ToneSynth.LeadVoice.ROCK_GUITAR
             SoundSet.EDM, SoundSet.DIGITAL -> ToneSynth.LeadVoice.EDM_LEAD

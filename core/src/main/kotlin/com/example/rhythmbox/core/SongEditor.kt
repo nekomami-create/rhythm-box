@@ -224,7 +224,7 @@ object SongEditor {
         song.soundSet.guitar || song.soundSet.synth || song.soundSet == SoundSet.POP || song.soundSet == SoundSet.CITY || song.soundSet == SoundSet.BALLAD -> song.copy(
             soundSet = Song.DEFAULT_SOUND,
             drumKit = if (song.drumKit.stage != null) DrumKit.NORMAL else song.drumKit,
-            leadVoice = if (song.leadVoice.wave.let { it is ToneSynth.Waveform.Guitar || it is ToneSynth.Waveform.Edm || it is ToneSynth.Waveform.Fm }) recipe.fmLead else song.leadVoice,
+            leadVoice = if (song.leadVoice.wave.let { it is ToneSynth.Waveform.Guitar || it is ToneSynth.Waveform.Edm || it is ToneSynth.Waveform.Fm || it is ToneSynth.Waveform.Vocal }) recipe.fmLead else song.leadVoice,
         )
         song.soundSet.withFmLead && song.leadVoice.wave is ToneSynth.Waveform.Fm -> song.copy(leadVoice = recipe.fmLead)
         else -> song

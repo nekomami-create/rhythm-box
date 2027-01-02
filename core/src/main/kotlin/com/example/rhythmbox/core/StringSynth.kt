@@ -86,13 +86,13 @@ enum class StringSound(
     val knobs: StringKnobs,
 ) {
     GUITAR(
-        "ギター", 5.5, 0.55, 0.10, 3.0, 0.5,
+        "ギター", 5.8, 0.44, 0.075, 2.2, 0.58,
         listOf(
-            BodyMode(102.0, 14.0, 1.0), BodyMode(204.0, 16.0, 1.1), BodyMode(290.0, 14.0, 0.6),
-            BodyMode(405.0, 16.0, 0.7), BodyMode(820.0, 10.0, 0.5), BodyMode(1900.0, 4.0, 0.5),
+            BodyMode(106.0, 6.5, 1.35), BodyMode(208.0, 7.0, 1.40), BodyMode(315.0, 7.5, 1.00),
+            BodyMode(450.0, 8.0, 0.85), BodyMode(820.0, 8.0, 0.55), BodyMode(1850.0, 4.5, 0.35),
         ),
-        release = 0.05, strum = 0.011, gain = 1.0,
-        StringKnobs(0.66f, 0.66f, 0.5f, 0.5f, 0.35f, 0.5f),
+        release = 0.06, strum = 0.011, gain = 1.06,
+        StringKnobs(0.66f, 0.54f, 0.54f, 0.46f, 0.25f, 0.55f),
     ),
     BASS(
         "ベース", 6.0, 0.30, 0.04, 1.5, 0.9,

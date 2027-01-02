@@ -557,7 +557,7 @@ data class ProgressionTemplate(
 }
 
 /** 旋律の詰め込み具合。 */
-enum class MelodyDensity { SPARSE, NORMAL, BUSY }
+enum class MelodyDensity { SPARSE, NORMAL, BUSY, VOCALOID }
 
 /**
  * 当てはめる中身。ジャンルそのものからも、ゲームの場面からも作れる。
@@ -587,14 +587,14 @@ data class GenreRecipe(
     val bassStyle: BassStyle = BassStyle.ROOT,
     /** FM 音源で鳴らすときのリードの音色。 */
     val fmLead: ToneSynth.LeadVoice = ToneSynth.LeadVoice.FM_EPIANO,
-    /** 専用の音と弾き方があるジャンルなら、その音。リズムも専用の弾き方にする（[RockBand]・[EdmBand]・[DigitalBand]・[PopBand]・[CityBand]・[VocaloidBand]・[BalladBand]）。 */
+    /** 専用の音と弾き方があるジャンルなら、その音。リズムも専用の弾き方にする（[RockBand]・[EdmBand]・[DigitalBand]・[PopBand]・[CityBand]・[VocaloidBand]・[DanmakuBand]・[BalladBand]）。 */
     val band: SoundSet? = null,
     /** サビだけ、調を何半音上げるか。 */
     val lift: Int = 0,
 ) {
     /** [set] で鳴らすときの、このジャンルに合うリードの音色。 */
     fun leadFor(set: SoundSet): ToneSynth.LeadVoice = when (set) {
-        SoundSet.FM, SoundSet.STRINGS, SoundSet.POP, SoundSet.CITY, SoundSet.BALLAD, SoundSet.VOCALOID -> fmLead
+        SoundSet.FM, SoundSet.STRINGS, SoundSet.POP, SoundSet.CITY, SoundSet.BALLAD, SoundSet.VOCALOID, SoundSet.DANMAKU -> fmLead
         SoundSet.GUITAR, SoundSet.HEAVY -> ToneSynth.LeadVoice.ROCK_GUITAR
         SoundSet.EDM, SoundSet.DIGITAL -> ToneSynth.LeadVoice.EDM_LEAD
         SoundSet.CHORUS, SoundSet.CHOIR -> ToneSynth.LeadVoice.VOCAL_HUM
@@ -624,6 +624,7 @@ data class GenreRecipe(
         SoundSet.POP -> PopBand.arrange(pattern, section, random)
         SoundSet.CITY -> CityBand.arrange(pattern, section, random)
         SoundSet.VOCALOID -> VocaloidBand.arrange(pattern, section, random)
+        SoundSet.DANMAKU -> DanmakuBand.arrange(pattern, section, random)
         SoundSet.BALLAD -> BalladBand.arrange(pattern, section, random)
         else -> RockBand.arrange(pattern, section, hard = band == SoundSet.HEAVY, random = random)
     }
@@ -635,6 +636,7 @@ data class GenreRecipe(
             SoundSet.POP -> PopBand.sing(pattern)
             SoundSet.CITY -> CityBand.sing(pattern)
             SoundSet.VOCALOID -> VocaloidBand.sing(pattern)
+            SoundSet.DANMAKU -> DanmakuBand.sing(pattern)
             SoundSet.BALLAD -> BalladBand.sing(pattern, section)
             else -> pattern
         }
@@ -646,6 +648,7 @@ data class GenreRecipe(
         SoundSet.POP -> PopBand.finish(going, held)
         SoundSet.CITY -> CityBand.finish(going, held)
         SoundSet.VOCALOID -> VocaloidBand.finish(going, held)
+        SoundSet.DANMAKU -> DanmakuBand.finish(going, held)
         SoundSet.BALLAD -> BalladBand.finish(going, held)
         else -> RockBand.finish(going, held)
     }
@@ -673,6 +676,12 @@ enum class GameScene(
     private val progressions: List<ProgressionTemplate>,
     private val melodyDensity: MelodyDensity,
     private val leadVoice: ToneSynth.LeadVoice,
+    private val chip: Boolean = true,
+    private val band: SoundSet? = null,
+    private val fmLead: ToneSynth.LeadVoice = ToneSynth.LeadVoice.FM_EPIANO,
+    private val rhythms: List<RhythmStyle> = listOf(RhythmStyle.CHIP_DRIVE),
+    private val seventhChance: Double = 0.0,
+    private val bassStyle: BassStyle = BassStyle.FIFTH,
 ) {
     TITLE(
         "タイトル",
@@ -728,18 +737,42 @@ enum class GameScene(
         MelodyDensity.BUSY,
         ToneSynth.LeadVoice.PULSE_25,
     ),
+    DANMAKU(
+        "弾幕",
+        "ブラスと高速ピアノが駆け抜ける",
+        164..184,
+        listOf(
+            ProgressionTemplate.ANDALUSIAN,
+            ProgressionTemplate.GAME_BOSS,
+            ProgressionTemplate.MINOR_TWO_FIVE,
+            ProgressionTemplate.DOUBLE_DOMINANT,
+            ProgressionTemplate.TURNAROUND,
+            ProgressionTemplate.YUKI_INTRO,
+            ProgressionTemplate.SEYMOUR_LOOP,
+            ProgressionTemplate.SEYMOUR_BREAK,
+        ),
+        MelodyDensity.BUSY,
+        ToneSynth.LeadVoice.FM_BRASS,
+        chip = false,
+        band = SoundSet.DANMAKU,
+        fmLead = ToneSynth.LeadVoice.FM_BRASS,
+        rhythms = listOf(RhythmStyle.HARD_ROCK),
+        seventhChance = 0.25,
+        bassStyle = BassStyle.WALK,
+    ),
     ;
 
     fun recipe(): GenreRecipe = GenreRecipe(
         bpmRange = bpmRange,
-        rhythms = listOf(RhythmStyle.CHIP_DRIVE),
+        rhythms = rhythms,
         progressions = progressions,
         melodyDensity = melodyDensity,
-        chip = true,
+        chip = chip,
         leadVoice = leadVoice,
-        // チップのベースは 8 分連打。ルートと 5 度の交互が、そのまま
-        // ファミコンのベースの動きになる。
-        bassStyle = BassStyle.FIFTH,
+        seventhChance = seventhChance,
+        bassStyle = bassStyle,
+        fmLead = fmLead,
+        band = band,
     )
 }
 
@@ -962,8 +995,8 @@ enum class Genre(
     ),
     VOCALOID(
         "ボカロ",
-        "歪んだギターと高速のピアノ、細かく刻む生ドラム",
-        170..195,
+        "シンセボイスと歪んだギター、跳ねるピアノと生ドラム",
+        158..185,
         listOf(RhythmStyle.DIGITAL, RhythmStyle.HARD_ROCK),
         listOf(
             // 循環進行はセカンダリードミナントで回り続ける定番。
@@ -988,7 +1021,7 @@ enum class Genre(
             ProgressionTemplate.PS_A,
             ProgressionTemplate.PS_B,
         ),
-        MelodyDensity.BUSY,
+        MelodyDensity.VOCALOID,
         // 素の三和音だと速さに音の情報量が追いつかない。色を付けて密度を出す。
         seventhChance = 0.35,
         // ルート弾きっぱなしだと走り続ける感じが出ない。動き続けるベースで押す。
@@ -1013,7 +1046,8 @@ enum class Genre(
         bassStyle = bassStyle,
         // 押しの強いジャンルは、伸びるブラス。ほかはエレピ。ベルは、高さの違う音が混じって旋律がぼやける。
         fmLead = when (this) {
-            ROCK, HARD_ROCK, DANCE, DIGITAL, VOCALOID -> ToneSynth.LeadVoice.FM_BRASS
+            ROCK, HARD_ROCK, DANCE, DIGITAL -> ToneSynth.LeadVoice.FM_BRASS
+            VOCALOID -> ToneSynth.LeadVoice.VOCAL_SYNTH
             else -> ToneSynth.LeadVoice.FM_EPIANO
         },
         band = when (this) {

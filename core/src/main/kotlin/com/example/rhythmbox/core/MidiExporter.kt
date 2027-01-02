@@ -52,10 +52,12 @@ object MidiExporter {
     private const val ACOUSTIC_PIANO = 0
     private const val CHOIR_AAHS = 52
     private const val VOICE_OOHS = 53
+    private const val SYNTH_VOICE = 54
     private const val SAW_LEAD = 81
 
     private fun programOf(song: Song, instrument: Instrument): Int = when {
         instrument == Instrument.LEAD && song.leadVoice == ToneSynth.LeadVoice.ROCK_GUITAR -> DISTORTION_GUITAR
+        instrument == Instrument.LEAD && song.leadVoice == ToneSynth.LeadVoice.VOCAL_SYNTH -> SYNTH_VOICE
         instrument == Instrument.LEAD && song.leadVoice == ToneSynth.LeadVoice.VOCAL_CHOIR -> CHOIR_AAHS
         instrument == Instrument.LEAD && (song.leadVoice == ToneSynth.LeadVoice.VOCAL_HUM || song.leadVoice == ToneSynth.LeadVoice.VOCAL_CHORUS) -> VOICE_OOHS
         instrument == Instrument.CHORD && song.soundSet.guitar -> DISTORTION_GUITAR

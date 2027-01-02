@@ -132,6 +132,28 @@ class MelodyGeneratorTest {
     }
 
     @Test
+    fun `vocaloid density favors repeated syllables and wide leaps inside the range`() {
+        fun stats(density: MelodyDensity): Pair<Int, Int> {
+            var repeats = 0
+            var leaps = 0
+            repeat(60) { seed ->
+                val notes = notesOf(MelodyGenerator.generate(c, cMajor, Random(seed), density = density))
+                assertTrue(notes.all { it in MelodyGenerator.LOWEST_MIDI..MelodyGenerator.HIGHEST_MIDI })
+                notes.zipWithNext { a, b ->
+                    val d = abs(b - a)
+                    if (d == 0) repeats++
+                    if (d >= 5) leaps++
+                }
+            }
+            return repeats to leaps
+        }
+        val (normRep, normLeap) = stats(MelodyDensity.NORMAL)
+        val (vocRep, vocLeap) = stats(MelodyDensity.VOCALOID)
+        assertTrue("repeats voc=$vocRep norm=$normRep", vocRep > normRep)
+        assertTrue("leaps voc=$vocLeap norm=$normLeap", vocLeap > normLeap)
+    }
+
+    @Test
     fun `every density still keeps the melody in key and on chord tones`() {
         val scale = setOf(0, 2, 4, 5, 7, 9, 11)
         val tones = c.voicing().map { it.mod(12) }.toSet()

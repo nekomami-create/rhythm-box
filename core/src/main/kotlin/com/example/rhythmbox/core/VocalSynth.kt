@@ -106,6 +106,30 @@ enum class VocalSound(
         scoop = 0.0,
         gain = 0.42,
     ),
+
+    /** 明るくて立ち上がりの速い、人工ボイス風のソロリード。 */
+    SYNTH_VOICE(
+        label = "シンセボイス",
+        formants = doubleArrayOf(760.0, 1680.0, 2950.0, 3950.0),
+        qs = doubleArrayOf(7.5, 9.5, 11.0, 12.0),
+        formantGains = doubleArrayOf(1.15, 1.05, 0.72, 0.38),
+        sineMix = 0.06,
+        glottalTiltHz = 2200.0,
+        breath = 0.03,
+        breathAttack = 0.11,
+        chestGain = 0.08,
+        singers = 1,
+        formantSpread = 0.0,
+        detune = 0.0,
+        vibRate = 6.2,
+        vibDelay = 0.24,
+        vibDepth = 0.10,
+        attack = 0.014,
+        release = 0.09,
+        panWidth = 0.0,
+        scoop = 0.0,
+        gain = 0.42,
+    ),
 }
 
 /**

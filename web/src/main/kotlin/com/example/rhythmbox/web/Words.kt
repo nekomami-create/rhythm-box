@@ -80,7 +80,7 @@ object Words {
         Genre.DANCE -> "静かに始まり、だんだん溜めて、一気に盛り上がる曲"
         Genre.DIGITAL -> "速くて、ベースが細かく動く電子音楽"
         Genre.GAME -> "昔のゲーム機のような音。場面を選べます"
-        Genre.VOCALOID -> "歪んだギターと高速のピアノ、細かい生ドラムの曲"
+        Genre.VOCALOID -> "シンセボイスと歪んだギター、跳ねるピアノの曲"
     }
 
     fun about(style: RhythmStyle): String = when (style) {
@@ -100,6 +100,7 @@ object Words {
         GameScene.TOWN -> "のんびりした、明るい曲"
         GameScene.DUNGEON -> "遅めの、暗い曲"
         GameScene.BOSS -> "とても速い、緊張感のある曲"
+        GameScene.DANMAKU -> "ブラスと高速ピアノが駆け抜ける曲"
     }
 
     /** コードの種類が、どう聞こえるか。 */

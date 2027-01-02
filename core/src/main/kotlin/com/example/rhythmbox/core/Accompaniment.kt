@@ -12,7 +12,8 @@ class AddedNote(val midi: Int, val velocity: Float, val steps: Int, val kind: Ad
  * - 打ち込み: 弱く・強く弾いた和音の上で、光る音の分散和音が回る。
  * - J-POP: 強く弾いた和音に、ピアノが重なる。
  * - シティポップ: 強く弾いた和音にエレピが重なり、コードの変わり目では後ろで薄いシンセが伸びる。
- * - ボカロ: 強く弾いた和音の上で、高速のピアノが 16 分で駆け抜ける。
+ * - ボカロ: 強く弾いた和音の上で、高音のピアノがシンコペーションで跳ね、末尾を 16 分で駆け上がる。
+ * - 弾幕: 強く弾いた和音の上で、高速のピアノが 16 分で上下する。
  * - バラード: 強く弾いた和音に、ストリングスが重なって広がる。
  */
 object Accompaniment {
@@ -34,9 +35,11 @@ object Accompaniment {
     private const val CITY_EPIANO = 0.68f
     internal const val CITY_PAD = 0.03f
     internal const val CITY_CHORUS = 0.36f
-    private val VOCALOID_RUN = intArrayOf(0, 1, 2, 3, 4, 3, 2, 1, 2, 3, 4, 5, 4, 3, 2, 1)
-    private const val VOCALOID_PIANO_STRONG = 0.72f
-    private const val VOCALOID_PIANO_SOFT = 0.50f
+    private val DANMAKU_RUN = intArrayOf(0, 1, 2, 3, 4, 3, 2, 1, 2, 3, 4, 5, 4, 3, 2, 1)
+    private val VOCALOID_STABS = setOf(0, 3, 6, 8, 11)
+    private const val VOCALOID_STAB_STRONG = 0.66f
+    private const val VOCALOID_STAB_OFFBEAT = 0.54f
+    private const val VOCALOID_PICKUP = 0.58f
     private const val VOCALOID_CEILING = 93
     internal const val BALLAD_STRINGS = 1.0f
     internal const val BALLAD_CHOIR = 0.38f
@@ -57,6 +60,7 @@ object Accompaniment {
         }
         set == SoundSet.CITY -> city(pattern, step, voicing)
         set == SoundSet.VOCALOID -> vocaloid(pattern, step, voicing)
+        set == SoundSet.DANMAKU -> danmaku(pattern, step, voicing)
         set == SoundSet.BALLAD -> ballad(pattern, step, voicing)
         else -> emptyList()
     }
@@ -66,9 +70,27 @@ object Accompaniment {
         if (pattern.levelAt(ROW_CHORD, hit) != Pattern.Level.ACCENT) return emptyList()
         val shift = if (voicing.min() < 60) 12 else 0
         val base = voicing.sorted().map { it + shift }
+        val top = (base[0] + 12).coerceAtMost(VOCALOID_CEILING)
+        val chord = (base.take(2) + top).distinct().sorted()
+        return when (step) {
+            in VOCALOID_STABS -> {
+                val velocity = if (step % 4 == 0) VOCALOID_STAB_STRONG else VOCALOID_STAB_OFFBEAT
+                chord.map { AddedNote(it, velocity, 2, AddedKind.EPIANO) }
+            }
+            14 -> listOf(AddedNote(chord.getOrElse(chord.lastIndex - 1) { top }, VOCALOID_PICKUP, 1, AddedKind.EPIANO))
+            15 -> listOf(AddedNote(top, VOCALOID_PICKUP, 1, AddedKind.EPIANO))
+            else -> emptyList()
+        }
+    }
+
+    private fun danmaku(pattern: Pattern, step: Int, voicing: List<Int>): List<AddedNote> {
+        val hit = (step downTo 0).firstOrNull { pattern.isOn(ROW_CHORD, it) } ?: return emptyList()
+        if (pattern.levelAt(ROW_CHORD, hit) != Pattern.Level.ACCENT) return emptyList()
+        val shift = if (voicing.min() < 60) 12 else 0
+        val base = voicing.sorted().map { it + shift }
         val ladder = base + base.map { (it + 12).coerceAtMost(VOCALOID_CEILING) }
-        val midi = ladder[VOCALOID_RUN[step] % ladder.size]
-        val velocity = if (step % 4 == 0) VOCALOID_PIANO_STRONG else VOCALOID_PIANO_SOFT
+        val midi = ladder[DANMAKU_RUN[step] % ladder.size]
+        val velocity = if (step % 4 == 0) 0.72f else 0.50f
         return listOf(AddedNote(midi, velocity, 1, AddedKind.EPIANO))
     }
 

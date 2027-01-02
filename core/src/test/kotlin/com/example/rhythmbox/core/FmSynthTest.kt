@@ -182,7 +182,8 @@ class FmSynthTest {
     @Test
     fun `ジャンルを当てると、FM 音源の曲はリードもジャンルに合う`() {
         val song = Song.newSong("a", "b")
-        assertEquals(ToneSynth.LeadVoice.FM_BRASS, SongEditor.withGenreSound(song, Genre.VOCALOID.recipe()).leadVoice)
+        assertEquals(ToneSynth.LeadVoice.VOCAL_SYNTH, SongEditor.withGenreSound(song, Genre.VOCALOID.recipe()).leadVoice)
+        assertEquals(ToneSynth.LeadVoice.FM_BRASS, SongEditor.withGenreSound(song, GameScene.DANMAKU.recipe()).leadVoice)
         for (genre in Genre.entries) assertNotEquals("${genre.label}のメロディはベルにしない", ToneSynth.LeadVoice.FM_BELL, genre.recipe().fmLead)
         assertEquals(ToneSynth.LeadVoice.FM_EPIANO, SongEditor.withGenreSound(song, Genre.BALLAD.recipe()).leadVoice)
         val own = song.copy(leadVoice = ToneSynth.LeadVoice.FLUTE)
