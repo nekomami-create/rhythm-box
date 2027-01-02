@@ -1,6 +1,6 @@
 package com.example.rhythmbox.core
 
-// 編曲（[RockBand]・[EdmBand]・[DigitalBand]・[PopBand]）が、打ち込みの行を書くための道具。
+// 編曲（[RockBand]・[EdmBand]・[DigitalBand]・[PopBand]・[CityBand]・[VocaloidBand]・[BalladBand]）が、打ち込みの行を書くための道具。
 
 internal const val ALL_STEPS = 0xFFFF
 internal const val EIGHTHS = 0x5555

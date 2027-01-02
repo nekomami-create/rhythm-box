@@ -548,14 +548,14 @@ data class GenreRecipe(
     val bassStyle: BassStyle = BassStyle.ROOT,
     /** FM 音源で鳴らすときのリードの音色。 */
     val fmLead: ToneSynth.LeadVoice = ToneSynth.LeadVoice.FM_EPIANO,
-    /** 専用の音と弾き方があるジャンルなら、その音。リズムも専用の弾き方にする（[RockBand]・[EdmBand]・[DigitalBand]・[PopBand]）。 */
+    /** 専用の音と弾き方があるジャンルなら、その音。リズムも専用の弾き方にする（[RockBand]・[EdmBand]・[DigitalBand]・[PopBand]・[CityBand]・[VocaloidBand]・[BalladBand]）。 */
     val band: SoundSet? = null,
     /** サビだけ、調を何半音上げるか。 */
     val lift: Int = 0,
 ) {
     /** [set] で鳴らすときの、このジャンルに合うリードの音色。 */
     fun leadFor(set: SoundSet): ToneSynth.LeadVoice = when (set) {
-        SoundSet.FM, SoundSet.STRINGS, SoundSet.POP -> fmLead
+        SoundSet.FM, SoundSet.STRINGS, SoundSet.POP, SoundSet.CITY, SoundSet.BALLAD, SoundSet.VOCALOID -> fmLead
         SoundSet.GUITAR, SoundSet.HEAVY -> ToneSynth.LeadVoice.ROCK_GUITAR
         SoundSet.EDM, SoundSet.DIGITAL -> ToneSynth.LeadVoice.EDM_LEAD
         SoundSet.NORMAL -> ToneSynth.LeadVoice.SQUARE
@@ -582,6 +582,9 @@ data class GenreRecipe(
         SoundSet.EDM -> EdmBand.arrange(pattern, section)
         SoundSet.DIGITAL -> DigitalBand.arrange(pattern, section, random)
         SoundSet.POP -> PopBand.arrange(pattern, section, random)
+        SoundSet.CITY -> CityBand.arrange(pattern, section, random)
+        SoundSet.VOCALOID -> VocaloidBand.arrange(pattern, section, random)
+        SoundSet.BALLAD -> BalladBand.arrange(pattern, section, random)
         else -> RockBand.arrange(pattern, section, hard = band == SoundSet.HEAVY, random = random)
     }
 
@@ -590,6 +593,9 @@ data class GenreRecipe(
         when (band) {
             SoundSet.EDM -> EdmBand.sing(pattern, section)
             SoundSet.POP -> PopBand.sing(pattern)
+            SoundSet.CITY -> CityBand.sing(pattern)
+            SoundSet.VOCALOID -> VocaloidBand.sing(pattern)
+            SoundSet.BALLAD -> BalladBand.sing(pattern, section)
             else -> pattern
         }
 
@@ -598,6 +604,9 @@ data class GenreRecipe(
         null -> going to held
         SoundSet.EDM, SoundSet.DIGITAL -> EdmBand.finish(going, held)
         SoundSet.POP -> PopBand.finish(going, held)
+        SoundSet.CITY -> CityBand.finish(going, held)
+        SoundSet.VOCALOID -> VocaloidBand.finish(going, held)
+        SoundSet.BALLAD -> BalladBand.finish(going, held)
         else -> RockBand.finish(going, held)
     }
 
@@ -803,7 +812,7 @@ enum class Genre(
     ),
     BALLAD(
         "バラード",
-        "ゆっくり・隙間を空ける",
+        "ピアノから始まり、ベースと生ドラム・ストリングスが広がる",
         62..80,
         listOf(RhythmStyle.EIGHT_BEAT),
         listOf(
@@ -826,7 +835,7 @@ enum class Genre(
     ),
     CITY_POP(
         "シティポップ",
-        "16 分の細かい刻み・M7 や m7",
+        "カッティングギターと跳ねるベース、エレピ",
         96..116,
         listOf(RhythmStyle.BREAKBEAT, RhythmStyle.HIPHOP),
         listOf(
@@ -905,7 +914,7 @@ enum class Genre(
     ),
     VOCALOID(
         "ボカロ",
-        "とにかく速い・畳み掛ける旋律",
+        "歪んだギターと高速のピアノ、細かく刻む生ドラム",
         170..195,
         listOf(RhythmStyle.DIGITAL, RhythmStyle.HARD_ROCK),
         listOf(
@@ -962,10 +971,17 @@ enum class Genre(
             DANCE -> SoundSet.EDM
             DIGITAL -> SoundSet.DIGITAL
             JPOP -> SoundSet.POP
+            CITY_POP -> SoundSet.CITY
+            VOCALOID -> SoundSet.VOCALOID
+            BALLAD -> SoundSet.BALLAD
             else -> null
         },
-        // 短 3 度上げると、明るくなったように聞こえ、次の幕で元の調へも自然に戻れる。
-        lift = if (this == DIGITAL) 3 else 0,
+        // 打ち込みは短 3 度、ボカロは全音上げて、サビで一気に開ける。
+        lift = when (this) {
+            DIGITAL -> 3
+            VOCALOID -> 2
+            else -> 0
+        },
     )
 
     fun pickBpm(random: Random = Random.Default): Int =

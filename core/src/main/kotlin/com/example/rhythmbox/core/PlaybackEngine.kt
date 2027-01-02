@@ -162,6 +162,9 @@ class PlaybackEngine(
     /** EDM の楽器も、1 つずつ集めて、うねりとエフェクターを掛ける。 */
     private val channels = List(EdmSound.entries.size) { EdmChannel(sampleRate) }
     private val pump = EdmPump(sampleRate)
+
+    /** 弓で弾くストリングス用の、広い部屋の響きとゆるやかな揺れ。 */
+    private val bowedHall = GuitarPedals(sampleRate).apply { set(0.22f, 0f, 0.62f) }
     private val slotPos = DoubleArray(maxPolyphony)
 
     /** 発音ごとの読み出し速さ。1.0 から少しずらすと音の高さが変わる。 */
@@ -393,7 +396,7 @@ class PlaybackEngine(
         val master = cfg.masterVolume
         for (voice in toneVoices) {
             val instrument = voice.instrument ?: continue
-            if (voice.edmSound >= 0 || voice.guitarSound >= 0 && pedals[voice.guitarSound].active) continue
+            if (voice.isBowed || voice.edmSound >= 0 || voice.guitarSound >= 0 && pedals[voice.guitarSound].active) continue
             val track = instrument.trackIndex
             val gain = master * trackGain(cfg, track)
             val pan = trackPan(cfg, track)
@@ -409,6 +412,10 @@ class PlaybackEngine(
             if (!channel.sounding && toneVoices.none { it.instrument != null && it.edmSound == sound }) continue
             gather(count, cfg) { it.edmSound == sound }
             channel.process(apart, out, offset, count, pump)
+        }
+        if (bowedHall.sounding || toneVoices.any { it.instrument != null && it.isBowed }) {
+            gather(count, cfg) { it.isBowed }
+            bowedHall.process(apart, 0, out, offset, count)
         }
     }
 
@@ -447,6 +454,17 @@ class PlaybackEngine(
         chord: Chord,
     ): List<Int> {
         if (cfg.soundSet.guitar) return GuitarSound.strings(chord)
+        return harmonicVoicingFor(cfg, plan, bar, step, chord)
+    }
+
+    /** 3 度・7 度も残した和音。ギターの伴奏にピアノを重ねるときなどに使う。 */
+    private fun harmonicVoicingFor(
+        cfg: EngineConfig,
+        plan: PlaybackPlan,
+        bar: Int,
+        step: Int,
+        chord: Chord,
+    ): List<Int> {
         val notes = if (cfg.chordVoicing.smooth) plan.voicingAt(bar, step) else chord.voicing()
         if (!cfg.chordVoicing.lowRoot || cfg.chordStyle.chipArpeggio) return notes
         return listOf(Voicing.lowRoot(chord)) + notes
@@ -512,10 +530,9 @@ class PlaybackEngine(
                 cfg.arpeggioSpeed.ticks,
             )
         }
-        addedTimbreOf(cfg)?.let { timbre ->
-            for (note in Accompaniment.added(cfg.soundSet, pattern, step, voicingFor(cfg, plan, bar, step, chord))) {
-                startTone(Instrument.CHORD, note.midi, gateFrames(note.steps, timbre, cfg.bpm), timbre, note.velocity, added = true)
-            }
+        for (note in Accompaniment.added(cfg.soundSet, pattern, step, harmonicVoicingFor(cfg, plan, bar, step, chord))) {
+            val timbre = addedTimbreOf(cfg, note.kind)
+            startTone(Instrument.CHORD, note.midi, gateFrames(note.steps, timbre, cfg.bpm), timbre, note.velocity, arpeggio = note.offsets, added = true)
         }
         if (pattern.isOn(ROW_BASS, step)) {
             val timbre = timbreOf(cfg, Instrument.BASS)
@@ -558,8 +575,8 @@ class PlaybackEngine(
         with(ToneSynth) { timbreOf(cfg, instrument).struck(level, bar, step, busy) }
 
     /** ひとりでに付く伴奏の音色。コードの「音の伸び」つまみも反映する。 */
-    private fun addedTimbreOf(cfg: EngineConfig): ToneSynth.Timbre? = with(ToneSynth) {
-        addedTimbre(cfg.soundSet, cfg.fm, cfg.edm)?.withHold(cfg.holds.getOrElse(Instrument.CHORD.trackIndex) { ToneSynth.DEFAULT_HOLD })
+    private fun addedTimbreOf(cfg: EngineConfig, kind: AddedKind): ToneSynth.Timbre = with(ToneSynth) {
+        addedTimbre(kind, cfg.fm, cfg.edm).withHold(cfg.holds.getOrElse(Instrument.CHORD.trackIndex) { ToneSynth.DEFAULT_HOLD })
     }
 
     private fun offsetsOf(voicing: List<Int>) = IntArray(voicing.size) { voicing[it] - voicing[0] }
@@ -725,6 +742,7 @@ class PlaybackEngine(
         polish.clear()
         for (pedal in pedals) pedal.clear()
         for (channel in channels) channel.clear()
+        bowedHall.clear()
         pump.clear()
         for (voice in toneVoices) voice.silence()
         absoluteStep = 0L
@@ -750,6 +768,7 @@ class PlaybackEngine(
         polish.clear()
         for (pedal in pedals) pedal.clear()
         for (channel in channels) channel.clear()
+        bowedHall.clear()
         pump.clear()
         for (voice in toneVoices) voice.silence()
         absoluteStep = 0L
@@ -819,6 +838,11 @@ class PlaybackEngine(
         private val edm = EdmVoice()
         private val edmShape = EdmShape()
 
+        /** 弓で弾くストリングスも同じ。 */
+        private val bowed = BowedVoice()
+
+        val isBowed: Boolean get() = waveKind == WAVE_BOWED && stage != Stage.IDLE
+
         /** 鳴っている EDM の楽器（[EdmSound] の番号）。ほかの音なら -1。 */
         var edmSound = -1
             private set
@@ -861,6 +885,17 @@ class PlaybackEngine(
             this.instrument = instrument
             guitarSound = -1
             edmSound = -1
+            val bowedWave = timbre.wave as? ToneSynth.Waveform.Bowed
+            if (bowedWave != null) {
+                waveKind = WAVE_BOWED
+                stage = Stage.SUSTAIN
+                bowed.start(
+                    midi, velocity, gateFrames.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt(), sampleRate,
+                    clock, bowedWave.stretch, timbre.modulation, arpeggio,
+                )
+                level = bowed.level
+                return
+            }
             val edmWave = timbre.wave as? ToneSynth.Waveform.Edm
             if (edmWave != null) {
                 waveKind = WAVE_EDM
@@ -943,6 +978,7 @@ class PlaybackEngine(
                 is ToneSynth.Waveform.Strings -> WAVE_STRINGS
                 is ToneSynth.Waveform.Guitar -> WAVE_GUITAR
                 is ToneSynth.Waveform.Edm -> WAVE_EDM
+                is ToneSynth.Waveform.Bowed -> WAVE_BOWED
             }
             baseDuty = duty
 
@@ -996,6 +1032,8 @@ class PlaybackEngine(
                 guitar.release()
             } else if (waveKind == WAVE_EDM && stage != Stage.IDLE) {
                 edm.release()
+            } else if (waveKind == WAVE_BOWED && stage != Stage.IDLE) {
+                bowed.release()
             } else if (stage != Stage.IDLE) {
                 stage = Stage.RELEASE
                 gate = 0
@@ -1027,6 +1065,12 @@ class PlaybackEngine(
                 edm.render(out, offset, count, gainLeft, gainRight)
                 level = edm.level
                 if (!edm.sounding) silence()
+                return
+            }
+            if (waveKind == WAVE_BOWED) {
+                bowed.render(out, offset, count, gainLeft, gainRight)
+                level = bowed.level
+                if (!bowed.sounding) silence()
                 return
             }
             if (waveKind == WAVE_GUITAR) {
@@ -1142,6 +1186,7 @@ class PlaybackEngine(
             const val WAVE_STRINGS = 6
             const val WAVE_GUITAR = 7
             const val WAVE_EDM = 8
+            const val WAVE_BOWED = 9
 
             /** 高速アルペジオで回せる音の数。7 の和音でも足りる。 */
             const val MAX_ARPEGGIO = 8

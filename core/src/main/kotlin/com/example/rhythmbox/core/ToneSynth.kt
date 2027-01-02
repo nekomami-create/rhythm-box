@@ -128,6 +128,12 @@ object ToneSynth {
             override val patch get() = FmSound.entries.size + StringSound.entries.size + GuitarSound.entries.size + sound.ordinal
             override fun stretched(factor: Double) = copy(stretch = factor)
         }
+
+        /** 弓で弾くストリングス（[BowedVoice]）。 */
+        data class Bowed(override val stretch: Double = 1.0) : Live {
+            override val patch get() = FmSound.entries.size + StringSound.entries.size + GuitarSound.entries.size + EdmSound.entries.size
+            override fun stretched(factor: Double) = copy(stretch = factor)
+        }
     }
 
     /**
@@ -518,18 +524,18 @@ object ToneSynth {
         edm: Map<EdmSound, EdmKnobs> = emptyMap(),
     ): Timbre = when (instrument) {
         Instrument.CHORD -> when (set) {
-            SoundSet.FM -> CHORD.fm(FmSound.EPIANO, fm)
-            SoundSet.STRINGS, SoundSet.POP -> CHORD.strings(StringSound.GUITAR, strings)
-            SoundSet.GUITAR -> CHORD.guitar(GuitarSound.POWER, guitars)
+            SoundSet.FM, SoundSet.BALLAD -> CHORD.fm(FmSound.EPIANO, fm)
+            SoundSet.STRINGS, SoundSet.POP, SoundSet.CITY -> CHORD.strings(StringSound.GUITAR, strings)
+            SoundSet.GUITAR, SoundSet.VOCALOID -> CHORD.guitar(GuitarSound.POWER, guitars)
             SoundSet.HEAVY -> CHORD.guitar(GuitarSound.HEAVY, guitars)
             SoundSet.EDM, SoundSet.DIGITAL -> CHORD.edm(EdmSound.CHORD, edm)
             SoundSet.NORMAL -> CHORD
             SoundSet.CHIP -> CHIP_CHORD
         }
         Instrument.BASS -> when (set) {
-            SoundSet.FM -> BASS.fm(FmSound.BASS, fm)
+            SoundSet.FM, SoundSet.CITY, SoundSet.BALLAD -> BASS.fm(FmSound.BASS, fm)
             SoundSet.STRINGS, SoundSet.POP -> BASS.strings(StringSound.BASS, strings)
-            SoundSet.GUITAR, SoundSet.HEAVY -> BASS.copy(wave = Waveform.Guitar(GuitarSound.BASS, fm.of(FmSound.BASS), guitars.of(GuitarSound.BASS)))
+            SoundSet.GUITAR, SoundSet.HEAVY, SoundSet.VOCALOID -> BASS.copy(wave = Waveform.Guitar(GuitarSound.BASS, fm.of(FmSound.BASS), guitars.of(GuitarSound.BASS)))
             SoundSet.EDM, SoundSet.DIGITAL -> BASS.edm(EdmSound.BASS, edm)
             SoundSet.NORMAL -> BASS
             SoundSet.CHIP -> CHIP_BASS
@@ -609,11 +615,12 @@ object ToneSynth {
         }
     }
 
-    /** ひとりでに付く伴奏（[Accompaniment]）の音色。付かない音なら null。 */
-    fun addedTimbre(set: SoundSet, fm: Map<FmSound, FmKnobs> = emptyMap(), edm: Map<EdmSound, EdmKnobs> = emptyMap()): Timbre? = when {
-        set.synth -> CHORD.edm(EdmSound.PLUCK, edm)
-        set == SoundSet.POP -> CHORD.fm(FmSound.EPIANO, fm)
-        else -> null
+    /** ひとりでに付く伴奏（[Accompaniment]）の音色。 */
+    fun addedTimbre(kind: AddedKind, fm: Map<FmSound, FmKnobs> = emptyMap(), edm: Map<EdmSound, EdmKnobs> = emptyMap()): Timbre = when (kind) {
+        AddedKind.PLUCK -> CHORD.edm(EdmSound.PLUCK, edm)
+        AddedKind.EPIANO -> CHORD.fm(FmSound.EPIANO, fm)
+        AddedKind.PAD -> CHORD.edm(EdmSound.CHORD, edm)
+        AddedKind.STRINGS -> CHORD.copy(attack = 0.26, decay = 1.0, sustain = 0.95f, release = 0.70, gain = 1.0f, wave = Waveform.Bowed())
     }
 
     private fun Timbre.plucked(edm: Waveform.Edm): Timbre = copy(wave = Waveform.Edm(EdmSound.PLUCK, edm.pluck, edm.pluck, edm.stretch))

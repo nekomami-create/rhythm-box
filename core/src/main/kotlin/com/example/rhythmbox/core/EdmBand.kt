@@ -30,7 +30,7 @@ object EdmBand {
 
     /** 静かな弾き方のうち、これより小さければ伸ばす和音、大きければ開いていく刻み。 */
     internal const val RISE_FROM = 0.25f
-    private const val PAD_FROM = 0.05f
+    internal const val PAD_FROM = 0.05f
     private const val PAD_SPAN = 0.15f
     private const val RISE_SPAN = 0.35f
 

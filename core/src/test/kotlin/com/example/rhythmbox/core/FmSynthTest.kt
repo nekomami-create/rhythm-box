@@ -186,7 +186,7 @@ class FmSynthTest {
         for (genre in Genre.entries) assertNotEquals("${genre.label}のメロディはベルにしない", ToneSynth.LeadVoice.FM_BELL, genre.recipe().fmLead)
         assertEquals(ToneSynth.LeadVoice.FM_EPIANO, SongEditor.withGenreSound(song, Genre.BALLAD.recipe()).leadVoice)
         val own = song.copy(leadVoice = ToneSynth.LeadVoice.FLUTE)
-        assertEquals(own, SongEditor.withGenreSound(own, Genre.VOCALOID.recipe()))
+        assertEquals(own, SongEditor.withGenreSound(own, Genre.VOCALOID.recipe().copy(band = null)))
         for (genre in Genre.entries) assertEquals(genre.chip, genre.recipe().soundSet == SoundSet.CHIP)
     }
 }

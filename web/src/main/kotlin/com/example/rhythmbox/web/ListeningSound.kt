@@ -1,5 +1,6 @@
 package com.example.rhythmbox.web
 
+import com.example.rhythmbox.core.AddedKind
 import com.example.rhythmbox.core.BassStyle
 import com.example.rhythmbox.core.DrumKit
 import com.example.rhythmbox.core.GenreRecipe
@@ -39,9 +40,9 @@ data class ListeningSound(
         )
     }
 
-    /** ひとりでに付く伴奏の音色。付かなければ null。 */
-    fun added(recipe: GenreRecipe, levels: Song): ToneSynth.Timbre? = with(ToneSynth) {
-        addedTimbre(toneSet(recipe))?.withHold(levels.track(Instrument.CHORD.trackIndex).hold)
+    /** ひとりでに付く伴奏の音色。 */
+    fun added(kind: AddedKind, levels: Song): ToneSynth.Timbre = with(ToneSynth) {
+        addedTimbre(kind).withHold(levels.track(Instrument.CHORD.trackIndex).hold)
     }
 
     fun timbre(instrument: Instrument, recipe: GenreRecipe, levels: Song): ToneSynth.Timbre {

@@ -114,6 +114,15 @@ enum class SoundSet(val label: String) {
     /** J-POP。弦のギターとベースに、ピアノを重ねたもの（[Accompaniment]）。 */
     POP("ポップ"),
 
+    /** シティポップ。16 分のカッティングギター、跳ねるベース、エレピ、後ろで薄く伸びるシンセ（[Accompaniment]）。 */
+    CITY("シティ"),
+
+    /** ボカロ。歪んだギターと高速のピアノ、細かく刻む生ドラム（[Accompaniment]）。 */
+    VOCALOID("ボカロ"),
+
+    /** バラード。エレピと FM ベースに、サビからストリングスが重なる（[Accompaniment]）。 */
+    BALLAD("バラード"),
+
     /** 加算合成（今までの音）。 */
     NORMAL("標準"),
 
@@ -122,7 +131,7 @@ enum class SoundSet(val label: String) {
     ;
 
     /** 歪んだギターで弾く音か。コードは、3 度を抜いた 3 本の弦になる（[GuitarSound.strings]）。 */
-    val guitar: Boolean get() = this == GUITAR || this == HEAVY
+    val guitar: Boolean get() = this == GUITAR || this == HEAVY || this == VOCALOID
 
     /** 和音を、まとめて 1 つの音として鳴らすか。 */
     val gathers: Boolean get() = guitar || synth
@@ -133,17 +142,26 @@ enum class SoundSet(val label: String) {
     /** つまみが同じ音源を、1 つにまとめたもの。 */
     val family: SoundSet
         get() = when (this) {
-            HEAVY -> GUITAR
+            HEAVY, VOCALOID -> GUITAR
             DIGITAL -> EDM
-            POP -> STRINGS
+            POP, CITY -> STRINGS
+            BALLAD -> FM
             else -> this
         }
 
     /** キックのたびに、EDM の楽器がどれだけ引っ込むか。 */
-    val pump: Float get() = if (this == DIGITAL) 0.35f else 1f
+    val pump: Float
+        get() = when (this) {
+            DIGITAL -> 0.35f
+            CITY, BALLAD -> 0f
+            else -> 1f
+        }
+
+    /** ベースの「強」が、1 オクターブ上へ跳ねる合図になる音か。 */
+    val leaps: Boolean get() = this == DIGITAL || this == POP || this == CITY || this == VOCALOID
 
     /** [level] で弾くコードが、弦を押さえた「チャッ」という短い音になるか。 */
-    fun pressed(level: Pattern.Level): Boolean = this == POP && level == Pattern.Level.GHOST
+    fun pressed(level: Pattern.Level): Boolean = (this == POP || this == CITY) && level == Pattern.Level.GHOST
 }
 
 /** 音程を持つ楽器。ミキサー上ではドラム 8 音色の後ろに並ぶ。 */
@@ -1093,8 +1111,9 @@ data class Song(
     fun withSounds(set: SoundSet): Song = copy(
         soundSet = set,
         leadVoice = when (set) {
-            SoundSet.FM -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Fm } ?: ToneSynth.LeadVoice.FM_EPIANO
-            SoundSet.STRINGS, SoundSet.POP -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Fm || it.wave is ToneSynth.Waveform.Strings } ?: ToneSynth.LeadVoice.FM_EPIANO
+            SoundSet.FM, SoundSet.BALLAD -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Fm } ?: ToneSynth.LeadVoice.FM_EPIANO
+            SoundSet.VOCALOID -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Fm } ?: ToneSynth.LeadVoice.FM_BRASS
+            SoundSet.STRINGS, SoundSet.POP, SoundSet.CITY -> leadVoice.takeIf { it.wave is ToneSynth.Waveform.Fm || it.wave is ToneSynth.Waveform.Strings } ?: ToneSynth.LeadVoice.FM_EPIANO
             SoundSet.GUITAR, SoundSet.HEAVY -> ToneSynth.LeadVoice.ROCK_GUITAR
             SoundSet.EDM, SoundSet.DIGITAL -> ToneSynth.LeadVoice.EDM_LEAD
             SoundSet.NORMAL -> ToneSynth.LeadVoice.SQUARE

@@ -1,6 +1,7 @@
 package com.example.rhythmbox.web
 
 import com.example.rhythmbox.core.Accompaniment
+import com.example.rhythmbox.core.AddedKind
 import com.example.rhythmbox.core.Appreciation
 import com.example.rhythmbox.core.BassStyle
 import com.example.rhythmbox.core.Bassline
@@ -121,7 +122,7 @@ internal object RealtimeNotes {
         band: Boolean,
         set: SoundSet,
         /** ひとりでに付く伴奏の音色。 */
-        addedTimbre: ToneSynth.Timbre?,
+        addedTimbreOf: (AddedKind) -> ToneSynth.Timbre,
     ): List<NoteSpec> {
         val specs = mutableListOf<NoteSpec>()
         val chordTimbre = timbreOf(Instrument.CHORD)
@@ -155,9 +156,10 @@ internal object RealtimeNotes {
                     }
                 }
 
-                if (band && addedTimbre != null) for (note in Accompaniment.added(set, pattern, step, plan.chordAt(bar, step).voicing())) {
-                    val gate = PlaybackEngine.holdFrames(note.steps, addedTimbre.maxGateSteps, bpm, sampleRate)
-                    specs += NoteSpec(absoluteStep, Instrument.CHORD, note.midi, gate, addedTimbre, note.velocity, added = true)
+                if (band) for (note in Accompaniment.added(set, pattern, step, plan.chordAt(bar, step).voicing())) {
+                    val timbre = addedTimbreOf(note.kind)
+                    val gate = PlaybackEngine.holdFrames(note.steps, timbre.maxGateSteps, bpm, sampleRate)
+                    specs += NoteSpec(absoluteStep, Instrument.CHORD, note.midi, gate, timbre, note.velocity, note.offsets?.toList(), added = true)
                 }
 
                 if (pattern.isOn(ROW_BASS, step)) {
@@ -170,7 +172,7 @@ internal object RealtimeNotes {
                         last = nextHit >= plan.nextChangeStepAt(bar, step),
                         style = bassStyle,
                     )
-                    val (leap, strength) = if (band && (set == SoundSet.DIGITAL || set == SoundSet.POP)) Bassline.hit(set, pattern.levelAt(ROW_BASS, step)) else 0 to 1f
+                    val (leap, strength) = if (band && set.leaps) Bassline.hit(set, pattern.levelAt(ROW_BASS, step)) else 0 to 1f
                     val gate = PlaybackEngine.holdFrames(nextHit - step, bassTimbre.maxGateSteps, bpm, sampleRate)
                     specs += NoteSpec(absoluteStep, Instrument.BASS, midi + leap, gate, bassTimbre, strength)
                 }
@@ -501,7 +503,7 @@ class LiveAppreciation internal constructor(
         val fmNotes = HashMap<Int, MutableList<Pair<Int, FmNote>>>()
         for (spec in played) {
             val seconds = spec.gateFrames.toDouble() / sampleRate
-            val note = spec.timbre.fmNote(spec.midi, seconds, spec.velocity, spec.strings?.toIntArray()) ?: continue
+            val note = spec.timbre.fmNote(spec.midi, seconds, spec.velocity, spec.strings?.toIntArray(), added = spec.added) ?: continue
             fmNotes.getOrPut(spec.absoluteStep - first) { mutableListOf() }.add(spec.instrument.ordinal to note)
         }
         for (chunk in computed.chunked(CHUNK_SIZE)) {
@@ -545,7 +547,7 @@ class LiveAppreciation internal constructor(
             sampleRate,
             band = status.recipe.band != null,
             set = sound.toneSet(status.recipe),
-            addedTimbre = sound.added(status.recipe, levels),
+            addedTimbreOf = { sound.added(it, levels) },
         )
     }
 

@@ -198,7 +198,7 @@ class EdmChannel(sampleRate: Int) {
  * はじく音は、強さが 1 を超えると、ガラスの鈴のように光る音になる（[Accompaniment]）。
  */
 class EdmVoice {
-    private enum class Mode { PAD, RISE, STAB, HELD, LEAD, PLUCK, GLASS, BASS }
+    private enum class Mode { PAD, WASH, RISE, STAB, HELD, LEAD, PLUCK, GLASS, BASS }
 
     var sounding = false
         private set
@@ -280,21 +280,29 @@ class EdmVoice {
                 val notes = IntArray(min(offsets?.size ?: 1, NOTES)) { midi + (offsets?.get(it) ?: 0) }
                 val low = midi - 12
                 mode = when {
+                    soft && velocity < EdmBand.PAD_FROM -> Mode.WASH
                     soft && velocity < EdmBand.RISE_FROM -> Mode.PAD
                     soft -> Mode.RISE
                     seconds > 0.9 -> Mode.HELD
                     else -> Mode.STAB
                 }
                 val extra = when (mode) {
-                    Mode.PAD -> intArrayOf(low)
-                    Mode.RISE -> intArrayOf(midi + 12)
-                    Mode.HELD -> intArrayOf(low, midi + 12)
-                    else -> intArrayOf(low, midi + 12, (notes.getOrNull(1) ?: midi) + 12)
+                    Mode.WASH -> emptyList()
+                    Mode.PAD -> listOf(low)
+                    Mode.RISE -> listOf(midi + 12)
+                    Mode.HELD -> listOf(low, midi + 12)
+                    else -> listOf(low, midi + 12, (notes.getOrNull(1) ?: midi) + 12)
                 }.filter { it >= LOWEST }
                 val scale = 1 / sqrt((notes.size + extra.size).toDouble())
-                for (note in notes) saws(note, 7, if (mode == Mode.PAD) 0.2 else 0.16, scale)
-                for (note in extra) saws(note, 7, if (mode == Mode.PAD) 0.2 else 0.16, scale)
+                val layers = if (mode == Mode.WASH) 5 else 7
+                val detune = if (mode == Mode.PAD) 0.2 else if (mode == Mode.WASH) 0.18 else 0.16
+                for (note in notes) saws(note, layers, detune, scale)
+                for (note in extra) saws(note, layers, detune, scale)
                 when (mode) {
+                    Mode.WASH -> {
+                        envelope(0.08, seconds, 0.28)
+                        filter(1350.0, 950.0, seconds, 0.22)
+                    }
                     Mode.PAD -> {
                         envelope(0.03, seconds, 0.12)
                         filter(500 + 1400 * rise, 700 + 1800 * rise, seconds, 0.6)
@@ -453,7 +461,7 @@ class EdmVoice {
         } else if (mode == Mode.GLASS) {
             glass(t)
         } else {
-            val thin = if (mode == Mode.PAD) 220.0 else 180.0
+            val thin = if (mode == Mode.WASH) 300.0 else if (mode == Mode.PAD) 220.0 else 180.0
             for (channel in 0..1) {
                 val line = if (channel == 0) lineLeft else lineRight
                 val (one, two, high) = filters[channel]

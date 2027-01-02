@@ -140,7 +140,7 @@ internal object KnobScreen {
         for (index in knobs.indices) part<HTMLElement>("knobs").appendChild(dialOf(index))
         part<HTMLButtonElement>("play").onclick = { if (playing) stop() else play() }
         part<HTMLButtonElement>("standard").onclick = { use(SoundSet.NORMAL) }
-        part<HTMLButtonElement>("fm").onclick = { use(SoundSet.FM) }
+        part<HTMLButtonElement>("fm").onclick = { useFamily(SoundSet.FM) }
         part<HTMLButtonElement>("strings").onclick = { useFamily(SoundSet.STRINGS) }
         part<HTMLButtonElement>("rock").onclick = { useFamily(SoundSet.GUITAR) }
         part<HTMLButtonElement>("edm").onclick = { useFamily(SoundSet.EDM) }

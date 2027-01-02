@@ -8,7 +8,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 「打ち込み」（[DigitalBand]）と「J-POP」（[PopBand]）。 */
+/** 「打ち込み」（[DigitalBand]）、「J-POP」（[PopBand]）、「シティポップ」（[CityBand]）、「ボカロ」（[VocaloidBand]）、「バラード」（[BalladBand]）。 */
 class BandTest {
     private val rate = 44_100
     private val key = MusicKey(0, Scale.MAJOR)
@@ -30,11 +30,18 @@ class BandTest {
         assertEquals(Triple(SoundSet.DIGITAL, DrumKit.EDM, ToneSynth.LeadVoice.EDM_LEAD), Triple(digital.soundSet, digital.drumKit, digital.leadVoice))
         val pop = song(Genre.JPOP)
         assertEquals(Triple(SoundSet.POP, DrumKit.LIVE, ToneSynth.LeadVoice.FM_EPIANO), Triple(pop.soundSet, pop.drumKit, pop.leadVoice))
-        for (old in listOf(digital, pop)) {
-            val next = SongEditor.withGenreSound(old, Genre.CITY_POP.recipe())
-            assertEquals(Triple(SoundSet.FM, DrumKit.NORMAL, Genre.CITY_POP.recipe().fmLead), Triple(next.soundSet, next.drumKit, next.leadVoice))
+        val city = song(Genre.CITY_POP)
+        assertEquals(Triple(SoundSet.CITY, DrumKit.LIVE, ToneSynth.LeadVoice.FM_EPIANO), Triple(city.soundSet, city.drumKit, city.leadVoice))
+        val vocaloid = song(Genre.VOCALOID)
+        assertEquals(Triple(SoundSet.VOCALOID, DrumKit.LIVE, ToneSynth.LeadVoice.FM_BRASS), Triple(vocaloid.soundSet, vocaloid.drumKit, vocaloid.leadVoice))
+        val ballad = song(Genre.BALLAD)
+        assertEquals(Triple(SoundSet.BALLAD, DrumKit.LIVE, ToneSynth.LeadVoice.FM_EPIANO), Triple(ballad.soundSet, ballad.drumKit, ballad.leadVoice))
+        val plain = Genre.BALLAD.recipe().copy(band = null)
+        for (old in listOf(digital, pop, city, vocaloid, ballad)) {
+            val next = SongEditor.withGenreSound(old, plain)
+            assertEquals(Triple(SoundSet.FM, DrumKit.NORMAL, plain.fmLead), Triple(next.soundSet, next.drumKit, next.leadVoice))
         }
-        for (old in listOf(digital, pop)) assertEquals(old, SongCodec.decodeSong(SongCodec.encodeSong(old)))
+        for (old in listOf(digital, pop, city, vocaloid, ballad)) assertEquals(old, SongCodec.decodeSong(SongCodec.encodeSong(old)))
     }
 
     @Test
@@ -56,17 +63,17 @@ class BandTest {
     }
 
     @Test
-    fun `打ち込みのサビは、調が短 3 度上がり、次の幕で戻る`() {
-        for (seed in 0 until 12) {
-            val stream = Appreciation.Stream(Genre.DIGITAL, key, random = Random(seed))
+    fun `打ち込みとボカロのサビは、調が上がり、次の幕で戻る`() {
+        for ((genre, lift) in listOf(Genre.DIGITAL to 3, Genre.VOCALOID to 2)) for (seed in 0 until 12) {
+            val stream = Appreciation.Stream(genre, key, random = Random(seed))
             val home = stream.status.key
             repeat(4) { stream.grow() }
-            val scale = home.lifted(3).diatonicChords().map { it.root }
+            val scale = home.lifted(lift).diatonicChords().map { it.root }
             val own = stream.plan().changes.filter { it.bar / Appreciation.BLOCK == 2 }
-            assertTrue("$seed", own.count { it.chord.root in scale } * 2 > own.size)
+            assertTrue("$genre $seed", own.count { it.chord.root in scale } * 2 > own.size)
         }
         assertEquals(MusicKey(1, Scale.NATURAL_MINOR), MusicKey(10, Scale.NATURAL_MINOR).lifted(3))
-        assertEquals(listOf(Genre.DIGITAL), Genre.entries.filter { it.recipe().lift != 0 })
+        assertEquals(listOf(Genre.DIGITAL, Genre.VOCALOID), Genre.entries.filter { it.recipe().lift != 0 })
     }
 
     @Test
@@ -88,8 +95,84 @@ class BandTest {
     }
 
     @Test
+    fun `シティポップは 16 分のカッティングと跳ねるベース、エレピと薄いシンセで鳴る`() {
+        assertEquals(0f, SoundSet.CITY.pump)
+        for (seed in 0 until 20) {
+            val made = song(Genre.CITY_POP, seed)
+            fun notes(pattern: Int) = (0 until STEP_ROW_COUNT).sumOf { made.pattern(pattern).count(1, it) }
+            assertTrue("$seed A=${notes(0)} C=${notes(2)}", notes(0) < notes(2))
+            for (bar in 0 until SongBuilder.BLOCK) {
+                val chorus = made.pattern(2).at(bar)
+                assertTrue("$seed $bar", chorus.count(0, ROW_CHORD, Pattern.Level.GHOST) >= 6)
+                assertTrue("$seed $bar", chorus.count(0, ROW_CHORD, Pattern.Level.ACCENT) >= 1)
+                assertTrue("$seed $bar", chorus.count(0, ROW_BASS, Pattern.Level.ACCENT) >= 2)
+                assertTrue("$seed $bar", chorus.count(0, ROW_BASS, Pattern.Level.GHOST) >= 1)
+                val extras = added(made, made.pattern(2), bar)
+                for (step in 0 until STEPS_PER_BAR) {
+                    val atStep = extras[step]
+                    val strong = chorus.isOn(ROW_CHORD, step) && chorus.levelAt(ROW_CHORD, step) == Pattern.Level.ACCENT
+                    val change = (chorus.changeSteps shr step and 1) == 1
+                    assertEquals(if (strong) 3 else 0, atStep.count { it.kind == AddedKind.EPIANO })
+                    assertEquals(if (strong && change) 1 else 0, atStep.count { it.kind == AddedKind.PAD })
+                    atStep.filter { it.kind == AddedKind.PAD }.forEach {
+                        assertTrue(it.velocity < EdmBand.PAD_FROM)
+                        assertEquals(3, it.offsets?.size)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `ボカロは歪んだギターと高速のピアノ、細かい生ドラムで鳴る`() {
+        assertTrue(SoundSet.VOCALOID.guitar && SoundSet.VOCALOID.leaps)
+        for (seed in 0 until 15) {
+            val made = song(Genre.VOCALOID, seed)
+            // Bメロの最後 2 ステップで全員が止まる。
+            assertTrue((0 until STEP_ROW_COUNT).all { row -> (14..15).none { made.pattern(1).at(3).isOn(row, it) } })
+            for (bar in 0 until SongBuilder.BLOCK) {
+                val chorus = made.pattern(2).at(bar)
+                assertTrue(chorus.count(0, ROW_CHORD, Pattern.Level.ACCENT) >= 2)
+                assertTrue(chorus.count(0, ROW_BASS, Pattern.Level.ACCENT) >= 1)
+                assertTrue(chorus.count(0, Voice.KICK.ordinal) >= 5)
+                val extras = added(made, made.pattern(2), bar)
+                assertEquals(16, extras.sumOf { list -> list.count { it.kind == AddedKind.EPIANO } })
+            }
+        }
+    }
+
+    @Test
+    fun `バラードは A メロがピアノだけ、B メロでベース、サビで生ドラムとストリングスになる`() {
+        assertEquals(0f, SoundSet.BALLAD.pump)
+        for (seed in 0 until 15) {
+            val made = song(Genre.BALLAD, seed)
+            for (bar in 0 until SongBuilder.BLOCK) {
+                assertTrue(made.pattern(0).count(bar, ROW_CHORD) >= 1)
+                assertEquals(0, made.pattern(0).count(bar, ROW_BASS))
+                assertTrue((0 until DRUM_COUNT).all { made.pattern(0).count(bar, it) == 0 })
+                assertEquals(0, added(made, made.pattern(0), bar).sumOf { it.size })
+
+                assertTrue(made.pattern(1).count(bar, ROW_BASS) >= 1)
+                assertTrue((0 until DRUM_COUNT).all { made.pattern(1).count(bar, it) == 0 })
+                assertEquals(0, added(made, made.pattern(1), bar).sumOf { it.size })
+
+                assertTrue((0 until DRUM_COUNT).sumOf { made.pattern(2).count(bar, it) } >= 8)
+                val strings = added(made, made.pattern(2), bar).flatten().filter { it.kind == AddedKind.STRINGS }
+                assertTrue(strings.isNotEmpty() && strings.all { it.offsets != null && it.offsets.size >= 3 })
+            }
+        }
+        val out = FloatArray(rate * 2 * CHANNELS)
+        val voice = BowedVoice().apply { start(60, 1f, rate, rate, offsets = intArrayOf(0, 4, 7)) }
+        voice.render(out, 0, rate * 2, 1f, 1f)
+        assertTrue(out.all { it.isFinite() && abs(it) < 0.8f })
+        val early = sqrt((0 until rate / 10 * CHANNELS).sumOf { out[it].toDouble() * out[it] })
+        val mid = sqrt((rate / 3 * CHANNELS until rate * 2 / 3 * CHANNELS).sumOf { out[it].toDouble() * out[it] })
+        assertTrue("弓はゆっくり立ち上がる early=$early mid=$mid", mid > early * 1.8)
+    }
+
+    @Test
     fun `コードの変わり目は、必ず鳴らす`() {
-        for (genre in listOf(Genre.DIGITAL, Genre.JPOP)) for (seed in 0 until 30) {
+        for (genre in listOf(Genre.DIGITAL, Genre.JPOP, Genre.CITY_POP, Genre.VOCALOID, Genre.BALLAD)) for (seed in 0 until 30) {
             val plan = Appreciation.Stream(genre, null, random = Random(seed)).also { stream -> repeat(8) { stream.grow() } }.plan()
             val silent = plan.changes.filterNot { plan.patternAt(it.bar).isOn(ROW_CHORD, it.step) }
             // 止まっているところで変わるコードだけは、鳴らない。
@@ -104,6 +187,8 @@ class BandTest {
     fun `強く弾いたベースは 1 オクターブ跳ね、ほかの音源では大きくなる`() {
         assertEquals(12 to 1f, Bassline.hit(SoundSet.DIGITAL, Pattern.Level.ACCENT))
         assertEquals(12, Bassline.hit(SoundSet.POP, Pattern.Level.ACCENT).first)
+        assertEquals(12 to Bassline.SLAP_POP, Bassline.hit(SoundSet.CITY, Pattern.Level.ACCENT))
+        assertEquals(0 to Bassline.SLAP_GHOST, Bassline.hit(SoundSet.CITY, Pattern.Level.GHOST))
         assertEquals(0 to Pattern.Level.ACCENT.gain, Bassline.hit(SoundSet.FM, Pattern.Level.ACCENT))
         fun crossings(midi: Int): Int {
             val out = FloatArray(rate / 2 * CHANNELS)
@@ -142,14 +227,27 @@ class BandTest {
     @Test
     fun `押さえて切るコードは短く、ほかの音源では変わらない`() {
         assertTrue(PlaybackEngine.chordFrames(SoundSet.POP, Pattern.Level.GHOST, 9000, rate) < 2000)
+        assertTrue(PlaybackEngine.chordFrames(SoundSet.CITY, Pattern.Level.GHOST, 9000, rate) < 2000)
         assertEquals(9000L, PlaybackEngine.chordFrames(SoundSet.POP, Pattern.Level.NORMAL, 9000, rate))
+        assertEquals(9000L, PlaybackEngine.chordFrames(SoundSet.CITY, Pattern.Level.NORMAL, 9000, rate))
         assertEquals(9000L, PlaybackEngine.chordFrames(SoundSet.STRINGS, Pattern.Level.GHOST, 9000, rate))
+    }
+
+    @Test
+    fun `シティポップの薄いシンセは、低くならず静かに広がる`() {
+        val out = FloatArray(rate * 2 * CHANNELS)
+        val voice = EdmVoice().apply {
+            start(EdmSound.CHORD, 60, Accompaniment.CITY_PAD, rate, rate, offsets = intArrayOf(0, 4, 7, 11))
+        }
+        voice.render(out, 0, rate * 2, 1f, 1f)
+        assertTrue(out.all { it.isFinite() && abs(it) < 0.35f })
+        assertTrue(energy(out, 0) > 1.0 && energy(out, 1) > 1.0)
     }
 
     @Test
     fun `書き出した曲は、音が割れず、MIDI にもできる`() {
         val drums = DrumSynth.renderAll(rate)
-        for (genre in listOf(Genre.DIGITAL, Genre.JPOP)) {
+        for (genre in listOf(Genre.DIGITAL, Genre.JPOP, Genre.CITY_POP, Genre.VOCALOID, Genre.BALLAD)) {
             val made = song(genre, bars = 12)
             val x = OfflineRenderer.render(made, PlaybackPlan.arrangement(made), drums, rate)
             assertTrue(x.all { it.isFinite() && abs(it) <= 1f })

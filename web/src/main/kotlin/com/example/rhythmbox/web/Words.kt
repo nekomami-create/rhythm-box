@@ -75,12 +75,12 @@ object Words {
         Genre.ROCK -> "歪んだギターと生ドラムの、まっすぐな曲"
         Genre.HARD_ROCK -> "もっと重いギターの、速くて暗めの曲"
         Genre.JPOP -> "ヒット曲でおなじみのコード進行"
-        Genre.BALLAD -> "ゆっくりで、音の少ない静かな曲"
-        Genre.CITY_POP -> "細かいリズムと、おしゃれなコード"
+        Genre.BALLAD -> "ピアノから始まり、ベースと生ドラム・ストリングスが広がる曲"
+        Genre.CITY_POP -> "カッティングギターと跳ねるベース、エレピの曲"
         Genre.DANCE -> "静かに始まり、だんだん溜めて、一気に盛り上がる曲"
         Genre.DIGITAL -> "速くて、ベースが細かく動く電子音楽"
         Genre.GAME -> "昔のゲーム機のような音。場面を選べます"
-        Genre.VOCALOID -> "とても速く、メロディの音が多い曲"
+        Genre.VOCALOID -> "歪んだギターと高速のピアノ、細かい生ドラムの曲"
     }
 
     fun about(style: RhythmStyle): String = when (style) {

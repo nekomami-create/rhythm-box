@@ -48,6 +48,8 @@ object MidiExporter {
     private const val PICKED_BASS = 34
     private const val CLEAN_GUITAR = 27
     private const val FINGER_BASS = 33
+    private const val SLAP_BASS = 36
+    private const val ACOUSTIC_PIANO = 0
     private const val SAW_LEAD = 81
 
     private fun programOf(song: Song, instrument: Instrument): Int = when {
@@ -56,8 +58,10 @@ object MidiExporter {
         instrument == Instrument.BASS && song.soundSet.guitar -> PICKED_BASS
         instrument == Instrument.LEAD && song.leadVoice.wave is ToneSynth.Waveform.Edm -> SAW_LEAD
         instrument == Instrument.CHORD && song.soundSet.synth -> SAW_LEAD
-        instrument == Instrument.CHORD && song.soundSet == SoundSet.POP -> CLEAN_GUITAR
-        instrument == Instrument.BASS && song.soundSet == SoundSet.POP -> FINGER_BASS
+        instrument == Instrument.CHORD && (song.soundSet == SoundSet.POP || song.soundSet == SoundSet.CITY) -> CLEAN_GUITAR
+        instrument == Instrument.CHORD && song.soundSet == SoundSet.BALLAD -> ACOUSTIC_PIANO
+        instrument == Instrument.BASS && (song.soundSet == SoundSet.POP || song.soundSet == SoundSet.BALLAD) -> FINGER_BASS
+        instrument == Instrument.BASS && song.soundSet == SoundSet.CITY -> SLAP_BASS
         else -> PROGRAMS.getValue(instrument).second
     }
 

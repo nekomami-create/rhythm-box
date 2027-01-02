@@ -221,10 +221,10 @@ object SongEditor {
         )
         // 専用の音があるジャンルは、ドラムも合わせて替える。ほかのジャンルにしたら、ふつうの音に戻す。
         recipe.band != null -> song.copy(soundSet = recipe.soundSet, drumKit = recipe.drumKit, leadVoice = recipe.leadFor(recipe.soundSet))
-        song.soundSet.gathers || song.soundSet == SoundSet.POP -> song.copy(
+        song.soundSet.gathers || song.soundSet == SoundSet.POP || song.soundSet == SoundSet.CITY || song.soundSet == SoundSet.BALLAD -> song.copy(
             soundSet = Song.DEFAULT_SOUND,
             drumKit = if (song.drumKit.stage != null) DrumKit.NORMAL else song.drumKit,
-            leadVoice = if (song.leadVoice.wave.let { it is ToneSynth.Waveform.Guitar || it is ToneSynth.Waveform.Edm }) recipe.fmLead else song.leadVoice,
+            leadVoice = if (song.leadVoice.wave.let { it is ToneSynth.Waveform.Guitar || it is ToneSynth.Waveform.Edm || it is ToneSynth.Waveform.Fm }) recipe.fmLead else song.leadVoice,
         )
         song.soundSet.withFmLead && song.leadVoice.wave is ToneSynth.Waveform.Fm -> song.copy(leadVoice = recipe.fmLead)
         else -> song
@@ -296,7 +296,7 @@ object SongEditor {
 
     /** パターン 1 つだけを作るときの弾き方。場面で大きく変わるジャンルは、いちばんそれらしい、盛り上がりのところにする。 */
     private fun sectionOf(recipe: GenreRecipe): SongBuilder.Section =
-        if (recipe.band == null || recipe.band.guitar) SongBuilder.Section.A_MELODY else SongBuilder.Section.CHORUS
+        if (recipe.band == null || recipe.band == SoundSet.GUITAR || recipe.band == SoundSet.HEAVY) SongBuilder.Section.A_MELODY else SongBuilder.Section.CHORUS
 
     /**
      * [progression] の、小節の途中で変わる和音を置いた曲。

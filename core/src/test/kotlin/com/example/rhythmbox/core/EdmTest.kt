@@ -171,8 +171,9 @@ class EdmTest {
 
     @Test
     fun `ほかのジャンルに替えると、ふつうの音に戻る`() {
-        val next = SongEditor.withGenreSound(song(), Genre.CITY_POP.recipe())
-        assertEquals(Triple(SoundSet.FM, DrumKit.NORMAL, Genre.CITY_POP.recipe().fmLead), Triple(next.soundSet, next.drumKit, next.leadVoice))
+        val plain = Genre.BALLAD.recipe().copy(band = null)
+        val next = SongEditor.withGenreSound(song(), plain)
+        assertEquals(Triple(SoundSet.FM, DrumKit.NORMAL, plain.fmLead), Triple(next.soundSet, next.drumKit, next.leadVoice))
         val rock = SongEditor.withGenreSound(song(), Genre.ROCK.recipe())
         assertEquals(Triple(SoundSet.GUITAR, DrumKit.LIVE, ToneSynth.LeadVoice.ROCK_GUITAR), Triple(rock.soundSet, rock.drumKit, rock.leadVoice))
     }

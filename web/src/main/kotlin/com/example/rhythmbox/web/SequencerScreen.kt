@@ -1451,14 +1451,15 @@ object SequencerScreen {
         val leadBar = plan.patternBarAt(bar)
         val busy = EdmBand.busy(pattern)
         val set = mix.soundSet.orStandard()
-        val addedTimbre = with(ToneSynth) { addedTimbre(set, mix.fm, mix.edm)?.withHold(mix.track(Instrument.CHORD.trackIndex).hold) }
         val addedNotes = mutableMapOf<Int, List<FmNote>>()
         fun struck(timbre: ToneSynth.Timbre, level: Pattern.Level, step: Int) = with(ToneSynth) { timbre.struck(level, bar, step, busy) }
         for (step in 0 until STEPS_PER_BAR) {
-            if (addedTimbre != null) addedNotes[step] = Accompaniment.added(set, pattern, step, voicingAt(plan, bar, step)).mapNotNull {
-                val seconds = PlaybackEngine.holdFrames(it.steps, addedTimbre.maxGateSteps, bpm, sampleRate).toDouble() / sampleRate
-                addedTimbre.fmNote(it.midi, seconds, it.velocity, added = true)
+            val added = Accompaniment.added(set, pattern, step, harmonicVoicingAt(plan, bar, step)).mapNotNull {
+                val timbre = with(ToneSynth) { addedTimbre(it.kind, mix.fm, mix.edm).withHold(mix.track(Instrument.CHORD.trackIndex).hold) }
+                val seconds = PlaybackEngine.holdFrames(it.steps, timbre.maxGateSteps, bpm, sampleRate).toDouble() / sampleRate
+                timbre.fmNote(it.midi, seconds, it.velocity, strings = it.offsets, added = true)
             }
+            if (added.isNotEmpty()) addedNotes[step] = added
             if (pattern.isOn(ROW_CHORD, step)) {
                 val level = pattern.levelAt(ROW_CHORD, step)
                 val gate = PlaybackEngine.chordFrames(
@@ -1507,9 +1508,15 @@ object SequencerScreen {
 
     /** 「積み方」を反映した和音の音。高速アルペジオには低いルートを足さない（本家と同じ）。 */
     private fun voicingAt(plan: PlaybackPlan, bar: Int, step: Int): List<Int> {
-        val mix = SongStore.song
         val chord = plan.chordAt(bar, step)
         if (guitarNow) return GuitarSound.strings(chord)
+        return harmonicVoicingAt(plan, bar, step)
+    }
+
+    /** 3 度・7 度も残した和音。ギターの伴奏にピアノを重ねるときなどに使う。 */
+    private fun harmonicVoicingAt(plan: PlaybackPlan, bar: Int, step: Int): List<Int> {
+        val mix = SongStore.song
+        val chord = plan.chordAt(bar, step)
         val notes = if (mix.chordVoicing.smooth) plan.voicingAt(bar, step) else chord.voicing()
         if (!mix.chordVoicing.lowRoot || mix.chordStyle.chipArpeggio) return notes
         return listOf(Voicing.lowRoot(chord)) + notes

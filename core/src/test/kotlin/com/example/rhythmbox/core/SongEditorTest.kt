@@ -260,7 +260,7 @@ class SongEditorTest {
 
     @Test
     fun `a recipe that is not chip leaves the sound alone`() {
-        assertEquals(song(), SongEditor.withGenreSound(song(), Genre.CITY_POP.recipe()))
+        assertEquals(song(), SongEditor.withGenreSound(song(), Genre.BALLAD.recipe().copy(band = null)))
     }
 
     // --- 場面の決め方 -------------------------------------------------------
