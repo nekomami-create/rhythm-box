@@ -53,13 +53,13 @@ object SongsDialog {
 
         byId<HTMLButtonElement>("song-export").onclick = {
             val song = SongStore.song
-            download("${safeName(song)}.rhythm-box.json", SongCodec.encodeSong(song))
+            download("${safeName(song)}.tanuki-box.json", SongCodec.encodeSong(song))
             message("「${song.name}」を書き出しました。")
         }
         byId<HTMLButtonElement>("song-import").onclick = { chooseFile(::importSong) }
         byId<HTMLButtonElement>("songs-backup").onclick = {
             val library = SongStore.library
-            download("Rhythm-boX-${today()}.rhythm-box-all.json", SongCodec.encode(library))
+            download("Tanuki-boX-${today()}.tanuki-box-all.json", SongCodec.encode(library))
             message("${library.songs.size} 曲をバックアップしました。")
         }
         byId<HTMLButtonElement>("songs-restore").onclick = { chooseFile(::restore) }
@@ -104,7 +104,7 @@ object SongsDialog {
     private fun importSong(text: String) {
         val library = SongStore.read(text)
         if (library == null) {
-            message("読み込めませんでした。Rhythm-boX で書き出した曲のファイルを選んでください。", error = true)
+            message("読み込めませんでした。Tanuki-boX で書き出した曲のファイルを選んでください。", error = true)
             return
         }
         if (library.songs.size > 1) {
@@ -119,7 +119,7 @@ object SongsDialog {
     private fun restore(text: String) {
         val library = SongStore.read(text)
         if (library == null) {
-            message("読み込めませんでした。Rhythm-boX のバックアップのファイルを選んでください。", error = true)
+            message("読み込めませんでした。Tanuki-boX のバックアップのファイルを選んでください。", error = true)
             return
         }
         val here = SongStore.library.songs.map { it.id }.toSet()
@@ -195,7 +195,7 @@ object SongsDialog {
     /** ファイル名に使えない文字を落とす（本家と同じ決め方）。 */
     fun safeName(song: Song): String =
         song.name.map { if (it.isLetterOrDigit() || it == ' ' || it == '-' || it == '_') it else '_' }
-            .joinToString("").ifBlank { "Rhythm-boX" }
+            .joinToString("").ifBlank { "Tanuki-boX" }
 
     private fun two(value: Int): String = value.toString().padStart(2, '0')
 

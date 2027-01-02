@@ -70,7 +70,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/release.keystore"
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk Rhythm-boX.apk
+        run: cp app/build/outputs/apk/release/app-release.apk Tanuki-boX.apk
 
       # 配布は GitHub Release で行う。actions/upload-artifact は Actions の
       # ストレージ枠を消費して枠切れの原因になるため使わない
@@ -80,7 +80,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: rhythmbox-latest
-          name: "Rhythm-boX 最新APK (build ${{ github.run_number }})"
+          name: "Tanuki-boX 最新APK (build ${{ github.run_number }})"
           body: |
             main の最新ビルドです。いつも同じ URL から取得できます。
             コミット ${{ github.sha }}
@@ -88,21 +88,21 @@ jobs:
             インストール: Android の「提供元不明のアプリ」を許可してから開いてください。
             上書きインストールで更新でき、保存した曲は残ります。
           prerelease: true
-          files: Rhythm-boX.apk
+          files: Tanuki-boX.apk
 
       # v1.2.3 のようなタグを押したときは、そのバージョンで固定のリリースを作る。
       - name: Publish a versioned release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          name: "Rhythm-boX ${{ github.ref_name }}"
+          name: "Tanuki-boX ${{ github.ref_name }}"
           body: |
-            Rhythm-boX ${{ github.ref_name }}
+            Tanuki-boX ${{ github.ref_name }}
 
             インストール: Android の「提供元不明のアプリ」を許可してから開いてください。
             上書きインストールで更新でき、保存した曲は残ります。
           generate_release_notes: true
-          files: Rhythm-boX.apk
+          files: Tanuki-boX.apk
 
       # 旧名 (RhythmBox.apk・BreakBox.apk) のまま残ると、古いリンクから古い APK が落ちてしまう。
       - name: Remove the APKs under the old names
@@ -110,5 +110,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          gh release delete-asset rhythmbox-latest Rhythm-boX.apk --yes || true
           gh release delete-asset rhythmbox-latest RhythmBox.apk --yes || true
           gh release delete-asset rhythmbox-latest BreakBox.apk --yes || true

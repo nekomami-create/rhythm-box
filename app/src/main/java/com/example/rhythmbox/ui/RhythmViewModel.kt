@@ -1566,14 +1566,14 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
         .trim()
         .map { if (it.isLetterOrDigit() || it == ' ' || it == '-' || it == '_') it else '_' }
         .joinToString("")
-        .ifBlank { "Rhythm-boX" }
+        .ifBlank { "Tanuki-boX" }
 
     /** 保存ダイアログに出すファイル名。 */
     fun suggestedFileName(): String = "${safeName()}.m4a"
 
     fun suggestedMidiName(): String = "${safeName()}.mid"
 
-    fun suggestedSongName(): String = "${safeName()}.rhythm-box.json"
+    fun suggestedSongName(): String = "${safeName()}.tanuki-box.json"
 
     /** [destination] に MIDI を書き出す。 */
     fun exportMidi(destination: Uri, scope: ExportScope, repeats: Int) {
@@ -1606,7 +1606,7 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
     fun importSongFile(source: Uri) {
         val message = runCatching {
             val song = SongCodec.decodeSong(container.fileExporter.readText(source))
-                ?: error("Rhythm-boX の曲ファイルではないようです")
+                ?: error("Tanuki-boX の曲ファイルではないようです")
             stop()
             clearUndo()
             repository.addSong(song)
@@ -1620,7 +1620,7 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
 
     /** バックアップのファイル名。日付を入れて、いつの控えか分かるようにする。 */
     fun suggestedLibraryName(): String =
-        "Rhythm-boX-${java.time.LocalDate.now()}.rhythm-box-all.json"
+        "Tanuki-boX-${java.time.LocalDate.now()}.tanuki-box-all.json"
 
     /** [destination] に、保存してあるすべての曲を 1 ファイルとして書き出す。 */
     fun exportLibraryFile(destination: Uri) {
@@ -1642,7 +1642,7 @@ class RhythmViewModel(private val container: AppContainer) : ViewModel() {
     fun importLibraryFile(source: Uri) {
         val message = runCatching {
             val library = SongCodec.decode(container.fileExporter.readText(source))
-                ?: error("Rhythm-boX のファイルではないようです")
+                ?: error("Tanuki-boX のファイルではないようです")
             require(library.songs.isNotEmpty()) { "曲が入っていません" }
             stop()
             clearUndo()

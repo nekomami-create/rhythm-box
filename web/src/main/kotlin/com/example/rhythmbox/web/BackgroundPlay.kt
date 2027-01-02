@@ -79,7 +79,7 @@ object BackgroundPlay {
         if (session == null || window.asDynamic().MediaMetadata == undefined) return
         val about: dynamic = js("({})")
         about.title = player.title()
-        about.artist = "Rhythm-boX"
+        about.artist = "Tanuki-boX"
         about.artwork = js("[{ src: 'card.jpg', sizes: '1200x630', type: 'image/jpeg' }]")
         session.metadata = metadata(about)
     }

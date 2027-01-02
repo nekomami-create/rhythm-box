@@ -97,7 +97,7 @@ fun RhythmBoxRoot(viewModel: RhythmViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(state.song.name.ifEmpty { "リズムボックス" }) },
+                title = { Text(state.song.name.ifEmpty { "Tanuki-boX" }) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 ),
