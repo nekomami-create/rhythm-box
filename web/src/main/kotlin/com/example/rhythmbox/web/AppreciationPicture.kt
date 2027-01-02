@@ -556,7 +556,7 @@ class AppreciationPicture(private val sky: HTMLCanvasElement, private val canvas
         if (step < 0.0) return 0.0 to false
         val block = live.seenAt(floor(step).toInt()) ?: live.seenAt(floor(at).toInt()) ?: return 0.45 to false
         val blockSteps = Appreciation.BLOCK * STEPS_PER_BAR
-        val endingStep = block.status.ending && (step - block.startStep) >= (Appreciation.BLOCK - Appreciation.ENDING_BARS) * STEPS_PER_BAR
+        val endingStep = (block.status.ending || block.status.djTransition) && (step - block.startStep) >= (Appreciation.BLOCK - Appreciation.ENDING_BARS) * STEPS_PER_BAR
         val closingStep = block.status.progression == Appreciation.ENDING
         val into = (block.status.blocksIntoEra - 1) + ((step - block.startStep) / blockSteps).coerceIn(0.0, 1.0)
         val progress = (into / block.status.eraBlocks.coerceAtLeast(1)).coerceIn(0.0, 1.0)

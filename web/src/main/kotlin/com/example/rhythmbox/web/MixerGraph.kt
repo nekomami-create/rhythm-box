@@ -28,6 +28,8 @@ internal class MixerGraph(private val ctx: dynamic) {
 
     /** 残響の量。応答は右端（1.0）で作ってあるので、つまみの値がそのまま倍率になる。 */
     private val wet = gain(0.0)
+    /** DJ 風つなぎで低域を抜いてせり上げるハイパスフィルタ。普段は素通し。 */
+    private val djFilter: dynamic = ctx.createBiquadFilter()
     private val tracks: List<Track>
 
     /** メトロノームの入り口。音量・ミュート・残響・仕上げを通さず、抑えの手前で足す（本家と同じ）。 */
@@ -51,8 +53,12 @@ internal class MixerGraph(private val ctx: dynamic) {
         limiter.curve = limiterCurve()
         val toLimiter = gain(1.0 / LIMITER_RANGE)
         val polish = polishNode()
+        djFilter.type = "highpass"
+        djFilter.frequency.value = DJ_BYPASS_HZ
+        djFilter.Q.value = 1.1
+        bus.connect(djFilter)
         for (path in listOf(shaped, plain)) {
-            bus.connect(path)
+            djFilter.connect(path)
             wet.connect(path)
         }
         shaped.connect(polish)
@@ -85,6 +91,20 @@ internal class MixerGraph(private val ctx: dynamic) {
         }
         for (input in melodic) input.connect(scope)
         fm = FmPlayer.create(ctx, melodic)
+    }
+
+    /** DJ 風つなぎで [startTime] から [duration] 秒かけて低域を抜き、ドロップで一気に開く。 */
+    fun djSweep(startTime: Double, duration: Double) {
+        djFilter.frequency.cancelScheduledValues(startTime)
+        djFilter.frequency.setValueAtTime(24.0, startTime)
+        djFilter.frequency.exponentialRampToValueAtTime(880.0, startTime + duration)
+        djFilter.frequency.setTargetAtTime(DJ_BYPASS_HZ, startTime + duration, 0.012)
+    }
+
+    /** DJ フィルタを素通しに戻す。 */
+    fun djReset(time: Double) {
+        djFilter.frequency.cancelScheduledValues(time)
+        djFilter.frequency.setValueAtTime(DJ_BYPASS_HZ, time)
     }
 
     /** 曲とは別に、音を試すための入り口。楽器ごとの音量は通さず、残響と仕上げは曲と同じ。 */
@@ -236,6 +256,7 @@ internal class MixerGraph(private val ctx: dynamic) {
 
     companion object {
         private const val GLIDE_SECONDS = 0.01
+        private const val DJ_BYPASS_HZ = 10.0
         private const val REVERB_CHUNK = 4096
         private const val LIMITER_RANGE = 8
         private const val LIMITER_POINTS = 8193

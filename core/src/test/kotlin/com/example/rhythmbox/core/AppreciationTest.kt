@@ -352,6 +352,8 @@ class AppreciationTest {
     @Test
     fun `wandering changes the genre about every ninety seconds, always after a cadence`() {
         val endings = mutableSetOf<List<Pair<Int, ChordQuality>>>()
+        var cadenceCount = 0
+        var djCount = 0
         for (seed in 0 until 12) {
             val stream = Appreciation.Stream(null, null, random = Random(seed), wander = true)
             var status = stream.status
@@ -370,29 +372,56 @@ class AppreciationTest {
                     assertEquals("句の区切りで替わる", 0, played % 4)
                     assertTrue("$seed: ${status.genre} が $seconds 秒", seconds in 60.0..126.0)
                     val plan = stream.plan()
-                    assertEquals("主和音に着地してから替わる", status.key.tonic, plan.chordAt(bars - 1).root)
-                    assertTrue("替わる前のブロックだけが、終わりを名乗る", status.ending && !now.ending)
-                    val last = plan.patternAt(bars - 1)
-                    for (row in 0 until STEP_ROW_COUNT) for (step in 1 until STEPS_PER_BAR) {
-                        assertTrue("締めは頭の 1 度だけ", !last.isOn(row, step))
+                    assertTrue(
+                        "替わる前のブロックだけが、終わりか DJ つなぎを名乗る",
+                        (status.ending || status.djTransition) && !now.ending && !now.djTransition,
+                    )
+                    assertTrue("終止と DJ つなぎは同時にならない", !(status.ending && status.djTransition))
+                    if (status.ending) {
+                        cadenceCount++
+                        assertEquals("主和音に着地してから替わる", status.key.tonic, plan.chordAt(bars - 1).root)
+                        val last = plan.patternAt(bars - 1)
+                        for (row in 0 until STEP_ROW_COUNT) for (step in 1 until STEPS_PER_BAR) {
+                            assertTrue("締めは頭の 1 度だけ", !last.isOn(row, step))
+                        }
+                        assertTrue("コードとベースは鳴らす", last.isOn(ROW_CHORD, 0) && last.isOn(ROW_BASS, 0))
+                        val melody = (bars - 2 until bars).flatMap { bar -> List(STEPS_PER_BAR) { plan.patternAt(bar).leadAt(plan.patternBarAt(bar), it) } }.filter(Pattern::isNote)
+                        assertTrue("旋律は 2 つか 4 つ動いて着く", melody.size in listOf(3, 5))
+                        assertTrue("着いた音は、締めの和音の中", (melody.last() - status.key.tonic).mod(12) in plan.chordAt(bars - 1).quality.intervals)
+                        val ending = List(2) { plan.chordAt(bars - 2, it * 8).let { c -> (c.root - status.key.tonic).mod(12) to c.quality } }
+                        assertTrue("$seed: 同じ終わり方を続けない", ending != lastEnding)
+                        lastEnding = ending
+                        endings += ending
+                    } else {
+                        djCount++
+                        val fromMaj = (status.key.tonic + status.key.scale.relativeMajorOffset).mod(12)
+                        val toMaj = (now.key.tonic + now.key.scale.relativeMajorOffset).mod(12)
+                        assertTrue(
+                            "DJ つなぎは五度圏の近親調 (${status.key.displayName} -> ${now.key.displayName})",
+                            (toMaj - fromMaj).mod(12) in setOf(0, 5, 7),
+                        )
+                        assertTrue(
+                            "DJ つなぎはテンポ差が小さい (${status.bpm} -> ${now.bpm})",
+                            kotlin.math.abs(now.bpm - status.bpm) <= 28,
+                        )
+                        val last = plan.patternAt(bars - 1).at(plan.patternBarAt(bars - 1))
+                        for (s in 8..11) {
+                            assertTrue("3 拍目はスネア 16 分ロール", last.isOn(Voice.SNARE.ordinal, s))
+                        }
+                        for (s in 0 until STEPS_PER_BAR) {
+                            assertTrue("ドロップ前はベースを抜く", !last.isOn(ROW_BASS, s))
+                        }
                     }
-                    assertTrue("コードとベースは鳴らす", last.isOn(ROW_CHORD, 0) && last.isOn(ROW_BASS, 0))
-                    val melody = (bars - 2 until bars).flatMap { bar -> List(STEPS_PER_BAR) { plan.patternAt(bar).leadAt(plan.patternBarAt(bar), it) } }.filter(Pattern::isNote)
-                    assertTrue("旋律は 2 つか 4 つ動いて着く", melody.size in listOf(3, 5))
-                    assertTrue("着いた音は、締めの和音の中", (melody.last() - status.key.tonic).mod(12) in plan.chordAt(bars - 1).quality.intervals)
-                    val ending = List(2) { plan.chordAt(bars - 2, it * 8).let { c -> (c.root - status.key.tonic).mod(12) to c.quality } }
-                    assertTrue("$seed: 同じ終わり方を続けない", ending != lastEnding)
-                    lastEnding = ending
-                    endings += ending
                     seconds = 0.0
                 } else {
                     assertEquals(status.genre, now.genre)
-                    assertTrue(!status.ending)
+                    assertTrue(!status.ending && !status.djTransition)
                 }
                 status = now
             }
             assertTrue(changes >= 5)
         }
+        assertTrue("終止形と DJ つなぎの両方が出る (cadence=$cadenceCount dj=$djCount)", cadenceCount > 0 && djCount > 0)
         assertTrue("終わり方は 5 通り以上 $endings", endings.size >= 5)
     }
 
@@ -521,7 +550,7 @@ class AppreciationTest {
                     assertTrue("wander=$wander seed=$seed eraBlocks=${prev.eraBlocks}", prev.eraBlocks > 0 && prev.eraBlocks % Appreciation.BLOCK == 0)
                     stream.grow()
                     val now = stream.status
-                    val eraEnded = if (wander) prev.ending else now.blocksIntoEra == 1
+                    val eraEnded = if (wander) (prev.ending || prev.djTransition) else now.blocksIntoEra == 1
                     if (eraEnded) {
                         assertEquals("wander=$wander seed=$seed", prev.blocksIntoEra, prev.eraBlocks)
                         checked++

@@ -350,8 +350,8 @@ class LiveAppreciation internal constructor(
         /** 少しずつ進める用意の残り。1 つが長くならないよう、[CHUNK_SIZE] 音ずつに分ける。 */
         val work = ArrayDeque<() -> Unit>()
 
-        /** [index] 番目のブロックの終わりで、曲が終わるか（おまかせで、ジャンルが替わる前）。 */
-        fun ends(index: Int): Boolean = blocks[index]?.seen?.status?.ending == true
+        /** [index] 番目のブロックの終わりで、曲が終わるか、DJ 風に次のジャンルへつなぐか。 */
+        fun ends(index: Int): Boolean = blocks[index]?.seen?.status?.let { it.ending || it.djTransition } == true
 
         private val outs = HashMap<Int, dynamic>()
 
@@ -388,6 +388,12 @@ class LiveAppreciation internal constructor(
     fun endingAt(step: Int): Boolean {
         val seen = seenAt(step) ?: return false
         return seen.status.ending && seen.chords.size == BLOCK_STEPS && step - seen.startStep >= BLOCK_STEPS - ENDING_STEPS
+    }
+
+    /** [step] で、おまかせの曲が DJ 風のつなぎの 2 小節に入っている。 */
+    fun djAt(step: Int): Boolean {
+        val seen = seenAt(step) ?: return false
+        return seen.status.djTransition && seen.chords.size == BLOCK_STEPS && step - seen.startStep >= BLOCK_STEPS - ENDING_STEPS
     }
 
     /** いちばん新しい曲調が始まるステップ。 */
@@ -752,8 +758,20 @@ class LiveAppreciation internal constructor(
         val block = tune.blocks.getValue(index)
         val bpm = block.seen.status.bpm
         if (at % BLOCK_STEPS == 0) {
+            transport.bpm.cancelScheduledValues(time)
             transport.bpm.value = bpm
+            mixer!!.djReset(time)
             mixer!!.polish(soundNow().first.toneSet(block.seen.status.recipe).polished, time)
+        }
+        if (at % BLOCK_STEPS == BLOCK_STEPS - ENDING_STEPS && block.seen.status.djTransition) {
+            val targetBpm = block.seen.status.nextBpm ?: bpm
+            val sweepSec = ENDING_STEPS * secondsPerStep((bpm + targetBpm) / 2)
+            if (targetBpm != bpm) {
+                transport.bpm.cancelScheduledValues(time)
+                transport.bpm.setValueAtTime(bpm, time)
+                transport.bpm.rampTo(targetBpm, sweepSec, time)
+            }
+            mixer!!.djSweep(time, sweepSec)
         }
         val sounds = block.sounds.remove(at % BLOCK_STEPS)
         if (sounds != null) for (shot in sounds) playShot(ctx, tune.out(shot.track), shot, time, sampleRate)
@@ -798,6 +816,7 @@ class LiveAppreciation internal constructor(
             if (id != null) t.clear(id)
             t.stop()
             for (tune in tunes) tune.fade(ctx.currentTime as Double)
+            mixer?.djReset(ctx.currentTime as Double)
             mixer?.fm?.stop(FADE_OUT_SECONDS)
         }
         pumping = false

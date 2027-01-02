@@ -250,7 +250,11 @@ object AppreciationScreen {
                 if (step != null) showInfo(live, step)
                 val status = byId<HTMLElement>("appr-status")
                 // 鳴っているかどうかはボタンで分かるので、書くのは待たせているときだけ。
-                val text = if (live.changing || step != null && live.endingAt(step)) CHANGING else ""
+                val text = when {
+                    live.changing || step != null && live.endingAt(step) -> CHANGING
+                    step != null && live.djAt(step) -> DJ_CHANGING
+                    else -> ""
+                }
                 if (status.textContent != text) status.textContent = text
             }
             rafHandle = window.requestAnimationFrame(::frame)
@@ -259,6 +263,7 @@ object AppreciationScreen {
     }
 
     private const val CHANGING = "今の曲を締めくくっています…"
+    private const val DJ_CHANGING = "次のジャンルへつないでいます…"
 
     private var shown: List<String>? = null
 
