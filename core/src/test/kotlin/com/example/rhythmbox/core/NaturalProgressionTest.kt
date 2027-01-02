@@ -26,8 +26,14 @@ class NaturalProgressionTest {
             val before = chords.take(index).lastOrNull { it != chord }
             val substitute = before != null && next != null && chord.quality == ChordQuality.SEVENTH &&
                 (before.root + 6).mod(12) == chord.root && (next.root + 1).mod(12) == chord.root
+            // わざと外へ出る型。それぞれ、決まった行き先へ進むときだけ認める。
+            val backdoor = chord == Chord((home + 10).mod(12), ChordQuality.SEVENTH) && next?.root == home
+            val twoFive = before != null && next != null && chord.quality == ChordQuality.SEVENTH &&
+                before == Chord((chord.root + 7).mod(12), ChordQuality.HALF_DIMINISHED) && (next.root + 7).mod(12) == chord.root
+            val rawRock = next != null && chord.quality == ChordQuality.MAJOR &&
+                (chord.root == (home + 3).mod(12) && next.root == (home + 5).mod(12) || chord.root == (home + 8).mod(12) && next.root == home)
             val outside = tones(chord).filter { it !in scale }
-            assertTrue("$where: ${key.name} に ${chord.name}", outside.size <= 1 || runUp || substitute)
+            assertTrue("$where: ${key.name} に ${chord.name}", outside.size <= 1 || runUp || substitute || backdoor || twoFive || rawRock)
             if (chord.quality == ChordQuality.MAJOR_SEVENTH) {
                 assertTrue("$where: ${chord.name} の M7 が調の外", (chord.root + 11).mod(12) in scale)
             }
@@ -38,6 +44,28 @@ class NaturalProgressionTest {
     private val CHORUS = 2
 
     private fun Chord.down(semitones: Int) = copy(root = (root - semitones).mod(12), bass = bass?.let { (it - semitones).mod(12) })
+
+    @Test
+    fun `slash chords at the head of a bar and shifted passing chords are spelled as written`() {
+        val major = MusicKey(0, Scale.MAJOR)
+        val minor = MusicKey(9, Scale.NATURAL_MINOR)
+        val expected = mapOf(
+            ProgressionTemplate.LYDIAN_FLOAT to "F | G/F | F | G/F",
+            ProgressionTemplate.WALK_DOWN to "C G/B | Am C/G | F C/E | Dm7 G",
+            ProgressionTemplate.RAW_ROCK to "C | D# | F | G#",
+            ProgressionTemplate.NEAPOLITAN to "Am | Dm | A# | E7",
+            ProgressionTemplate.BACKDOOR to "FM7 | A#7 | CM7 | Am7",
+            ProgressionTemplate.FALLING_TWO_FIVES to "FM7 | F#m7-5 B7 | Em7 A7 | Dm7 G7",
+            ProgressionTemplate.RETRO to "C | C#dim | Dm7 | G7",
+            ProgressionTemplate.CHINESE_FESTIVAL to "C | Dsus2 | Am7 | Gsus2",
+            ProgressionTemplate.CHINESE_LANDSCAPE to "Am7 | Fadd9 | Gsus4 G | Em7",
+            ProgressionTemplate.NM_INTRO to "E E/F# E/G# | Am Em/G | FM7 D/F# | E/G#",
+            ProgressionTemplate.NM_A to "Am G | F G#dim | Am | Dm7 Ddim7 | Am | F G | Dm E7 | Am",
+            ProgressionTemplate.NM_BREAK to "Am | Am/G | F | D/E E | Am Am/G | Dm7 | E7 | Am G",
+            ProgressionTemplate.NM_STRINGS to "F | Em | Dm7 | C | F | G | Dm Ddim7 | Am",
+        )
+        for ((template, chords) in expected) for (key in listOf(major, minor)) assertEquals(template.name, chords, spelled(template, key))
+    }
 
     @Test
     fun `a built song never jumps to another key`() {
@@ -165,7 +193,7 @@ class NaturalProgressionTest {
 
     @Test
     fun `a genre writes the passing chords only where they always belong`() {
-        val recipe = Genre.ROCK.recipe().copy(progressions = listOf(ProgressionTemplate.CLIMB))
+        val recipe = Genre.ROCK.recipe().copy(progressions = listOf(ProgressionTemplate.CLIMB), guestChance = 0.0)
         val chordsOnly = GenreOptions(tempo = false, rhythm = false, chords = true, melody = false, sound = false)
         val blank = Song.newSong("s", "x", 0L)
         // 1 小節のパターンを 4 回繰り返す曲には、途中のコードを書く場所が無い。

@@ -251,8 +251,8 @@ object AppreciationScreen {
                 val status = byId<HTMLElement>("appr-status")
                 // 鳴っているかどうかはボタンで分かるので、書くのは待たせているときだけ。
                 val text = when {
-                    live.changing || step != null && live.endingAt(step) -> CHANGING
                     step != null && live.djAt(step) -> DJ_CHANGING
+                    live.changing || step != null && live.endingAt(step) -> CHANGING
                     else -> ""
                 }
                 if (status.textContent != text) status.textContent = text

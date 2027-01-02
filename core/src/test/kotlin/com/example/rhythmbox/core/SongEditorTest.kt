@@ -321,13 +321,14 @@ class SongEditorTest {
     fun `the progression of a genre is what the whole song plays`() {
         for (genre in Genre.entries) for (seed in 0..9) {
             val random = Random(seed)
-            val recipe = SongEditor.recipeFor(genre, null, random)
+            val recipe = SongEditor.recipeFor(genre, null, random).copy(guestChance = 0.0)
             val song = SongEditor.withGenre(genreSong, 0, recipe, only(chords = true), MusicKey(2), random)
             val plan = PlaybackPlan.arrangement(song)
             val heard = List(plan.barCount) { plan.chordAt(it) }
             assertTrue("$genre", recipe.progressions.any { it.fill(it.keyFor(MusicKey(2)), 8) == heard })
-            // 曲の調と同じ音を使う。
-            assertEquals(MusicKey(2).scalePitches(), song.key!!.scalePitches())
+            // 曲の調と同じ音を使う。五音音階の型は、和音のもとになる 7 音の音階で比べる。
+            val made = song.key!!
+            assertEquals(MusicKey(2).scalePitches(), made.copy(scale = made.scale.chordSource).scalePitches())
             // 置くのは、小節の途中で変わる進行のときの、途中のコードだけ。
             assertTrue((0 until 4).all { bar -> song.pattern(0).gridAt(bar).chords.none { it.step == 0 } })
         }

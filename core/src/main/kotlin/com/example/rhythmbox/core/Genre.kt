@@ -29,6 +29,8 @@ data class ProgressionTemplate(
     val shifts: List<Int> = emptyList(),
     /** どの和音でも、ベースは主音から動かない（D/E のような分数コードになる）。 */
     val pedal: Boolean = false,
+    /** 小節の頭の和音のベース。ルートからの半音で、null ならルートのまま。[degrees] と対応する。 */
+    val basses: List<Int?> = emptyList(),
 ) {
     /** [bar] 小節目（0 始まり）の [step] から、[degree] 度の和音に変わる。[quality] が null なら音階どおりの響き。[bassOffset] はルートからの半音。 */
     data class Passing(
@@ -37,6 +39,8 @@ data class ProgressionTemplate(
         val degree: Int,
         val quality: ChordQuality? = null,
         val bassOffset: Int? = null,
+        /** ルートを音階の音から半音いくつずらすか。[shifts] の、小節の途中ぶん。 */
+        val shift: Int = 0,
     )
 
     /**
@@ -51,9 +55,11 @@ data class ProgressionTemplate(
         return degrees.mapIndexed { index, degree ->
             val chord = diatonic[degree.coerceIn(diatonic.indices)]
             val quality = qualities.getOrNull(index)
+            val root = (chord.root + (shifts.getOrNull(index) ?: 0)).mod(12)
             chord.copy(
-                root = (chord.root + (shifts.getOrNull(index) ?: 0)).mod(12),
+                root = root,
                 quality = quality ?: chord.quality,
+                bass = basses.getOrNull(index)?.let { offset -> (root + offset).mod(12) },
             ).over(key)
         }
     }
@@ -71,9 +77,11 @@ data class ProgressionTemplate(
             passing.filter { it.bar == bar }.sortedBy { it.step }
                 .map {
                     val chord = diatonic[it.degree]
+                    val root = (chord.root + it.shift).mod(12)
                     val built = chord.copy(
+                        root = root,
                         quality = it.quality ?: chord.quality,
-                        bass = it.bassOffset?.let { offset -> (chord.root + offset).mod(12) },
+                        bass = it.bassOffset?.let { offset -> (root + offset).mod(12) },
                     ).over(key)
                     MelodyGenerator.ChordChange(built, it.step)
                 }
@@ -638,6 +646,150 @@ data class ProgressionTemplate(
             scale = Scale.MAJOR,
             passing = listOf(Passing(3, 4, 2), Passing(3, 8, 1), Passing(3, 12, 4)),
         )
+
+        /** リディアンの F - G/F。ベースは動かず、上の和音だけが浮き上がる。 */
+        val LYDIAN_FLOAT = ProgressionTemplate("リディアン進行", listOf(0, 1, 0, 1), scale = Scale.LYDIAN, pedal = true)
+
+        /** I V/3 - vi I/5 - IV I/3 - ii7 V。ベースが音階を 1 段ずつ下りる。 */
+        val WALK_DOWN = ProgressionTemplate(
+            "下りるベース進行",
+            listOf(0, 5, 3, 1),
+            listOf(null, null, null, ChordQuality.MINOR_SEVENTH),
+            scale = Scale.MAJOR,
+            passing = listOf(
+                Passing(0, 8, 4, bassOffset = 4),
+                Passing(1, 8, 0, bassOffset = 7),
+                Passing(2, 8, 0, bassOffset = 4),
+                Passing(3, 8, 4),
+            ),
+        )
+
+        /** I - ♭III - IV - ♭VI。全部を長三和音で動かす、明るいとも暗いとも言えない形。 */
+        val RAW_ROCK = ProgressionTemplate(
+            "I-♭III-IV-♭VI",
+            listOf(0, 2, 3, 5),
+            listOf(null, ChordQuality.MAJOR, null, ChordQuality.MAJOR),
+            scale = Scale.MAJOR,
+            shifts = listOf(0, -1, 0, -1),
+        )
+
+        /** i - iv - ♭II - V7。♭II（ナポリの和音）で急に陰る。 */
+        val NEAPOLITAN = ProgressionTemplate(
+            "ナポリ進行",
+            listOf(0, 3, 1, 4),
+            listOf(null, null, ChordQuality.MAJOR, ChordQuality.SEVENTH),
+            scale = Scale.NATURAL_MINOR,
+            shifts = listOf(0, 0, -1, 0),
+        )
+
+        /** IVM7 - ♭VII7 - IM7 - vi7。V を通らずに、横から主和音へ帰る。 */
+        val BACKDOOR = ProgressionTemplate(
+            "バックドア進行",
+            listOf(3, 6, 0, 5),
+            listOf(
+                ChordQuality.MAJOR_SEVENTH, ChordQuality.SEVENTH, ChordQuality.MAJOR_SEVENTH, ChordQuality.MINOR_SEVENTH,
+            ),
+            scale = Scale.MAJOR,
+            shifts = listOf(0, -1, 0, 0),
+        )
+
+        /** IVM7 - ♯ivm7-5 VII7 - iii7 VI7 - ii7 V7。ツーファイブを続けて、1 段ずつ下りる。 */
+        val FALLING_TWO_FIVES = ProgressionTemplate(
+            "下りるツーファイブ進行",
+            listOf(3, 3, 2, 1),
+            listOf(
+                ChordQuality.MAJOR_SEVENTH, ChordQuality.HALF_DIMINISHED, ChordQuality.MINOR_SEVENTH, ChordQuality.MINOR_SEVENTH,
+            ),
+            scale = Scale.MAJOR,
+            shifts = listOf(0, 1, 0, 0),
+            passing = listOf(
+                Passing(1, 8, 6, ChordQuality.SEVENTH),
+                Passing(2, 8, 5, ChordQuality.SEVENTH),
+                Passing(3, 8, 4, ChordQuality.SEVENTH),
+            ),
+        )
+
+        /** I - ♯Idim - ii7 - V7。I と ii のすき間を半音で埋める。 */
+        val RETRO = ProgressionTemplate(
+            "I-♯Idim-ii7-V7",
+            listOf(0, 0, 1, 4),
+            listOf(null, ChordQuality.DIMINISHED, ChordQuality.MINOR_SEVENTH, ChordQuality.SEVENTH),
+            scale = Scale.MAJOR,
+            shifts = listOf(0, 1, 0, 0),
+        )
+
+        /**
+         * 五音音階（ドレミソラ）の音だけで積んだ和音。3 度の代わりに 2 度を使って、ひらけた響きにする。
+         * 音階を五音にしてあるので、旋律も同じ 5 音で動く。
+         */
+        val CHINESE_FESTIVAL = ProgressionTemplate(
+            "中華風進行（祭り）",
+            listOf(0, 1, 5, 4),
+            listOf(null, ChordQuality.SUS2, ChordQuality.MINOR_SEVENTH, ChordQuality.SUS2),
+            scale = Scale.MAJOR_PENTATONIC,
+        )
+
+        /** i7 - ♭VIadd9 - ♭VIIsus4 ♭VII - v7。同じ 5 音の旋律を、短調の側から支える。 */
+        val CHINESE_LANDSCAPE = ProgressionTemplate(
+            "中華風進行（山水）",
+            listOf(0, 5, 6, 4),
+            listOf(ChordQuality.MINOR_SEVENTH, ChordQuality.ADD_NINTH, ChordQuality.SUS4, ChordQuality.MINOR_SEVENTH),
+            scale = Scale.MINOR_PENTATONIC,
+            passing = listOf(Passing(2, 8, 6)),
+        )
+
+        /** V で始まり、ベースだけが 3 度まで上がって i へ入る。最後も V/3 で、頭へ戻る。 */
+        val NM_INTRO = ProgressionTemplate(
+            "NM進行（前奏）",
+            listOf(4, 0, 5, 4),
+            listOf(ChordQuality.MAJOR, null, ChordQuality.MAJOR_SEVENTH, ChordQuality.MAJOR),
+            scale = Scale.NATURAL_MINOR,
+            basses = listOf(null, null, null, 4),
+            passing = listOf(
+                Passing(0, 8, 4, ChordQuality.MAJOR, 2),
+                Passing(0, 12, 4, ChordQuality.MAJOR, 4),
+                Passing(1, 8, 4, ChordQuality.MINOR, 3),
+                Passing(2, 8, 3, ChordQuality.MAJOR, 4),
+            ),
+        )
+
+        /** i ♭VII - ♭VI ♯viidim - i - iv7 ivdim7 - i - ♭VI ♭VII - iv V7 - i。減和音で 2 度、i へ引き戻す。 */
+        val NM_A = ProgressionTemplate(
+            "NM進行（Aメロ）",
+            listOf(0, 5, 0, 3, 0, 5, 3, 0),
+            listOf(null, null, null, ChordQuality.MINOR_SEVENTH),
+            scale = Scale.NATURAL_MINOR,
+            passing = listOf(
+                Passing(0, 8, 6),
+                Passing(1, 8, 6, ChordQuality.DIMINISHED, shift = 1),
+                Passing(3, 8, 3, ChordQuality.DIMINISHED_SEVENTH),
+                Passing(5, 8, 6),
+                Passing(6, 8, 4, ChordQuality.SEVENTH),
+            ),
+        )
+
+        /** i - i/7 - ♭VI - IV/V V - i i/7 - iv7 - V7 - i ♭VII。ベースが下りて、V の上で待つ。 */
+        val NM_BREAK = ProgressionTemplate(
+            "NM進行（展開）",
+            listOf(0, 0, 5, 3, 0, 3, 4, 0),
+            listOf(null, null, null, ChordQuality.MAJOR, null, ChordQuality.MINOR_SEVENTH, ChordQuality.SEVENTH, null),
+            scale = Scale.NATURAL_MINOR,
+            basses = listOf(null, 10, null, 2),
+            passing = listOf(
+                Passing(3, 8, 4, ChordQuality.MAJOR),
+                Passing(4, 8, 0, bassOffset = 10),
+                Passing(7, 8, 6),
+            ),
+        )
+
+        /** ♭VI - v - iv7 - ♭III - ♭VI - ♭VII - iv ivdim7 - i。1 段ずつ下りて、もう一度上がる。 */
+        val NM_STRINGS = ProgressionTemplate(
+            "NM進行（間奏）",
+            listOf(5, 4, 3, 2, 5, 6, 3, 0),
+            listOf(null, null, ChordQuality.MINOR_SEVENTH),
+            scale = Scale.NATURAL_MINOR,
+            passing = listOf(Passing(6, 8, 3, ChordQuality.DIMINISHED_SEVENTH)),
+        )
     }
 }
 
@@ -676,6 +828,8 @@ data class GenreRecipe(
     val band: SoundSet? = null,
     /** サビだけ、調を何半音上げるか。 */
     val lift: Int = 0,
+    /** 1 曲のうちに、ほかのジャンルの型が 1 つ混ざる割合（[guest]）。 */
+    val guestChance: Double = GUEST_CHANCE,
 ) {
     /** [set] で鳴らすときの、このジャンルに合うリードの音色。 */
     fun leadFor(set: SoundSet): ToneSynth.LeadVoice = when (set) {
@@ -745,6 +899,26 @@ data class GenreRecipe(
 
     fun pickProgression(random: Random = Random.Default): ProgressionTemplate =
         progressions.random(random)
+
+    /**
+     * たまに、ほかのジャンルの型を 1 つ借りる。借りないときは null。
+     *
+     * 1 曲に 1 つまで。サビもそれ以外も借りものにすると、そのジャンルに聞こえなくなる。
+     * 曲全体を作り替えてしまう長い型（ブルース）は借りない。
+     */
+    fun guest(random: Random = Random.Default): ProgressionTemplate? =
+        if (random.nextDouble() >= guestChance) null
+        else EVERY_PROGRESSION.filter { it !in progressions && !it.long }.randomOrNull(random)
+
+    companion object {
+        /** [guestChance] のふだんの値。 */
+        const val GUEST_CHANCE = 0.15
+
+        /** どれかのジャンルか場面で使っている、全部の型。 */
+        private val EVERY_PROGRESSION: List<ProgressionTemplate> by lazy {
+            (Genre.entries.flatMap { it.progressions } + GameScene.entries.flatMap { it.recipe().progressions }).distinct()
+        }
+    }
 }
 
 /**
@@ -781,7 +955,16 @@ enum class GameScene(
         "フィールド",
         "速め。歩き続ける進行",
         142..162,
-        listOf(ProgressionTemplate.GAME_FIELD, ProgressionTemplate.GAME_QUEST),
+        listOf(
+            ProgressionTemplate.GAME_FIELD,
+            ProgressionTemplate.GAME_QUEST,
+            ProgressionTemplate.LYDIAN_FLOAT,
+            ProgressionTemplate.NM_INTRO,
+            ProgressionTemplate.NM_A,
+            ProgressionTemplate.NM_BREAK,
+            ProgressionTemplate.NM_STRINGS,
+            ProgressionTemplate.CHINESE_LANDSCAPE,
+        ),
         MelodyDensity.BUSY,
         ToneSynth.LeadVoice.PULSE_25,
     ),
@@ -789,7 +972,13 @@ enum class GameScene(
         "街",
         "のんびり。明るいのに素朴",
         108..126,
-        listOf(ProgressionTemplate.GAME_TOWN, ProgressionTemplate.FIFTIES),
+        listOf(
+            ProgressionTemplate.GAME_TOWN,
+            ProgressionTemplate.FIFTIES,
+            ProgressionTemplate.WALK_DOWN,
+            ProgressionTemplate.RETRO,
+            ProgressionTemplate.CHINESE_FESTIVAL,
+        ),
         MelodyDensity.NORMAL,
         // いちばん細いパルス。素朴で軽い音になる。
         ToneSynth.LeadVoice.PULSE_12,
@@ -818,6 +1007,7 @@ enum class GameScene(
             ProgressionTemplate.MINOR_TWO_FIVE,
             ProgressionTemplate.SEYMOUR_LOOP,
             ProgressionTemplate.SEYMOUR_BREAK,
+            ProgressionTemplate.NEAPOLITAN,
         ),
         MelodyDensity.BUSY,
         ToneSynth.LeadVoice.PULSE_25,
@@ -911,6 +1101,7 @@ enum class Genre(
             ProgressionTemplate.PS_INTRO,
             ProgressionTemplate.PS_A,
             ProgressionTemplate.PS_B,
+            ProgressionTemplate.RAW_ROCK,
         ),
         MelodyDensity.NORMAL,
         // ギターの下で、ルートを 8 分で弾き続ける。
@@ -1003,6 +1194,13 @@ enum class Genre(
             ProgressionTemplate.LM_B,
             ProgressionTemplate.LM_CHORUS,
             ProgressionTemplate.LM_C,
+            ProgressionTemplate.WALK_DOWN,
+            ProgressionTemplate.NEAPOLITAN,
+            ProgressionTemplate.NM_INTRO,
+            ProgressionTemplate.NM_A,
+            ProgressionTemplate.NM_BREAK,
+            ProgressionTemplate.NM_STRINGS,
+            ProgressionTemplate.CHINESE_LANDSCAPE,
         ),
         MelodyDensity.SPARSE,
         seventhChance = 0.45,
@@ -1024,6 +1222,8 @@ enum class Genre(
             ProgressionTemplate.STAIRS,
             ProgressionTemplate.GROOVE,
             ProgressionTemplate.ANCIENTS_BREAK,
+            ProgressionTemplate.BACKDOOR,
+            ProgressionTemplate.FALLING_TWO_FIVES,
         ),
         MelodyDensity.BUSY,
         seventhChance = 0.7,
@@ -1048,6 +1248,7 @@ enum class Genre(
             ProgressionTemplate.SL_INTRO,
             ProgressionTemplate.SL_VERSE,
             ProgressionTemplate.SL_LOOP,
+            ProgressionTemplate.LYDIAN_FLOAT,
         ),
         MelodyDensity.NORMAL,
         seventhChance = 0.15,
@@ -1077,6 +1278,7 @@ enum class Genre(
             ProgressionTemplate.SL_INTRO,
             ProgressionTemplate.SL_VERSE,
             ProgressionTemplate.SL_LOOP,
+            ProgressionTemplate.CHINESE_FESTIVAL,
         ),
         MelodyDensity.BUSY,
         // 少しだけ色を付ける。素の三和音だと、速さのわりに平たく聞こえる。
@@ -1148,7 +1350,9 @@ enum class Genre(
         // 半音で滑る大人びた響きなので、コードに色を付けるジャンルにだけ。
         substituteChance = when (this) {
             CITY_POP -> 0.4
-            BALLAD, VOCALOID, DANCE -> 0.2
+            // 裏コードに替えられない進行が多いので、高めにして、出る回数をほかと揃える。
+            BALLAD -> 0.3
+            VOCALOID, DANCE -> 0.2
             JPOP -> 0.15
             else -> 0.0
         },

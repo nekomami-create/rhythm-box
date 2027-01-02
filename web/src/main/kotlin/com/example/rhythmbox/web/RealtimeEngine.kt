@@ -31,6 +31,7 @@ import com.example.rhythmbox.core.noteRole
 import com.example.rhythmbox.core.polished
 import com.example.rhythmbox.core.secondsPerStep
 import com.example.rhythmbox.core.stage
+import kotlin.math.abs
 import kotlin.random.Random
 import kotlinx.browser.window
 
@@ -301,7 +302,7 @@ class Heard(val plan: PlaybackPlan, val last: Int, val blocks: Int, val status: 
  * 鳴らす」だけの軽い処理に専念させる。
  *
  * 曲調（ジャンル）を変えるときは、新しい流れ（[Tune]）を裏で用意する（[change]）。できたら、
- * 次の小節から 2 小節で今の曲を終わらせ（[Ending]）、そのあとに続ける。
+ * 次の小節から 2 小節で今の曲を終わらせるか、DJ 風につないで（[close]）、そのあとに続ける。
  * ステップの番号は通しなので、絵は途切れずに流れ続ける。
  */
 class LiveAppreciation internal constructor(
@@ -329,9 +330,17 @@ class LiveAppreciation internal constructor(
      * ひとつの曲調の流れ。調は選ばせず、場面ごとに移り変わる（本家と同じ）。
      * おまかせなら、約 90 秒ごとにジャンルも替わる。
      */
-    private inner class Tune(val stream: Appreciation.Stream, /** 終わりの 2 小節か。 */ val closing: Boolean = false) {
-        constructor(genre: Genre?, scene: GameScene?) :
-            this(Appreciation.Stream(genre, null, scene, random = Random(Random.Default.nextInt()), wander = genre == null))
+    private inner class Tune(
+        val stream: Appreciation.Stream,
+        /** 終わりの 2 小節か。 */
+        val closing: Boolean = false,
+        /** DJ 風につないで始めるつもりで、調とテンポを決めてあるもの。 */
+        val handoff: Appreciation.Handoff? = null,
+    ) {
+        constructor(genre: Genre?, scene: GameScene?, handoff: Appreciation.Handoff? = null) : this(
+            Appreciation.Stream(genre, null, scene, random = Random(Random.Default.nextInt()), wander = genre == null, opening = handoff),
+            handoff = handoff,
+        )
 
         /** 何回目の [turnTo] で加わったか。 */
         var turn = 0
@@ -393,6 +402,7 @@ class LiveAppreciation internal constructor(
     /** [step] で、おまかせの曲が DJ 風のつなぎの 2 小節に入っている。 */
     fun djAt(step: Int): Boolean {
         val seen = seenAt(step) ?: return false
+        if (seen.status.progression == Appreciation.BRIDGE) return true
         return seen.status.djTransition && seen.chords.size == BLOCK_STEPS && step - seen.startStep >= BLOCK_STEPS - ENDING_STEPS
     }
 
@@ -643,9 +653,10 @@ class LiveAppreciation internal constructor(
 
     // --- 聴きながら変える ----------------------------------------------------
 
-    /** 曲調を変える。null ならおまかせ。用意ができたところで、今の曲を終わらせてから替わる。 */
+    /** 曲調を変える。null ならおまかせ。用意ができたところで、今の曲を終わらせるか、DJ 風につないでから替わる。 */
     fun change(genre: Genre?, scene: GameScene?) {
-        pending = Tune(genre, scene)
+        val from = seenAt(absoluteStep)?.status
+        pending = Tune(genre, scene, from?.let { Appreciation.handoff(it, genre, scene) })
     }
 
     /** 用意のできた曲調へ、次の小節から 2 小節かけて渡す。 */
@@ -667,7 +678,7 @@ class LiveAppreciation internal constructor(
                 at < ENDING_STEPS || rest == BLOCK_STEPS && now.ends(at / BLOCK_STEPS - 1) -> line
                 // おまかせで、ちょうど終わるところだった。
                 rest <= ENDING_STEPS && now.ends(at / BLOCK_STEPS) -> line + rest
-                else -> line + close(now, line)
+                else -> line + close(now, line, next)
             }
         }
         next.turn = turns
@@ -676,12 +687,17 @@ class LiveAppreciation internal constructor(
         while (tunes.size > KEPT_TUNES) tunes.removeFirst()
     }
 
-    /** [now] を [line] から終わらせる。終わりまでの長さを返す。 */
-    private fun close(now: Tune, line: Int): Int {
+    /** [now] を [line] から終わらせ、[next] へ渡す。終わりまでの長さを返す。 */
+    private fun close(now: Tune, line: Int, next: Tune): Int {
         val at = (line - now.origin) / BLOCK_STEPS
         val sounding = now.blocks[at] ?: return 0
-        val status = sounding.seen.status.copy(progression = Appreciation.ENDING, section = SongBuilder.Section.OUTRO, ending = false)
-        val plan = now.stream.ending(at)
+        val here = sounding.seen.status
+        val closed = here.copy(section = SongBuilder.Section.OUTRO, ending = false, djTransition = false, nextBpm = null)
+        // 用意しているあいだに、おまかせで別の曲へ移っていたら、調もテンポもつながらない。
+        val first = next.stream.status.takeIf { next.handoff?.from == here.key && abs(next.handoff.bpm - here.bpm) <= Appreciation.DJ_BPM_WINDOW }
+        val status = if (first != null) closed.copy(progression = Appreciation.BRIDGE, djTransition = true, nextBpm = next.handoff!!.bpm)
+        else closed.copy(progression = Appreciation.ENDING)
+        val plan = if (first != null) now.stream.bridge(next.blocks.getValue(0).seen.status.key) else now.stream.ending(at)
         val ending = Tune(now.stream, closing = true)
         ending.origin = line
         ending.turn = turns
@@ -763,7 +779,8 @@ class LiveAppreciation internal constructor(
             mixer!!.djReset(time)
             mixer!!.polish(soundNow().first.toneSet(block.seen.status.recipe).polished, time)
         }
-        if (at % BLOCK_STEPS == BLOCK_STEPS - ENDING_STEPS && block.seen.status.djTransition) {
+        // 手で替えたときのつなぎは、2 小節だけの流れになっている。
+        if (at % BLOCK_STEPS == (if (tune.closing) 0 else BLOCK_STEPS - ENDING_STEPS) && block.seen.status.djTransition) {
             val targetBpm = block.seen.status.nextBpm ?: bpm
             val sweepSec = ENDING_STEPS * secondsPerStep((bpm + targetBpm) / 2)
             if (targetBpm != bpm) {

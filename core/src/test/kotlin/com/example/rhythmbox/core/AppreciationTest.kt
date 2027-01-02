@@ -177,7 +177,8 @@ class AppreciationTest {
         // 差し替え先はそのブロック最初の和音に戻る形にしてある。
         // 進行そのものが小節の途中で変わる型があるジャンルでは、見分けが付かない。
         val stream = Appreciation.Stream(Genre.CITY_POP, MusicKey(0, Scale.MAJOR), random = Random(5))
-        repeat(200) { stream.grow() }
+        val statuses = mutableListOf(stream.status)
+        repeat(200) { stream.grow(); statuses += stream.status }
         val plan = stream.plan()
         var sawWrap = false
         var blockStart = 0
@@ -188,7 +189,9 @@ class AppreciationTest {
             // 裏コードは、戻る手前に挟まるもの。
             val substitute = changeStep != STEPS_PER_BAR &&
                 plan.chordAt(lastBar, changeStep) == Chord((plan.chordAt(lastBar, 0).root + 6).mod(12), ChordQuality.SEVENTH)
-            if (changeStep != STEPS_PER_BAR && !substitute) {
+            // 進行そのものが最後の小節で動く型も、戻る動きではない。
+            val own = statuses[blockStart / Appreciation.BLOCK].progression.passing.any { it.bar % Appreciation.BLOCK == Appreciation.BLOCK - 1 }
+            if (changeStep != STEPS_PER_BAR && !substitute && !own) {
                 sawWrap = true
                 assertTrue("後半でだけ動く (step=$changeStep)", changeStep >= STEPS_PER_BAR / 2)
                 assertEquals("最後の小節の後半はブロック最初の和音に戻る", head, plan.chordAt(lastBar, changeStep))
@@ -314,6 +317,25 @@ class AppreciationTest {
     }
 
     @Test
+    fun `ninety seconds of one genre moves through at least three progressions`() {
+        for (genre in Genre.entries) for (seed in 0 until 60) {
+            val stream = Appreciation.Stream(genre, MusicKey(0), random = Random(seed), wander = true)
+            val era = mutableListOf(stream.status)
+            while (!stream.status.ending && !stream.status.djTransition) { stream.grow(); era += stream.status }
+            // ブルースは、12 小節を回り続けるのが持ち味なので替えない。
+            if (era.first { it.section != SongBuilder.Section.CHORUS }.progression.long) continue
+            val kinds = era.map { it.progression }.distinct()
+            assertTrue("${genre.label} $seed ${kinds.map { it.name }}", kinds.size >= 3)
+            // サビは最後まで同じ。終わりの着地だけは、サビの番でも元の進行に戻る。
+            val chorus = era.dropLast(1).filter { it.section == SongBuilder.Section.CHORUS }.map { it.progression }.distinct()
+            assertTrue("${genre.label} $seed サビ ${chorus.map { it.name }}", chorus.size <= 1)
+            // 続けて 2 句、同じ進行にはならない。
+            era.chunked(Appreciation.PHRASE_BLOCKS).map { phrase -> phrase.first { it.section == SongBuilder.Section.A_MELODY }.progression }
+                .zipWithNext { before, after -> assertTrue("${genre.label} $seed", before != after) }
+        }
+    }
+
+    @Test
     fun `the status shows a valid 4-block phrase form and varies across seeds`() {
         val validForms = Appreciation.PhraseForm.entries.map { it.sections }.toSet()
         val seen = mutableSetOf<List<SongBuilder.Section>>()
@@ -374,7 +396,8 @@ class AppreciationTest {
                 ) {
                     val plan = stream.plan()
                     val lastBar = statuses.size * Appreciation.BLOCK - 1
-                    val soundingKey = statuses.last().progression.keyFor(eraKey)
+                    // 途中で進行が替わっても、帰るのは始まりの進行の調。
+                    val soundingKey = statuses.first { it.section == SongBuilder.Section.A_MELODY }.progression.keyFor(eraKey)
                     assertEquals(
                         "DOUBLE_CHORUS の終わりも主和音に着地 ($genre seed=$seed)",
                         soundingKey.diatonicChords()[0],
@@ -671,10 +694,12 @@ class AppreciationTest {
                 val plan = stream.plan()
                 val chorusFirst = plan.chordAt(finalChorusIdx * Appreciation.BLOCK, 0)
                 val expectedKey = statuses[finalChorusIdx].progression.keyFor(eraKey.lifted(lift + 1))
+                // ♭VI から始まる型のように、調の外から始まるものもある。
+                val written = statuses[finalChorusIdx].progression.chords(eraKey.lifted(lift + 1)).map { it.root }
                 // 進行の先頭のルートが +1 半音上がった調に一致する
                 assertTrue(
                     "seed=$seed chorus=$chorusFirst expectedKey=$expectedKey",
-                    expectedKey.degreeOf(chorusFirst) != null ||
+                    expectedKey.degreeOf(chorusFirst) != null || chorusFirst.root in written ||
                         chorusFirst == Chord((expectedKey.tonic + 6).mod(12), ChordQuality.DIMINISHED),
                 )
                 checked++

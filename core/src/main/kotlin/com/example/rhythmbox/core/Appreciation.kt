@@ -123,6 +123,9 @@ object Appreciation {
     /** [Stream.ending] の進行。画面に名前と和音を出すために使う。 */
     val ENDING = ProgressionTemplate("終止形", listOf(CADENCE_DOMINANT_DEGREE, 0))
 
+    /** ジャンルを手で替えたときの、DJ 風のつなぎ（[Stream.bridge]）。画面に名前を出すためのもの。 */
+    val BRIDGE = ProgressionTemplate("DJつなぎ", listOf(1, CADENCE_DOMINANT_DEGREE))
+
     /** [Stream.ending] の締めの音を伸ばす長さ（ステップ）。残りの 1 拍は休む。 */
     private const val LAST_NOTE_STEPS = STEPS_PER_BAR - 4
 
@@ -177,8 +180,11 @@ object Appreciation {
     /** ジャンルも移り変わるときの、1 つのジャンルを流す長さの目安（秒）。 */
     const val WANDER_SECONDS = 90.0
 
+    /** 1 句（16 小節）がこれより長い曲は、B メロにも別の進行を付ける（秒）。 */
+    private const val SLOW_PHRASE_SECONDS = 36.0
+
     /** DJ 風につなぐときのテンポ差の上限と、候補があるときに選ぶ確率。 */
-    private const val DJ_BPM_WINDOW = 28
+    const val DJ_BPM_WINDOW = 28
     private const val DJ_CHANCE = 0.72
 
     /** 鑑賞モードで、ときどき主旋律をハミングに替えるジャンルと確率。 */
@@ -221,6 +227,56 @@ object Appreciation {
         val label: String get() = if (scene == null) genre.label else "${genre.label}（${scene.label}）"
     }
 
+    /** DJ 風につなぐ行き先。[from] の調とテンポから、無理なく移れるように決めてある。 */
+    class Handoff(val from: MusicKey, val genre: Genre, val scene: GameScene?, val key: MusicKey, val bpm: Int)
+
+    /**
+     * [from] を聴いているところから [genre]（null ならほかのどれか）へ手で替えるとき、DJ 風につなぐか。
+     * つなぐのは、テンポが近いときだけ、[DJ_CHANCE] の割合で。つながないときは null。
+     */
+    fun handoff(from: Status, genre: Genre?, scene: GameScene?, random: Random = Random.Default): Handoff? {
+        val near = nearby(genre?.let(::listOf) ?: Genre.entries.filter { it != from.genre }, scene, from.bpm, random)
+        if (near.isEmpty() || random.nextDouble() >= DJ_CHANCE) return null
+        val (next, nextScene, band) = near.random(random)
+        return Handoff(from.key, next, nextScene, harmonicKeyFor(from.key, random), band.random(random))
+    }
+
+    /** [genres] のうち、[bpm] から無理なく移れるもの。場面と、移れるテンポの範囲も付ける。 */
+    private fun nearby(genres: List<Genre>, scene: GameScene?, bpm: Int, random: Random): List<Triple<Genre, GameScene?, IntRange>> =
+        genres.mapNotNull { genre ->
+            val resolvedScene = if (genre.scenes.isEmpty()) null else scene ?: genre.scenes.random(random)
+            val band = SongEditor.recipeFor(genre, resolvedScene, random).bpmRange
+            val low = maxOf(band.first, bpm - DJ_BPM_WINDOW)
+            val high = minOf(band.last, bpm + DJ_BPM_WINDOW)
+            if (low <= high) Triple(genre, resolvedScene, low..high) else null
+        }
+
+    /** 五度圏の近親調（同じ調・属調・下属調・平行調）から 1 つ選ぶ。 */
+    private fun harmonicKeyFor(from: MusicKey, random: Random): MusicKey {
+        val candidates = buildList {
+            add(from)
+            add(MusicKey((from.tonic + 7).mod(12), from.scale))
+            add(MusicKey((from.tonic + 5).mod(12), from.scale))
+            when (from.scale) {
+                Scale.MAJOR -> add(MusicKey((from.tonic + 9).mod(12), Scale.NATURAL_MINOR))
+                Scale.NATURAL_MINOR -> add(MusicKey((from.tonic + 3).mod(12), Scale.MAJOR))
+                else -> Unit
+            }
+        }
+        return candidates.random(random)
+    }
+
+    /** DJ 風のつなぎで、[to] の主和音へ向かう 2 小節の和音。2 つ目は、途中の V7sus4 を経て着く V7。 */
+    private fun leadingTo(to: MusicKey): Pair<Chord, Chord> {
+        val second = to.diatonicChords()[1]
+        val quality = if (second.quality == ChordQuality.DIMINISHED) ChordQuality.HALF_DIMINISHED else ChordQuality.MINOR_SEVENTH
+        return second.copy(quality = quality) to Chord((to.tonic + 7).mod(12), ChordQuality.SEVENTH)
+    }
+
+    /** [leadingTo] の 1 小節目の途中で変わる和音。 */
+    private fun hangingOver(to: MusicKey) =
+        listOf(MelodyGenerator.ChordChange(Chord((to.tonic + 7).mod(12), ChordQuality.SEVENTH_SUS4), STEPS_PER_BAR / 2))
+
     /** 場面ひとつぶんの、変わらない設定。 */
     private class Era(
         val genre: Genre,
@@ -231,10 +287,12 @@ object Appreciation {
         var blocksLeft: Int,
         /** 場面が続く予定のブロック数。 */
         val plannedBlocks: Int,
-        /** 起・承・結で使う進行。 */
-        val mainProgression: ProgressionTemplate,
-        /** 転だけで使う、対になる進行。 */
+        /** サビ以外で使う進行。同じ和音が続きすぎないよう、句（16 小節）が変わるたびに引き直す。 */
+        var mainProgression: ProgressionTemplate,
+        /** サビで使う、対になる進行。場面が終わるまで同じにして、同じ曲だと分かるようにする。 */
         val turnProgression: ProgressionTemplate,
+        /** B メロだけの進行。1 句が長い、遅い曲にだけ付ける。 */
+        val bridgeProgression: ProgressionTemplate?,
         val scene: GameScene?,
         /** いまの 4 ブロック（16 小節）の並び方の型。 */
         var phraseForm: PhraseForm,
@@ -243,6 +301,12 @@ object Appreciation {
 
         /** 直近のサビで選んだ調（サビが連続するときに揃える）。 */
         var lastChorusKey: MusicKey? = null
+
+        /** 場面が始まったときの進行の調。途中で進行を替えても、終わりは必ず同じ主和音へ帰る。 */
+        val homeKey: MusicKey = mainProgression.keyFor(key)
+
+        /** この場面で、もう使った進行。 */
+        val used: MutableSet<ProgressionTemplate> = listOfNotNull(mainProgression, turnProgression, bridgeProgression).toMutableSet()
 
         /** ここまでに作った長さ（秒）。 */
         var seconds: Double = 0.0
@@ -267,8 +331,12 @@ object Appreciation {
         private val scene: GameScene? = null,
         private val random: Random = Random.Default,
         private val wander: Boolean = false,
+        /** DJ 風につないで始めるときの行き先。最初の場面だけ、ジャンル・調・テンポをここから取る。 */
+        opening: Handoff? = null,
     ) {
-        private var era: Era = newEra(genre, key, scene)
+        private var era: Era =
+            if (opening == null) newEra(genre, key, scene)
+            else newEra(opening.genre, opening.key, opening.scene, forcedBpm = opening.bpm, alignKey = true)
         private var pendingEra: Era? = null
         private var djClosing: Boolean = false
         private var previousLead: List<Int>? = null
@@ -376,6 +444,11 @@ object Appreciation {
                 val isFinalPhrase = if (wander) era.seconds + nextPhraseSec * 1.5 >= WANDER_SECONDS else era.blocksLeft <= PHRASE_BLOCKS
                 era.phraseForm = pickPhraseForm(era.genre, firstPhrase = false, finalPhrase = isFinalPhrase)
                 era.lastChorusKey = null
+                if (!era.mainProgression.long) {
+                    val now = setOf(era.mainProgression, era.turnProgression, era.bridgeProgression)
+                    era.mainProgression = freshProgression(era.recipe, era.used, now) ?: era.mainProgression
+                }
+                era.used += era.mainProgression
             }
             val section = era.phraseForm.sections[phraseBlock]
             // 場面の最後の結かどうか。ここだけは進行の終わりに関係なく、
@@ -416,16 +489,20 @@ object Appreciation {
                 phraseBlock == 0 -> era.key.also { era.lastChorusKey = it }
                 else -> modulationKeyFor(era.key).also { era.lastChorusKey = it }
             }
-            val progression = if (turns) era.turnProgression else era.mainProgression
+            // 句の中の [block] 番目で使う進行。場面を終わらせるサビだけは、元の進行へ戻って着地する。
+            fun progressionAt(block: Int): ProgressionTemplate = when (era.phraseForm.sections[block]) {
+                SongBuilder.Section.CHORUS -> era.turnProgression
+                SongBuilder.Section.B_MELODY -> era.bridgeProgression ?: era.mainProgression
+                else -> era.mainProgression
+            }
+            val progression = if (long || isChorus && !turns) era.mainProgression else progressionAt(phraseBlock)
             latest = progression
             val soundingKey = progression.keyFor(key)
             soundingKeys += soundingKey
             recipes += recipe
             val dressed = Harmony.dress(progression, key, recipe.seventhChance, random)
             // カノン進行のように 2 ブロックで 1 周する型は、同じ役割の並びで前半・後半を割り当てる。
-            val sameKindBefore = (0 until phraseBlock).count {
-                (era.phraseForm.sections[it] == SongBuilder.Section.CHORUS) == turns
-            }
+            val sameKindBefore = (0 until phraseBlock).count { progressionAt(it) == progression }
             val from = when {
                 long -> (era.blocksPlayed - 1) * BLOCK % dressed.chords.size
                 dressed.chords.size <= BLOCK -> 0
@@ -434,23 +511,19 @@ object Appreciation {
             }
             val chords = List(BLOCK) { dressed.chords[(from + it) % dressed.chords.size] }.toMutableList()
             // 次のブロックで進行が替わるなら、行き先を待つ和音を最後に残さない。
-            val changesProgressionNext = if (phraseBlock < CODA_BLOCK) {
-                (era.phraseForm.sections[phraseBlock + 1] == SongBuilder.Section.CHORUS) != turns
-            } else {
-                turns
-            }
+            // 句の終わりでは、次の句が別の進行から始まる。
+            val changesProgressionNext = phraseBlock == CODA_BLOCK || progressionAt(phraseBlock + 1) != progression
             if (!long && changesProgressionNext) {
                 chords[BLOCK - 1] = Harmony.settled(chords.last(), soundingKey)
             }
-            val cadence = if (endsEra && djBridgeTarget == null) pickCadence(soundingKey) else null
+            val cadence = if (endsEra && djBridgeTarget == null) pickCadence(era.homeKey) else null
             // 曲が続く（同じジャンルのまま場面だけ移る）ときは、短調を明るく終わらせない。
             if (cadence != null) {
-                land(chords, soundingKey, cadence, if (wander) cadence.landing(soundingKey) else soundingKey.diatonicChords()[0])
+                land(chords, era.homeKey, cadence, if (wander) cadence.landing(era.homeKey) else era.homeKey.diatonicChords()[0])
             } else if (djBridgeTarget != null) {
-                val diatonic = djBridgeTarget.diatonicChords()
-                val iiQuality = if (diatonic[1].quality == ChordQuality.DIMINISHED) ChordQuality.HALF_DIMINISHED else ChordQuality.MINOR_SEVENTH
-                chords[BLOCK - 2] = diatonic[1].copy(quality = iiQuality)
-                chords[BLOCK - 1] = Chord((djBridgeTarget.tonic + 7).mod(12), ChordQuality.SEVENTH)
+                val (second, fifth) = leadingTo(djBridgeTarget)
+                chords[BLOCK - 2] = second
+                chords[BLOCK - 1] = fifth
             }
 
             val style = recipe.pickRhythm(random)
@@ -465,10 +538,8 @@ object Appreciation {
             val own = List(BLOCK) { bar ->
                 val moves = dressed.changes[(from + bar) % dressed.changes.size]
                 when {
-                    cadence != null && bar == BLOCK - 2 -> cadence.approach(soundingKey).drop(1)
-                    djBridgeTarget != null && bar == BLOCK - 2 -> listOf(
-                        MelodyGenerator.ChordChange(Chord((djBridgeTarget.tonic + 7).mod(12), ChordQuality.SEVENTH_SUS4), STEPS_PER_BAR / 2),
-                    )
+                    cadence != null && bar == BLOCK - 2 -> cadence.approach(era.homeKey).drop(1)
+                    djBridgeTarget != null && bar == BLOCK - 2 -> hangingOver(djBridgeTarget)
                     endsEra && bar == BLOCK - 1 -> emptyList()
                     // 終止の手前に、行き先を失う借用和音を残さない。
                     endsEra && bar == BLOCK - 3 -> moves.filterNot { Harmony.borrowed(it.chord, soundingKey) }
@@ -477,7 +548,7 @@ object Appreciation {
             }
             val movements = if (endsEra) own else {
                 // 頭の和音へ戻す動きは、次のブロックも同じところから始まるときだけ。
-                val wraps = dressed.chords.size <= BLOCK && !changesProgressionNext && (phraseBlock < CODA_BLOCK || !turns)
+                val wraps = dressed.chords.size <= BLOCK && !changesProgressionNext
                 val others = Harmony.substitutes(chords, chords[0].takeIf { wraps && !long }, soundingKey, recipe.substituteChance, random)
                 pickMidBarMovements(chords, wraps, random).mapIndexed { bar, move ->
                     own[bar].ifEmpty { listOfNotNull(others[bar] ?: move) }
@@ -498,7 +569,7 @@ object Appreciation {
             // ジャンルが替わる前は、終止形または DJ 風のビルドアップでつなぐ。
             if (cadence != null && wander) {
                 val rest = BLOCK - ENDING_BARS
-                finale(pattern, soundingKey, cadence, recipe).toList().forEachIndexed { i, bar ->
+                finale(pattern, era.homeKey, cadence, recipe).toList().forEachIndexed { i, bar ->
                     pattern = pattern.withGrid(rest + i, bar.gridAt(0))
                         .withLeadsAt(rest + i, bar.leadBars.first())
                 }
@@ -534,6 +605,19 @@ object Appreciation {
             return PlaybackPlan(
                 listOf(going, held, Pattern("休み")),
                 List(BLOCK) { Bar(patternIndex = it.coerceAtMost(ENDING_BARS), chord = if (it == 0) first else tonic, patternBar = 0) },
+            )
+        }
+
+        /**
+         * 手でジャンルを替えるとき、[ending] の代わりに、[to] の調で始まる次の曲へ拍を止めずに渡す [ENDING_BARS] 小節。
+         * おまかせで替わるときの、DJ 風のつなぎと同じもの。続きは [ending] と同じく、空の小節で埋めてある。
+         */
+        fun bridge(to: MusicKey): PlaybackPlan {
+            val (rising, dropping) = djBridge(to, hangingOver(to))
+            val (second, fifth) = leadingTo(to)
+            return PlaybackPlan(
+                listOf(rising, dropping, Pattern("休み")),
+                List(BLOCK) { Bar(patternIndex = it.coerceAtMost(ENDING_BARS), chord = if (it == 0) second else fifth, patternBar = 0) },
             )
         }
 
@@ -649,35 +733,14 @@ object Appreciation {
         private fun planNextWanderEra(current: Era): Pair<Era, Boolean> {
             val curBpm = bpmOverride ?: current.bpm
             val others = Genre.entries.filter { it != current.genre }
-            val near = others.mapNotNull { g ->
-                val resolvedScene = if (g.scenes.isEmpty()) null else scene ?: g.scenes.random(random)
-                val r = SongEditor.recipeFor(g, resolvedScene, random)
-                val lo = maxOf(r.bpmRange.first, curBpm - DJ_BPM_WINDOW)
-                val hi = minOf(r.bpmRange.last, curBpm + DJ_BPM_WINDOW)
-                if (lo <= hi) Triple(g, resolvedScene, lo..hi) else null
-            }
+            val near = nearby(others, scene, curBpm, random)
             if (near.isNotEmpty() && random.nextDouble() < DJ_CHANCE) {
                 val (nextGenre, nextScene, bpmBand) = near.random(random)
                 val nextBpm = bpmBand.random(random)
-                val nextKey = harmonicKeyFor(current.key)
+                val nextKey = harmonicKeyFor(current.key, random)
                 return newEra(nextGenre, nextKey, nextScene, forcedBpm = nextBpm, alignKey = true) to true
             }
             return newEra(others.random(random), null, scene) to false
-        }
-
-        /** 五度圏の近親調（同じ調・属調・下属調・平行調）から 1 つ選ぶ。 */
-        private fun harmonicKeyFor(from: MusicKey): MusicKey {
-            val candidates = buildList {
-                add(from)
-                add(MusicKey((from.tonic + 7).mod(12), from.scale))
-                add(MusicKey((from.tonic + 5).mod(12), from.scale))
-                when (from.scale) {
-                    Scale.MAJOR -> add(MusicKey((from.tonic + 9).mod(12), Scale.NATURAL_MINOR))
-                    Scale.NATURAL_MINOR -> add(MusicKey((from.tonic + 3).mod(12), Scale.MAJOR))
-                    else -> Unit
-                }
-            }
-            return candidates.random(random)
         }
 
         /** 次のジャンルへ拍を止めずに渡す 2 小節のビルドアップ＆ドロップ前ブレイク。 */
@@ -769,6 +832,20 @@ object Appreciation {
         }
 
         /** 新しい場面を用意する。null を渡した軸はここでおまかせに決める。 */
+        /**
+         * [recipe] の型から、[used] に無いものを 1 つ。全部使い切っていたら、いまの進行とサビ（[now]）以外から選び直す。
+         * ほかのジャンルの型は借りない（借りるのは 1 曲に 1 つまでで、場面の始めに決めてある）。
+         */
+        private fun freshProgression(
+            recipe: GenreRecipe,
+            used: Set<ProgressionTemplate>,
+            now: Set<ProgressionTemplate?>,
+            fits: (ProgressionTemplate) -> Boolean = { true },
+        ): ProgressionTemplate? {
+            val choices = recipe.progressions.filter { !it.long && fits(it) }
+            return choices.filter { it !in used }.ifEmpty { choices.filter { it !in now } }.randomOrNull(random)
+        }
+
         private fun newEra(
             genre: Genre?,
             key: MusicKey?,
@@ -789,13 +866,19 @@ object Appreciation {
             } else {
                 baseRecipe
             }
-            val main = recipe.pickProgression(random)
+            // たまに、サビかそれ以外のどちらか片方だけ、ほかのジャンルの型を借りる。
+            val guest = recipe.guest(random)
+            val leads = guest != null && random.nextBoolean()
+            val main = guest?.takeIf { leads } ?: recipe.pickProgression(random)
             // 転は別の型を選ぶ。候補が 1 つしか無いジャンルは仕方なく同じになる。
-            val turn = recipe.progressions.filter { it != main && !it.long }.randomOrNull(random) ?: main
+            val turn = guest?.takeIf { !leads && !main.long } ?: recipe.progressions.filter { it != main && !it.long }.randomOrNull(random) ?: main
             val drift = DRIFT_BLOCKS.random(random)
             val resolvedBpm = forcedBpm ?: recipe.pickBpm(random)
             val phraseSec = BLOCK * STEPS_PER_BAR * secondsPerStep(bpmOverride ?: resolvedBpm) * PHRASE_BLOCKS
             val singlePhrase = wander && phraseSec * 1.5 >= WANDER_SECONDS
+            // 遅い曲は 90 秒に 1、2 句しか入らないので、B メロにも別の進行を付ける。2 ブロックで 1 周する型は、半分で切れるので選ばない。
+            val bridge = if (main.long || phraseSec < SLOW_PHRASE_SECONDS) null
+            else freshProgression(recipe, setOf(main, turn), setOf(main, turn)) { it.degrees.size <= BLOCK }
             return Era(
                 resolvedGenre,
                 // おまかせの調は、進行の中心の音で呼ぶ。選んだ調の名前は変えない（鳴る音は同じ）。
@@ -806,6 +889,7 @@ object Appreciation {
                 plannedBlocks = ((drift + PHRASE_BLOCKS - 1) / PHRASE_BLOCKS) * PHRASE_BLOCKS,
                 mainProgression = main,
                 turnProgression = turn,
+                bridgeProgression = bridge,
                 scene = resolvedScene,
                 phraseForm = pickPhraseForm(resolvedGenre, firstPhrase = true, finalPhrase = singlePhrase),
             )

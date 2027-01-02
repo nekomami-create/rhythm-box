@@ -117,7 +117,7 @@ object Harmony {
 
     /** 続きを待っている和音か。まとまりの頭や終わりには置かない。 */
     private fun hanging(chord: Chord, key: MusicKey): Boolean = borrowed(chord, key) || chord.quality in setOf(
-        ChordQuality.SUS4, ChordQuality.SEVENTH_SUS4, ChordQuality.DIMINISHED, ChordQuality.HALF_DIMINISHED,
+        ChordQuality.SUS4, ChordQuality.SEVENTH_SUS4, ChordQuality.DIMINISHED, ChordQuality.HALF_DIMINISHED, ChordQuality.DIMINISHED_SEVENTH,
     )
 
     /**

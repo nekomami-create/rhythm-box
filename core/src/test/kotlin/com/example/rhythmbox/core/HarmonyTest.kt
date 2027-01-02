@@ -226,7 +226,7 @@ class HarmonyTest {
         listOf(Genre.ROCK, Genre.GAME).forEach { genre ->
             assertEquals(0.0, genre.recipe().seventhChance, 0.0)
             repeat(30) { seed ->
-                val song = SongBuilder.build(base, genre.recipe(), cMajor, 8, Random(seed))
+                val song = SongBuilder.build(base, genre.recipe().copy(guestChance = 0.0), cMajor, 8, Random(seed))
                 val template = genre.progressions.first { candidate ->
                     val filled = candidate.fill(cMajor, 8)
                     val bars = PlaybackPlan.arrangement(song).bars.map { it.chord }

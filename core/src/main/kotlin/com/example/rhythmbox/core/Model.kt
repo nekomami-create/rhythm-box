@@ -212,6 +212,9 @@ enum class ChordQuality(val suffix: String, val intervals: List<Int>) {
      * V7sus4 → V7 と解けるので、sus4 を「宙吊りのまま」にせずに済む。
      */
     SEVENTH_SUS4("7sus4", listOf(0, 5, 7, 10)),
+
+    /** 減七。どの音から見ても短 3 度で並び、半音上の和音へ強く引っぱる。 */
+    DIMINISHED_SEVENTH("dim7", listOf(0, 3, 6, 9)),
 }
 
 /**
@@ -1252,7 +1255,7 @@ data class SongLibrary(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 2
     }
 
     fun current(): Song? = songs.firstOrNull { it.id == currentId } ?: songs.firstOrNull()

@@ -113,6 +113,7 @@ object Words {
         ChordQuality.SUS4, ChordQuality.SUS2 -> "宙に浮いた感じ"
         ChordQuality.SEVENTH_SUS4 -> "浮いたまま、次へ進みたくなる"
         ChordQuality.DIMINISHED -> "不安、緊張"
+        ChordQuality.DIMINISHED_SEVENTH -> "張りつめて、次へ引っぱられる"
         ChordQuality.AUGMENTED -> "ふしぎ、落ち着かない"
         ChordQuality.SIXTH -> "明るくて、なつかしい"
         ChordQuality.MINOR_SIXTH -> "暗くて、あやしい"

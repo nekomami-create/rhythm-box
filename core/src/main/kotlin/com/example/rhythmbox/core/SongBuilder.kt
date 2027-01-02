@@ -171,7 +171,9 @@ object SongBuilder {
         val fits = recipe.fits(base.soundSet)
         val edm = fits && base.soundSet == SoundSet.EDM
         // 12 小節のブルースのような長い型は、幕を作らず、曲の終わりまで繰り返す。
-        val first = recipe.pickProgression(random)
+        // たまに、幕のどれか 1 つだけ、ほかのジャンルの型を借りる。
+        var guest = recipe.guest(random)
+        val first = guest?.takeIf { random.nextBoolean() }?.also { guest = null } ?: recipe.pickProgression(random)
         // 幕を全部組めるだけの長さがある曲だけ、幕ごとに進行そのものを選び直し、曲の型も替える。
         // 短い曲は今までどおり 1 本の進行を頭から敷くだけにする。
         // EDM は、溜めた進行のまま盛り上がりへ落とすので、選び直さない。
@@ -210,7 +212,8 @@ object SongBuilder {
             for (slot in slots) {
                 if (slot.patternIndex in chordsByPattern) continue
                 val progression =
-                    if (chordsByPattern.isEmpty()) first else recipe.progressions.filterNot { it.long }.random(random)
+                    if (chordsByPattern.isEmpty()) first
+                    else guest?.also { guest = null } ?: recipe.progressions.filterNot { it.long }.random(random)
                 val home = if (slot.section == Section.CHORUS) key.lifted(recipe.lift) else key
                 val melodyKey = progression.keyFor(home)
                 val dressed = Harmony.dress(progression, home, recipe.seventhChance, random)

@@ -252,7 +252,7 @@ object SongEditor {
         if (options.chords) {
             // 進行の型が音階を決めているなら、そちらに合わせて解決する。
             // 使う音は曲の調と同じままで、中心の音だけが変わる。
-            val progression = recipe.pickProgression(random)
+            val progression = recipe.guest(random) ?: recipe.pickProgression(random)
             melodyKey = progression.keyFor(key)
             // 曲構成がまだ無いときは、進行の長さぶんの構成を作ってから埋める。
             val arrangement = next.arrangement.ifEmpty {

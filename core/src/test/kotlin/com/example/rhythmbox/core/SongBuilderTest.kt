@@ -31,7 +31,7 @@ class SongBuilderTest {
     fun `every bar gets a chord from one of the genre's progressions`() {
         for (genre in Genre.entries) {
             repeat(10) { seed ->
-                val song = SongBuilder.build(base(), genre.recipe(), key, random = Random(seed))
+                val song = SongBuilder.build(base(), genre.recipe().copy(guestChance = 0.0), key, random = Random(seed))
                 val bars = PlaybackPlan.arrangement(song).bars.map { it.chord }
                 assertEquals(8, bars.size)
                 // どれかの型を 8 小節に敷いたものと一致する。
