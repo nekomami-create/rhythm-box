@@ -125,7 +125,7 @@ private fun AppreciationStatusCard(status: Appreciation.Status, chord: Chord?) {
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
-                text = chord?.name ?: "・・・",
+                text = chord?.nameIn(status.key) ?: "・・・",
                 style = MaterialTheme.typography.displayMedium,
                 fontWeight = FontWeight.Bold,
             )
@@ -139,7 +139,7 @@ private fun AppreciationStatusCard(status: Appreciation.Status, chord: Chord?) {
                 OptionChip(label = status.section.label, selected = true, onClick = {})
             }
             Text(
-                text = "${status.key.name} ・ ${status.bpm} BPM",
+                text = "${status.key.displayName} ・ ${status.bpm} BPM",
                 style = MaterialTheme.typography.bodyLarge,
             )
             Text(
