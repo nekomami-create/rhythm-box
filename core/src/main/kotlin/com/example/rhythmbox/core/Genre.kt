@@ -452,6 +452,91 @@ data class ProgressionTemplate(
             passing = listOf(Passing(6, 8, 4)),
         )
 
+        /** vi V - IV I - IV I - viiø III7。平行短調の響きからセカンダリードミナントで引き戻す形。 */
+        val LM_A = ProgressionTemplate(
+            "LM進行（Aメロ）",
+            listOf(5, 3, 3, 6),
+            listOf(null, null, null, ChordQuality.HALF_DIMINISHED),
+            scale = Scale.MAJOR,
+            passing = listOf(
+                Passing(0, 8, 4),
+                Passing(1, 8, 0),
+                Passing(2, 8, 0),
+                Passing(3, 8, 2, ChordQuality.SEVENTH),
+            ),
+        )
+
+        /** ii7 vi - V I - ii7 IV - V I。順次進行で高まりながら主和音へ着地する形。 */
+        val LM_B = ProgressionTemplate(
+            "LM進行（Bメロ）",
+            listOf(1, 4, 1, 4),
+            listOf(ChordQuality.MINOR_SEVENTH, null, ChordQuality.MINOR_SEVENTH, null),
+            scale = Scale.MAJOR,
+            passing = listOf(
+                Passing(0, 8, 5),
+                Passing(1, 8, 0),
+                Passing(2, 8, 3),
+                Passing(3, 8, 0),
+            ),
+        )
+
+        /** IV I - V vi - IV I - V III7 - IV I - viiø III7 vi - ii vi - IV V I。8 小節で大きくうねる長調の形。 */
+        val LM_CHORUS = ProgressionTemplate(
+            "LM進行（サビ）",
+            listOf(3, 4, 3, 4, 3, 6, 1, 3),
+            listOf(null, null, null, null, null, ChordQuality.HALF_DIMINISHED, null, null),
+            scale = Scale.MAJOR,
+            passing = listOf(
+                Passing(0, 8, 0),
+                Passing(1, 8, 5),
+                Passing(2, 8, 0),
+                Passing(3, 8, 2, ChordQuality.SEVENTH),
+                Passing(4, 8, 0),
+                Passing(5, 4, 2, ChordQuality.SEVENTH),
+                Passing(5, 8, 5),
+                Passing(6, 8, 5),
+                Passing(7, 4, 4),
+                Passing(7, 8, 0),
+            ),
+        )
+
+        /** vi IV - V I - IV I - V I。平行短調の頭から明るい IV - V - I の往復へ開く形。 */
+        val LM_C = ProgressionTemplate(
+            "LM進行（Cメロ）",
+            listOf(5, 4, 3, 4),
+            scale = Scale.MAJOR,
+            passing = listOf(
+                Passing(0, 8, 3),
+                Passing(1, 8, 0),
+                Passing(2, 8, 0),
+                Passing(3, 8, 0),
+            ),
+        )
+
+        /** i ♭VII - i ♭VII - iv - ♭VII。短調の 2 度下との往復から iv を挟む反復の形。 */
+        val SL_INTRO = ProgressionTemplate(
+            "SL進行（前奏）",
+            listOf(0, 0, 3, 6),
+            scale = Scale.NATURAL_MINOR,
+            passing = listOf(Passing(0, 8, 6), Passing(1, 8, 6)),
+        )
+
+        /** i - ♭VII - i - iv - ♭III - ♭VII - ♭VI - ♭VII。自然短音階のまま 8 小節かけて往復する形。 */
+        val SL_VERSE = ProgressionTemplate(
+            "SL進行（展開）",
+            listOf(0, 6, 0, 3, 2, 6, 5, 6),
+            scale = Scale.NATURAL_MINOR,
+        )
+
+        /** i7 - ♭VIM7 - ♭VII - ♭IIIM7 ♭VII。メジャー 7th の浮遊感を残して回り続ける形。 */
+        val SL_LOOP = ProgressionTemplate(
+            "SL進行（ループ）",
+            listOf(0, 5, 6, 2),
+            listOf(ChordQuality.MINOR_SEVENTH, ChordQuality.MAJOR_SEVENTH, null, ChordQuality.MAJOR_SEVENTH),
+            scale = Scale.NATURAL_MINOR,
+            passing = listOf(Passing(3, 8, 6)),
+        )
+
         /**
          * iv7 - ♭VII7 - ♭IIIM7 - ♭VIM7 - iiø - V7 - i - i。
          * 5 度ずつ下り続けて、8 小節かけて短調へ着く。
@@ -884,6 +969,13 @@ enum class Genre(
             ProgressionTemplate.PS_INTRO,
             ProgressionTemplate.PS_A,
             ProgressionTemplate.PS_B,
+            ProgressionTemplate.LM_A,
+            ProgressionTemplate.LM_B,
+            ProgressionTemplate.LM_CHORUS,
+            ProgressionTemplate.LM_C,
+            ProgressionTemplate.SL_INTRO,
+            ProgressionTemplate.SL_VERSE,
+            ProgressionTemplate.SL_LOOP,
         ),
         MelodyDensity.NORMAL,
         seventhChance = 0.25,
@@ -907,6 +999,10 @@ enum class Genre(
             ProgressionTemplate.ANCIENTS_BREAK,
             ProgressionTemplate.MAJOR_TO_MINOR,
             ProgressionTemplate.CLICHE,
+            ProgressionTemplate.LM_A,
+            ProgressionTemplate.LM_B,
+            ProgressionTemplate.LM_CHORUS,
+            ProgressionTemplate.LM_C,
         ),
         MelodyDensity.SPARSE,
         seventhChance = 0.45,
@@ -949,6 +1045,9 @@ enum class Genre(
             ProgressionTemplate.SEYMOUR_LOOP,
             ProgressionTemplate.SEYMOUR_BREAK,
             ProgressionTemplate.ANCIENTS_LOOP,
+            ProgressionTemplate.SL_INTRO,
+            ProgressionTemplate.SL_VERSE,
+            ProgressionTemplate.SL_LOOP,
         ),
         MelodyDensity.NORMAL,
         seventhChance = 0.15,
@@ -975,6 +1074,9 @@ enum class Genre(
             ProgressionTemplate.ANCIENTS_LOOP,
             ProgressionTemplate.PS_A,
             ProgressionTemplate.PS_B,
+            ProgressionTemplate.SL_INTRO,
+            ProgressionTemplate.SL_VERSE,
+            ProgressionTemplate.SL_LOOP,
         ),
         MelodyDensity.BUSY,
         // 少しだけ色を付ける。素の三和音だと、速さのわりに平たく聞こえる。
@@ -1020,6 +1122,13 @@ enum class Genre(
             ProgressionTemplate.PS_INTRO,
             ProgressionTemplate.PS_A,
             ProgressionTemplate.PS_B,
+            ProgressionTemplate.LM_A,
+            ProgressionTemplate.LM_B,
+            ProgressionTemplate.LM_CHORUS,
+            ProgressionTemplate.LM_C,
+            ProgressionTemplate.SL_INTRO,
+            ProgressionTemplate.SL_VERSE,
+            ProgressionTemplate.SL_LOOP,
         ),
         MelodyDensity.VOCALOID,
         // 素の三和音だと速さに音の情報量が追いつかない。色を付けて密度を出す。

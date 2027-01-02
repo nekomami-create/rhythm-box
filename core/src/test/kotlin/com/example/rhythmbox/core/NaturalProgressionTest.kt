@@ -292,4 +292,26 @@ class NaturalProgressionTest {
         assertEquals("D/F#", slash.name)
         assertEquals(6, Bassline.noteAt(slash, ProgressionTemplate.PS_INTRO.chords(bbMajor)[7], 0, true, BassStyle.ROOT).mod(12))
     }
+
+    @Test
+    fun `the LM and SL progressions spell out their chords`() {
+        val bMajor = MusicKey(11, Scale.MAJOR)
+        val abMajor = MusicKey(8, Scale.MAJOR)
+        assertEquals("G#m F# | E B | E B | A#m7-5 D#7", spelled(ProgressionTemplate.LM_A, bMajor))
+        assertEquals("C#m7 G#m | F# B | C#m7 E | F# B", spelled(ProgressionTemplate.LM_B, bMajor))
+        assertEquals(
+            "E B | F# G#m | E B | F# D#7 | E B | A#m7-5 D#7 G#m | C#m G#m | E F# B",
+            spelled(ProgressionTemplate.LM_CHORUS, bMajor),
+        )
+        assertEquals("Fm C# | D# G# | C# G# | D# G#", spelled(ProgressionTemplate.LM_C, abMajor))
+
+        val bMinor = MusicKey(11, Scale.NATURAL_MINOR)
+        val aMinor = MusicKey(9, Scale.NATURAL_MINOR)
+        assertEquals("Bm A | Bm A | Em | A", spelled(ProgressionTemplate.SL_INTRO, bMinor))
+        assertEquals("Am G | Am G | Dm | G", spelled(ProgressionTemplate.SL_INTRO, aMinor))
+        assertEquals("Bm | A | Bm | Em | D | A | G | A", spelled(ProgressionTemplate.SL_VERSE, bMinor))
+        assertEquals("Am | G | Am | Dm | C | G | F | G", spelled(ProgressionTemplate.SL_VERSE, aMinor))
+        assertEquals("Bm7 | GM7 | A | DM7 A", spelled(ProgressionTemplate.SL_LOOP, bMinor))
+        assertEquals("Am7 | FM7 | G | CM7 G", spelled(ProgressionTemplate.SL_LOOP, aMinor))
+    }
 }
